@@ -29,6 +29,7 @@ use common::PerfLogger;
 use external_file_source::ExternalFileSource;
 pub use file_categorizer::FileCategorizer;
 pub use file_categorizer::categorize_files;
+pub(crate) use file_filter::FileFilter;
 pub use file_group::FileGroup;
 use graphql_watchman::WatchmanFileSourceResult;
 use graphql_watchman::WatchmanFileSourceSubscription;

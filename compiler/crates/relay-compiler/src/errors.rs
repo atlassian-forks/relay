@@ -155,6 +155,9 @@ pub enum Error {
     #[error("glob pattern error: {0}")]
     PatternError(PatternError),
 
+    #[error("Cannot resolve changed artifacts to unique executable owners in project `{project}`.")]
+    IncompleteArtifactOwnership { project: ProjectName },
+
     #[error(
         "Saved state versions mismatch. Saved state: {saved_state_version}, config: {config_version}."
     )]

@@ -11,11 +11,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use common::PerfLogger;
+use fnv::FnvHashMap;
+use fnv::FnvHashSet;
 use rayon::prelude::*;
+use relay_config::ProjectName;
 use serde::Deserialize;
 
 use super::File;
 use crate::FileSourceResult;
+use crate::artifact_map::ArtifactSourceKey;
+use crate::compiler_state::ArtifactMapKind;
 use crate::compiler_state::CompilerState;
 use crate::config::Config;
 use crate::errors::Error;
@@ -93,17 +98,66 @@ impl ExternalFileSource {
             });
         }
 
-        let root_dir = &self.config.root_dir;
+        let changes = ExternalFileSourceResult::read_from_fs(
+            &self.changed_files_list,
+            self.config.root_dir.clone(),
+        )?;
+        let owned_outputs = self.changed_owned_outputs(&compiler_state, &changes.files)?;
         compiler_state
             .pending_file_source_changes
             .write()
             .unwrap()
-            .push(FileSourceResult::External(
-                ExternalFileSourceResult::read_from_fs(&self.changed_files_list, root_dir.clone())?,
-            ));
+            .push(FileSourceResult::External(changes));
 
         compiler_state.merge_file_source_changes(&self.config, perf_logger, true)?;
 
+        // Discovery excludes don't exempt an expected output from verification.
+        // Merge after categorization so ordinary generated-file dirtiness is retained.
+        for (path, project) in owned_outputs {
+            compiler_state
+                .dirty_artifact_paths
+                .entry(project)
+                .or_default()
+                .insert(path);
+        }
         Ok(compiler_state)
+    }
+
+    fn changed_owned_outputs(
+        &self,
+        state: &CompilerState,
+        files: &[File],
+    ) -> Result<FnvHashMap<PathBuf, ProjectName>> {
+        let changed: FnvHashSet<_> = files.iter().map(|file| &file.name).collect();
+        let mut owned = FnvHashMap::default();
+        if changed.is_empty() {
+            return Ok(owned);
+        }
+        for project in self.config.enabled_projects() {
+            let Some(ArtifactMapKind::Mapping(map)) =
+                state.artifacts.0.get(&project.name).map(AsRef::as_ref)
+            else {
+                return Err(Error::IncompleteArtifactOwnership {
+                    project: project.name,
+                });
+            };
+            for entry in map.0.iter() {
+                for record in entry.value() {
+                    if !changed.contains(&record.path) {
+                        continue;
+                    }
+                    // Dirty-path resolution rebuilds one executable owner. Use the
+                    // existing full-query fallback if that isn't sufficient.
+                    if !matches!(entry.key(), ArtifactSourceKey::ExecutableDefinition(_))
+                        || owned.insert(record.path.clone(), project.name).is_some()
+                    {
+                        return Err(Error::IncompleteArtifactOwnership {
+                            project: project.name,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(owned)
     }
 }

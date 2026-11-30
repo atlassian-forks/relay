@@ -90,8 +90,12 @@ use crate::artifact_map::ArtifactSourceKey;
 use crate::compiler_state::ArtifactMapKind;
 use crate::compiler_state::CompilerState;
 use crate::config::Config;
+use crate::config::FileSourceKind;
 use crate::config::ProjectConfig;
 use crate::errors::BuildProjectError;
+use crate::file_source::FileCategorizer;
+use crate::file_source::FileFilter;
+use crate::file_source::FileGroup;
 use crate::file_source::SourceControlUpdateStatus;
 use crate::graphql_asts::GraphQLAsts;
 
@@ -737,6 +741,20 @@ pub async fn commit_project(
             });
             let delete_artifacts_incremental_time =
                 log_event.start("delete_artifacts_incremental_time");
+            // An old ownership record is not discovery evidence. Once its last
+            // owner disappears, leave outputs a full crawl wouldn't see alone.
+            if !artifacts_to_remove.is_empty()
+                && matches!(config.file_source_config, FileSourceKind::External(_))
+            {
+                let filter = FileFilter::from_config(config);
+                let categorizer = FileCategorizer::from_config(config);
+                artifacts_to_remove.retain(|path| {
+                    filter.is_file_relevant(path) && matches!(
+                        categorizer.categorize(path, config),
+                        Ok(FileGroup::Generated { project_name }) if project_name == project_config.name
+                    )
+                });
+            }
             // The remaining dirty artifacts are no longer required
             for path in artifacts_to_remove {
                 if should_stop_updating_artifacts() {
