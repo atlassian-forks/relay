@@ -1706,6 +1706,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "persisted-mocks"
+version = "0.0.0"
+dependencies = [
+ "relay-codegen",
+ "relay-compiler",
+ "relay-transforms",
+ "schema",
+ "serde",
+ "serde_json",
+ "signedsource",
+]
+
+[[package]]
 name = "petgraph"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1930,13 +1943,19 @@ dependencies = [
  "clap",
  "common",
  "graphql-ir-diff",
+ "graphql-test-helpers",
  "intern",
  "log",
+ "persisted-mocks",
+ "relay-codegen",
  "relay-codemod",
  "relay-compiler",
  "relay-lsp",
  "schema",
  "schema-documentation",
+ "serde",
+ "serde_json",
+ "signedsource",
  "simplelog",
  "thiserror 2.0.21",
  "tokio",
