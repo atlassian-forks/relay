@@ -35,7 +35,6 @@ use relay_compiler::ProcessPersister;
 use relay_compiler::ProjectName;
 use relay_compiler::RemotePersister;
 use relay_compiler::build_project::artifact_writer::ArtifactValidationWriter;
-use relay_compiler::build_project::generate_extra_artifacts::default_generate_extra_artifacts_fn;
 use relay_compiler::compiler::Compiler;
 use relay_compiler::config::Config;
 use relay_compiler::config::ConfigFile;
@@ -424,7 +423,7 @@ fn apply_default_cli_extensions(config: &mut Config) {
             },
         )
     }));
-    config.generate_extra_artifacts = Some(Box::new(default_generate_extra_artifacts_fn));
+    config.generate_extra_artifacts = Some(Box::new(persisted_mocks::generate_persisted_mocks));
 }
 
 fn configure_logger(output: OutputKind, terminal_mode: TerminalMode) {
