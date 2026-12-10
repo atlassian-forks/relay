@@ -117,8 +117,9 @@ impl SourceControlStartAndStopCommands for Git {
 }
 
 pub fn source_control_for_root(root_dir: &PathBuf) -> Option<Box<dyn SourceControl + Send + Sync>> {
+    // Worktree metadata is sufficient to choose the staging backend.
     let check_git = Command::new("git")
-        .arg("status")
+        .args(["rev-parse", "--show-toplevel"])
         .current_dir(root_dir)
         .output();
 
