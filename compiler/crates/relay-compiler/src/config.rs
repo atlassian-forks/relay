@@ -442,6 +442,9 @@ pub enum FileSourceKind {
     /// Test file source for testing the daemon. Allows external test code to push
     /// file changes and trigger builds without requiring Watchman.
     Test(TestFileSourceConfig),
+    /// Atlassian: a JSON manifest of the tree's files, optionally with
+    /// pre-extracted features and a baseline to build incrementally from.
+    Manifest(PathBuf),
 }
 
 /// Events that can be sent through the test file source to simulate

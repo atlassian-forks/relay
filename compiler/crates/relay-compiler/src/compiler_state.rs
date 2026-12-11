@@ -66,6 +66,7 @@ use crate::file_source::FileSourceResult;
 use crate::file_source::LocatedDocblockSource;
 use crate::file_source::LocatedGraphQLSource;
 use crate::file_source::LocatedJavascriptSourceFeatures;
+use crate::file_source::ManifestFileSourceResult;
 use crate::file_source::SourceControlUpdateStatus;
 use crate::file_source::categorize_files;
 use crate::file_source::extract_javascript_features_from_file;
@@ -575,8 +576,13 @@ impl CompilerState {
             ..Default::default()
         };
 
-        let file_source_result =
-            process_categorized_sources(categorized, config, perf_logger, false)?;
+        let file_source_result = process_categorized_sources(
+            categorized,
+            config,
+            perf_logger,
+            false,
+            file_source_changes.pre_extracted(),
+        )?;
         for file_source in file_source_result {
             match file_source {
                 FileSourceIntermediateResult::Source(
@@ -947,8 +953,13 @@ impl CompilerState {
             let categorized = log_event.time("categorize_files_time", || {
                 categorize_files(config, &file_source_changes)
             });
-            let file_source_result =
-                process_categorized_sources(categorized, config, perf_logger, true)?;
+            let file_source_result = process_categorized_sources(
+                categorized,
+                config,
+                perf_logger,
+                true,
+                file_source_changes.pre_extracted(),
+            )?;
             for file_source in file_source_result {
                 match file_source {
                     FileSourceIntermediateResult::Source(
@@ -1320,14 +1331,21 @@ fn process_categorized_sources(
     config: &Config,
     perf_logger: &impl PerfLogger,
     preserve_empty: bool,
+    pre_extracted: Option<&ManifestFileSourceResult>,
 ) -> Result<Vec<FileSourceIntermediateResult>> {
     categorized
         .into_par_iter()
         .map(|(category, files)| match category {
             FileGroup::Source { project_set } => {
                 // Slow step: reading from disk and parsing
-                let (graphql_sources, docblock_sources, full_sources) =
-                    extract_sources(&project_set, files, preserve_empty, perf_logger, config)?;
+                let (graphql_sources, docblock_sources, full_sources) = extract_sources(
+                    &project_set,
+                    files,
+                    preserve_empty,
+                    perf_logger,
+                    config,
+                    pre_extracted,
+                )?;
                 Ok(FileSourceIntermediateResult::Source(
                     project_set,
                     graphql_sources,
@@ -1374,6 +1392,7 @@ fn extract_sources(
     preserve_empty: bool,
     perf_logger: &impl PerfLogger,
     config: &Config,
+    pre_extracted: Option<&ManifestFileSourceResult>,
 ) -> Result<(GraphQLSourceSet, DocblockSourceSet, FullSourceSet)> {
     let log_event = perf_logger.create_event("categorize");
     log_event.string("source_set_name", project_set.to_string());
@@ -1383,7 +1402,7 @@ fn extract_sources(
         .par_iter()
         .map(|file| {
             if file.exists {
-                match extract_javascript_features_from_file(file, config) {
+                match extract_javascript_features_from_file(file, config, pre_extracted) {
                     Ok(features) => Ok((file, features)),
                     Err(err) => Err(err),
                 }

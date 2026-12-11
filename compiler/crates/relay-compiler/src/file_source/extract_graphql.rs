@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::File;
+use super::ManifestFileSourceResult;
 use super::read_file_to_string;
 use crate::errors::Result;
 use crate::file_source::Config;
@@ -59,7 +60,16 @@ impl SourceReader for FsSourceReader {
 pub fn extract_javascript_features_from_file(
     file: &File,
     config: &Config,
+    pre_extracted: Option<&ManifestFileSourceResult>,
 ) -> Result<LocatedJavascriptSourceFeatures> {
+    // Atlassian: a sources manifest may carry this file's features already.
+    // Extracting the full source needs the file's contents, so read it then.
+    if config.should_extract_full_source.is_none()
+        && let Some(manifest) = pre_extracted
+        && let Some(features) = manifest.pre_extracted(&file.name)
+    {
+        return Ok(features);
+    }
     let contents = read_file_to_string(config, file)?;
     let features = extract_graphql::extract(&contents);
     let mut graphql_sources = Vec::new();

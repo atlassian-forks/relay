@@ -54,6 +54,8 @@ use relay_compiler::status_reporter::BuildStatus;
 #[cfg(unix)]
 use relay_compiler::status_reporter::NoopStatusReporter;
 use relay_compiler::subschema_extraction::compile_and_extract_subschema;
+use relay_compiler::write_artifact_map;
+use relay_compiler::write_extracted_sources;
 use relay_lsp::DummyExtraDataProvider;
 use relay_lsp::FieldDefinitionSourceInfo;
 use relay_lsp::FieldSchemaInfo;
@@ -173,6 +175,28 @@ struct CompileCommand {
         ],
     )]
     daemon: Option<bool>,
+
+    /// Atlassian: path to a JSON sources manifest. Sets the file source to
+    /// `FileSourceKind::Manifest`, which takes the tree's files (and, where
+    /// supplied, their pre-extracted `graphql` tags and resolver docblocks)
+    /// from the manifest instead of crawling and scanning the repository. A
+    /// manifest with `changes` and an `artifactMap` builds incrementally from
+    /// that baseline without a serialized CompilerState.
+    #[clap(long = "sources-manifest", conflicts_with = "watch")]
+    sources_manifest: Option<PathBuf>,
+
+    /// Atlassian: after a successful compile, write each project's
+    /// definition to artifact mapping to this path as JSON, for a later
+    /// `--sources-manifest` run to name as its `artifactMap`.
+    #[clap(long = "write-artifact-map", conflicts_with = "watch")]
+    write_artifact_map: Option<PathBuf>,
+
+    /// Atlassian: after a successful compile, write the `graphql` tags and
+    /// resolver docblocks the compiler extracted from each source file to this
+    /// path as JSON. Used to check that the extractor feeding
+    /// `--sources-manifest` agrees with the compiler's own.
+    #[clap(long = "write-extracted-sources", conflicts_with = "watch")]
+    write_extracted_sources: Option<PathBuf>,
 }
 
 #[derive(Parser)]
@@ -563,7 +587,11 @@ async fn handle_compiler_command(command: CompileCommand) -> Result<(), Error> {
 
     apply_default_cli_extensions(&mut config);
 
-    config.file_source_config = if should_use_watchman(command.no_watchman) {
+    // Atlassian: `--sources-manifest` replaces the Watchman/WalkDir crawl with
+    // an externally produced manifest. Absent the flag, behavior is unchanged.
+    config.file_source_config = if let Some(sources_manifest) = command.sources_manifest.clone() {
+        FileSourceKind::Manifest(sources_manifest)
+    } else if should_use_watchman(command.no_watchman) {
         FileSourceKind::Watchman
     } else {
         FileSourceKind::WalkDir
@@ -583,12 +611,36 @@ async fn handle_compiler_command(command: CompileCommand) -> Result<(), Error> {
             details: format!("{:?}", err),
         })?;
     } else {
-        compiler
+        let compiler_state = compiler
             .compile()
             .await
             .map_err(|err| Error::CompilerError {
                 details: format!("{}", err),
             })?;
+
+        if let Some(extracted_sources_path) = &command.write_extracted_sources {
+            write_extracted_sources(&compiler_state, extracted_sources_path).map_err(|err| {
+                Error::CompilerError {
+                    details: format!(
+                        "Failed to write the extracted sources to {}: {}",
+                        extracted_sources_path.display(),
+                        err
+                    ),
+                }
+            })?;
+        }
+
+        if let Some(artifact_map_path) = &command.write_artifact_map {
+            write_artifact_map(&compiler_state.artifacts, artifact_map_path).map_err(|err| {
+                Error::CompilerError {
+                    details: format!(
+                        "Failed to write the artifact map to {}: {}",
+                        artifact_map_path.display(),
+                        err
+                    ),
+                }
+            })?;
+        }
     }
 
     info!("Done.");
@@ -945,4 +997,56 @@ async fn try_daemon_build(command: &CompileCommand) -> Result<bool, Error> {
     .await;
     log_daemon_response(response)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod sources_manifest_cli_tests {
+    //! Atlassian: argument-parsing guards for the sources-manifest flags.
+    use clap::Parser;
+    use clap::error::ErrorKind;
+
+    use super::Opt;
+
+    fn parse(args: &[&str]) -> Result<Opt, clap::Error> {
+        Opt::try_parse_from(args)
+    }
+
+    #[test]
+    fn sources_manifest_with_artifact_map_output_is_allowed() {
+        // AFM sidecar invocation: the tree comes from the manifest and the run
+        // exports the artifact map the next incremental manifest will name.
+        assert!(
+            parse(&[
+                "relay",
+                "--validate",
+                "--sources-manifest",
+                "/tmp/manifest.json",
+                "--write-artifact-map",
+                "/tmp/artifact-map.json",
+            ])
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn sources_manifest_conflicts_with_watch() {
+        // A manifest describes one tree; watch mode needs a subscription.
+        for other in [&["--watch"][..]] {
+            let mut args = vec!["relay", "--sources-manifest", "/tmp/manifest.json"];
+            args.extend_from_slice(other);
+            let err = parse(&args).map(|_| ()).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+        }
+    }
+
+    #[test]
+    fn watch_conflicts_with_artifact_map_output() {
+        // Both outputs are written once, after a one-shot compile.
+        for flag in ["--write-artifact-map", "--write-extracted-sources"] {
+            let err = parse(&["relay", "--watch", flag, "/tmp/out.json"])
+                .map(|_| ())
+                .unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+        }
+    }
 }
