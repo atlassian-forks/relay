@@ -210,6 +210,9 @@ pub enum FileSourceKind {
     /// This can be used to replace watchman queries
     External(PathBuf),
     WalkDir,
+    /// Atlassian: a JSON manifest of the tree's files, optionally with
+    /// pre-extracted features and a baseline to build incrementally from.
+    Manifest(PathBuf),
 }
 
 fn normalize_path_from_config(

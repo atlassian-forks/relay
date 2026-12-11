@@ -32,6 +32,8 @@ use relay_compiler::config::ConfigFile;
 use relay_compiler::errors::Error as CompilerError;
 use relay_compiler::get_programs;
 use relay_compiler::subschema_extraction::compile_and_extract_subschema;
+use relay_compiler::write_artifact_map;
+use relay_compiler::write_extracted_sources;
 use relay_lsp::DummyExtraDataProvider;
 use relay_lsp::FieldDefinitionSourceInfo;
 use relay_lsp::FieldSchemaInfo;
@@ -150,6 +152,31 @@ struct CompileCommand {
         conflicts_with = "watch"
     )]
     changed_files: Option<PathBuf>,
+
+    /// Atlassian: path to a JSON sources manifest. Sets the file source to
+    /// `FileSourceKind::Manifest`, which takes the tree's files (and, where
+    /// supplied, their pre-extracted `graphql` tags and resolver docblocks)
+    /// from the manifest instead of crawling and scanning the repository. A
+    /// manifest with `changes` and an `artifactMap` builds incrementally from
+    /// that baseline without a serialized CompilerState.
+    #[clap(
+        long = "sources-manifest",
+        conflicts_with_all = ["watch", "changed_files", "load_saved_state"]
+    )]
+    sources_manifest: Option<PathBuf>,
+
+    /// Atlassian: after a successful compile, write each project's
+    /// definition to artifact mapping to this path as JSON, for a later
+    /// `--sources-manifest` run to name as its `artifactMap`.
+    #[clap(long = "write-artifact-map", conflicts_with = "watch")]
+    write_artifact_map: Option<PathBuf>,
+
+    /// Atlassian: after a successful compile, write the `graphql` tags and
+    /// resolver docblocks the compiler extracted from each source file to this
+    /// path as JSON. Used to check that the extractor feeding
+    /// `--sources-manifest` agrees with the compiler's own.
+    #[clap(long = "write-extracted-sources", conflicts_with = "watch")]
+    write_extracted_sources: Option<PathBuf>,
 }
 
 #[derive(Parser)]
@@ -420,7 +447,9 @@ async fn handle_compiler_command(command: CompileCommand) -> Result<(), Error> {
     // Atlassian: when `--changed-files` is provided, drive the compile
     // from the External file source (saved state + changed-files list) instead
     // of a full Watchman/WalkDir crawl. Absent the flag, behavior is unchanged.
-    config.file_source_config = if let Some(changed_files) = command.changed_files.clone() {
+    config.file_source_config = if let Some(sources_manifest) = command.sources_manifest.clone() {
+        FileSourceKind::Manifest(sources_manifest)
+    } else if let Some(changed_files) = command.changed_files.clone() {
         FileSourceKind::External(changed_files)
     } else if should_use_watchman() {
         FileSourceKind::Watchman
@@ -469,6 +498,30 @@ async fn handle_compiler_command(command: CompileCommand) -> Result<(), Error> {
                     ),
                 })?;
             info!("Saved compiler state to {}", save_state_path.display());
+        }
+
+        if let Some(extracted_sources_path) = &command.write_extracted_sources {
+            write_extracted_sources(&compiler_state, extracted_sources_path).map_err(|err| {
+                Error::CompilerError {
+                    details: format!(
+                        "Failed to write the extracted sources to {}: {}",
+                        extracted_sources_path.display(),
+                        err
+                    ),
+                }
+            })?;
+        }
+
+        if let Some(artifact_map_path) = &command.write_artifact_map {
+            write_artifact_map(&compiler_state.artifacts, artifact_map_path).map_err(|err| {
+                Error::CompilerError {
+                    details: format!(
+                        "Failed to write the artifact map to {}: {}",
+                        artifact_map_path.display(),
+                        err
+                    ),
+                }
+            })?;
         }
     }
 
@@ -655,5 +708,54 @@ mod saved_state_cli_tests {
             .map(|_| ())
             .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn sources_manifest_with_artifact_map_output_is_allowed() {
+        // AFM sidecar invocation: the tree comes from the manifest and the run
+        // exports the artifact map the next incremental manifest will name.
+        assert!(
+            parse(&[
+                "relay",
+                "--validate",
+                "--sources-manifest",
+                "/tmp/manifest.json",
+                "--write-artifact-map",
+                "/tmp/artifact-map.json",
+            ])
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn sources_manifest_conflicts_with_saved_state_sources() {
+        // A manifest is a complete file source. Combining it with a checkpoint
+        // or a changed-files list would leave it ambiguous which one wins.
+        for other in [
+            &["--load-saved-state", "/tmp/state.bin"][..],
+            &[
+                "--load-saved-state",
+                "/tmp/state.bin",
+                "--changed-files",
+                "/tmp/changed.json",
+            ][..],
+            &["--watch"][..],
+        ] {
+            let mut args = vec!["relay", "--sources-manifest", "/tmp/manifest.json"];
+            args.extend_from_slice(other);
+            let err = parse(&args).map(|_| ()).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+        }
+    }
+
+    #[test]
+    fn watch_conflicts_with_artifact_map_output() {
+        // Both outputs are written once, after a one-shot compile.
+        for flag in ["--write-artifact-map", "--write-extracted-sources"] {
+            let err = parse(&["relay", "--watch", flag, "/tmp/out.json"])
+                .map(|_| ())
+                .unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+        }
     }
 }
