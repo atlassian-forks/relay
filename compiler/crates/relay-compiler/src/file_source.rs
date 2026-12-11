@@ -15,6 +15,7 @@ mod extract_graphql;
 mod file_categorizer;
 mod file_filter;
 mod file_group;
+mod manifest_file_source;
 mod read_file_to_string;
 mod source_control_update_status;
 mod walk_dir_file_source;
@@ -49,6 +50,10 @@ pub use self::extract_graphql::LocatedJavascriptSourceFeatures;
 pub use self::extract_graphql::SourceReader;
 pub use self::extract_graphql::extract_javascript_features_from_file;
 pub use self::extract_graphql::source_for_location;
+use self::manifest_file_source::ManifestFileSource;
+pub use self::manifest_file_source::ManifestFileSourceResult;
+pub use self::manifest_file_source::write_artifact_map;
+pub use self::manifest_file_source::write_extracted_sources;
 use self::walk_dir_file_source::WalkDirFileSource;
 use self::walk_dir_file_source::WalkDirFileSourceResult;
 use crate::compiler_state::CompilerState;
@@ -61,6 +66,7 @@ pub enum FileSource {
     Watchman(WatchmanFileSource),
     External(ExternalFileSource),
     WalkDir(WalkDirFileSource),
+    Manifest(ManifestFileSource),
 }
 
 impl FileSource {
@@ -78,6 +84,10 @@ impl FileSource {
             FileSourceKind::WalkDir => {
                 Ok(Self::WalkDir(WalkDirFileSource::new(Arc::clone(config))))
             }
+            FileSourceKind::Manifest(manifest) => Ok(Self::Manifest(ManifestFileSource::new(
+                manifest.to_path_buf(),
+                Arc::clone(config),
+            ))),
         }
     }
 
@@ -141,6 +151,7 @@ impl FileSource {
                 }
             }
             Self::WalkDir(file_source) => file_source.create_compiler_state(perf_logger),
+            Self::Manifest(file_source) => file_source.create_compiler_state(perf_logger),
         }
     }
 
@@ -159,7 +170,7 @@ impl FileSource {
                     FileSourceSubscription::Watchman(watchman_subscription),
                 ))
             }
-            Self::External(_) | Self::WalkDir(_) => {
+            Self::External(_) | Self::WalkDir(_) | Self::Manifest(_) => {
                 unimplemented!(
                     "watch-mode (subscribe) is not available for non-watchman file sources."
                 )
@@ -187,6 +198,7 @@ pub enum FileSourceResult {
     Watchman(WatchmanFileSourceResult),
     External(ExternalFileSourceResult),
     WalkDir(WalkDirFileSourceResult),
+    Manifest(ManifestFileSourceResult),
 }
 
 impl FileSourceResult {
@@ -195,6 +207,7 @@ impl FileSourceResult {
             Self::Watchman(file_source) => Some(file_source.clock.clone()),
             Self::External(_) => None,
             Self::WalkDir(_) => None,
+            Self::Manifest(_) => None,
         }
     }
 
@@ -203,6 +216,7 @@ impl FileSourceResult {
             Self::Watchman(file_source_result) => file_source_result.resolved_root.path(),
             Self::External(file_source_result) => file_source_result.resolved_root.clone(),
             Self::WalkDir(file_source_result) => file_source_result.resolved_root.clone(),
+            Self::Manifest(file_source_result) => file_source_result.resolved_root.clone(),
         }
     }
 
@@ -211,6 +225,7 @@ impl FileSourceResult {
             Self::Watchman(file_source_result) => &file_source_result.saved_state_info,
             Self::External(_) => unimplemented!(),
             Self::WalkDir(_) => unimplemented!(),
+            Self::Manifest(_) => unimplemented!(),
         }
     }
 
@@ -219,6 +234,7 @@ impl FileSourceResult {
             Self::Watchman(file_source_result) => file_source_result.files.len(),
             Self::External(file_source_result) => file_source_result.files.len(),
             Self::WalkDir(file_source_result) => file_source_result.files.len(),
+            Self::Manifest(file_source_result) => file_source_result.files.len(),
         }
     }
 }

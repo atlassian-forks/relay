@@ -94,6 +94,9 @@ pub fn categorize_files(
         FileSourceResult::WalkDir(result) => {
             categorize_non_watchman_files(&categorizer, config, &result.files)
         }
+        FileSourceResult::Manifest(result) => {
+            categorize_non_watchman_files(&categorizer, config, &result.files)
+        }
     };
     let mut categorized = HashMap::new();
     for (file_group, file) in result {

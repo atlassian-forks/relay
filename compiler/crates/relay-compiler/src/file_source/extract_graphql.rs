@@ -62,6 +62,14 @@ pub fn extract_javascript_features_from_file(
     file: &File,
     config: &Config,
 ) -> Result<LocatedJavascriptSourceFeatures> {
+    // Atlassian: a sources manifest may carry this file's features already.
+    // Extracting the full source needs the file's contents, so read it then.
+    if config.should_extract_full_source.is_none()
+        && let FileSourceResult::Manifest(manifest) = file_source_result
+        && let Some(features) = manifest.pre_extracted(&file.name)
+    {
+        return Ok(features);
+    }
     let contents = read_file_to_string(file_source_result, file)?;
     let features = extract_graphql::extract(&contents);
     let mut graphql_sources = Vec::new();
