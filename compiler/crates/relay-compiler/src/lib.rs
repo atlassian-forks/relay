@@ -83,6 +83,8 @@ pub use file_source::SourceControlUpdateStatus;
 pub use file_source::SourceReader;
 pub use file_source::WalkDirFileSourceResult;
 pub use file_source::source_for_location;
+pub use file_source::write_artifact_map;
+pub use file_source::write_extracted_sources;
 pub use file_system::FileSystem;
 pub use file_system::StdFileSystem;
 pub use get_programs::assert_programs;
