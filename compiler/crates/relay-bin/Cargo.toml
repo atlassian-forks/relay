@@ -27,5 +27,10 @@ simplelog = "0.12.2"
 thiserror = "2.0.12"
 tokio = { version = "1.47.1", features = ["full", "test-util", "tracing"] }
 
+# The Linux release binaries are static musl builds. musl's allocator takes a global lock, which
+# serialises the compiler's worker threads; see the pull request for measurements.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 graphql-test-helpers = { path = "../graphql-test-helpers" }
