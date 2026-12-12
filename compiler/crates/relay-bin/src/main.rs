@@ -5,6 +5,12 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+// musl's allocator takes a global lock, so a static musl build runs the parallel stages of the
+// compiler at close to single-threaded speed. The Linux release binaries are musl builds.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::env;
 use std::env::current_dir;
 use std::path::PathBuf;
