@@ -12,6 +12,7 @@ license = "MIT"
 clap = { version = "4.5.42", features = ["derive", "env", "string", "unicode", "wrap_help"] }
 common = { path = "../common" }
 intern = { path = "../intern" }
+mimalloc = { version = "0.1", default-features = false, optional = true }
 log = { version = "0.4.27", features = ["kv_unstable", "kv_unstable_std"] }
 relay-codemod = { path = "../relay-codemod" }
 relay-compiler = { path = "../relay-compiler" }

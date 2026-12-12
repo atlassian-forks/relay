@@ -5,6 +5,12 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+// Spike: the Linux release binaries are static musl builds, and musl's allocator serialises the
+// compiler's worker threads. Build with `--features mimalloc` to compare.
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::env;
 use std::env::current_dir;
 use std::path::PathBuf;
