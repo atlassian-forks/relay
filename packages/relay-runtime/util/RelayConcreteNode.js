@@ -54,6 +54,46 @@ export type ServerHandoff = {
     readonly moduleProviders?: {readonly [name: string]: unknown},
     readonly rootVariables?: ReadonlyArray<string>,
   }>,
+  // Without module providers, the client-safe normalization of each `@module`
+  // operation whose fragment reaches an RSC field, by the name a record holds:
+  // what the handoff sends the client for it.
+  readonly moduleNormalizations?: {
+    readonly [reference: string]: NormalizationSplitOperation,
+  },
+  // The RSC fields the operation reaches, which an `rsc` handle writes.
+  readonly rsc?: ReadonlyArray<RscFieldDescriptor>,
+  readonly serverValues?: ReadonlyArray<ServerValueDescriptor>,
+  ...
+};
+
+/**
+ * An RSC field: the component that renders it (the module's
+ * `componentExportName` export), and the fragment it reads.
+ */
+export type RscFieldDescriptor = {
+  readonly componentArgumentNames: ReadonlyArray<string>,
+  readonly componentExportName: string,
+  readonly componentModuleProvider: () => unknown,
+  readonly definitionID: string,
+  readonly fragmentPropName: string,
+  readonly readerFragment: ReaderFragment,
+  readonly renderID: string,
+  ...
+};
+
+/**
+ * A server value: a Resolver whose root fragment is `@server`, evaluated on
+ * the server (the module's `resolverExportName` export), and its GraphQL type.
+ */
+export type ServerValueDescriptor = {
+  readonly argumentNames: ReadonlyArray<string>,
+  readonly definitionID: string,
+  readonly normalizationFragment: NormalizationSplitOperation,
+  readonly readerFragment: ReaderFragment,
+  readonly resolverExportName: string,
+  readonly resolverModuleProvider: () => unknown,
+  readonly valueEnum?: ReadonlyArray<string>,
+  readonly valueType: string,
   ...
 };
 

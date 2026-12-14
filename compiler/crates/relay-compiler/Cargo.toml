@@ -44,7 +44,7 @@ extract-graphql = { path = "../extract-graphql" }
 fnv = "1.0"
 futures = { version = "0.3.34", features = ["async-await", "compat"] }
 glob = "0.3.4"
-globset = { version = "0.4.21", features = ["serde1"] }
+globset = { version = "0.4.22", features = ["serde1"] }
 graphql-cli = { path = "../graphql-cli" }
 graphql-ir = { path = "../graphql-ir" }
 graphql-syntax = { path = "../graphql-syntax" }
@@ -59,8 +59,8 @@ md-5 = "0.11.0"
 persist-query = { path = "../persist-query", features = ["exclude-http-diagnostics-tests"] }
 petgraph = { version = "0.8", features = ["serde-1"] }
 program-with-dependencies = { path = "../program-with-dependencies" }
-rayon = "1.11.0"
-regex = "1.13.1"
+rayon = "1.12.0"
+regex = "1.13.2"
 relay-codegen = { path = "../relay-codegen" }
 relay-config = { path = "../relay-config" }
 relay-docblock = { path = "../relay-docblock" }
@@ -76,15 +76,15 @@ schema-validate-lib = { path = "../schema-validate" }
 schemars = { version = "1.2.3", features = ["indexmap2"] }
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_bser = "0.4"
-serde_json = { version = "1.0.154", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
+serde_json = { version = "1.0.157", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
 sha1 = "0.11.0"
 sha2 = "0.11.0"
 signedsource = { path = "../signedsource" }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full", "test-util", "tracing"] }
-walkdir = "2.3"
+walkdir = "3.1.0"
 watchman_client = "0.9"
-zstd = { version = "0.14.3", features = ["experimental", "zstdmt"] }
+zstd = { version = "0.14.5", features = ["experimental", "zstdmt"] }
 
 [dev-dependencies]
 fixture-tests = { path = "../fixture-tests" }
@@ -95,4 +95,4 @@ tempfile = "3.27.0"
 url = "2.5.8"
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.186"
+libc = "0.2.191"

@@ -260,6 +260,23 @@ impl Transformer<'_> for ApplyFragmentArgumentsTransform<'_, '_, '_> {
     }
 
     fn transform_fragment_spread(&mut self, spread: &FragmentSpread) -> Transformed<Selection> {
+        // A Relay RSC field whose root fragment is read through instances
+        // spreads the instance for its arguments.
+        if let Some(instance) =
+            RscSeamMetadata::find(&spread.directives).and_then(|seam| seam.instance_fragment)
+            && instance != spread.fragment.item
+        {
+            let spread = FragmentSpread {
+                fragment: WithLocation::new(spread.fragment.location, instance),
+                ..spread.clone()
+            };
+            return match self.transform_fragment_spread(&spread) {
+                Transformed::Keep => {
+                    Transformed::Replace(Selection::FragmentSpread(Arc::new(spread)))
+                }
+                transformed => transformed,
+            };
+        }
         let fragment = self
             .program
             .fragment(spread.fragment.item)
@@ -406,16 +423,24 @@ impl Transformer<'_> for ApplyFragmentArgumentsTransform<'_, '_, '_> {
         if directive.name.item == RelayResolverMetadata::directive_name()
             && let Some(resolver_metadata) = RelayResolverMetadata::from(directive)
         {
-            return self
-                .transform_arguments(&resolver_metadata.field_arguments)
-                .map(|new_args| {
-                    RelayResolverMetadata {
-                        field_arguments: new_args,
-                        ..resolver_metadata.clone()
-                    }
-                    .into()
-                })
-                .into();
+            let field_arguments = self.transform_arguments(&resolver_metadata.field_arguments);
+            let fragment_arguments =
+                self.transform_arguments(&resolver_metadata.fragment_arguments);
+            if let (TransformedValue::Keep, TransformedValue::Keep) =
+                (&field_arguments, &fragment_arguments)
+            {
+                return Transformed::Keep;
+            }
+            return Transformed::Replace(
+                RelayResolverMetadata {
+                    field_arguments: field_arguments
+                        .replace_or_else(|| resolver_metadata.field_arguments.clone()),
+                    fragment_arguments: fragment_arguments
+                        .replace_or_else(|| resolver_metadata.fragment_arguments.clone()),
+                    ..resolver_metadata.clone()
+                }
+                .into(),
+            );
         }
         if directive.name.item == RscSeamMetadata::directive_name()
             && let Some(seam) = RscSeamMetadata::from(directive)
@@ -589,6 +614,12 @@ impl ApplyFragmentArgumentsTransform<'_, '_, '_> {
             }
         }
         directives.push(metadata.into());
+        let selections = vec![Selection::InlineFragment(Arc::new(InlineFragment {
+            type_condition: Some(type_condition),
+            directives: Default::default(),
+            selections,
+            spread_location: Location::generated(),
+        }))];
         let normalization_name = get_normalization_operation_name(name.item.0).intern();
         let operation = if is_base {
             None

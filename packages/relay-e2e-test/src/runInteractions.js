@@ -10,22 +10,8 @@
 import {act, screen} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-type Step = {
-  action: 'click' | 'type' | 'wait',
-  role?: string,
-  name: string,
-  value?: string,
-};
 
 /** What a Server Component fixture's session provides (src/rsc/rscClient.js). */
-export type RscSteps = {
-  countFlightRows: () => Promise<{rows: number, outlined: number}>,
-  countRequests: (request: string) => number,
-  evaluate: (expression: string) => Promise<void>,
-  navigate: (search: string) => void,
-  readWire: () => Promise<string>,
-  releaseGate: (name: string) => Promise<void>,
-};
 
 const USAGE = `Expected step syntax:
   click "Name"             — click element with text "Name"
@@ -36,7 +22,11 @@ const USAGE = `Expected step syntax:
 
   Server Component fixtures (with a Page.tsx) also support:
   navigate "?id=2"           — render the page for new search params, in a transition
+  back                       — render the previous page again from its cached
+                               Flight response, in a transition
   release "gate"             — open the gate server code awaits with waitForGate("gate")
+  server-log "Text"          — wait for a server process to log a line containing "Text"
+                               ("rsc: Text" or "ssr: Text" for one process)
   wire-excludes "Text"       — assert the browser has not received "Text", once every
                                response so far is complete: for server-only data
   eval "expression"          — evaluate a JavaScript expression in the browser, with
@@ -46,12 +36,14 @@ const USAGE = `Expected step syntax:
   outlined-rows 0            — assert how many outlined rows the latest page's Flight
                                response has, once it is complete (see countFlightRows
                                in src/rsc/wireProtocol.js)
+  count "Text" 2             — assert how many elements contain "Text"
+  absent "Text"              — assert no element contains "Text"
 
   role = button | link | textbox | checkbox | etc. (any ARIA role)
   "Name" = accessible name or visible text (must be quoted)`;
 
-function tokenize(line: string): Array<string> {
-  const tokens: Array<string> = [];
+function tokenize(line) {
+  const tokens = [];
   const tokenRegex = /("(?:[^"\\]|\\.)*"|\S+)/g;
   let match;
   while ((match = tokenRegex.exec(line)) !== null) {
@@ -61,10 +53,10 @@ function tokenize(line: string): Array<string> {
 }
 
 function expectQuoted(
-  token: string | void,
-  label: string,
-  line: string,
-): string {
+  token,
+  label,
+  line,
+) {
   if (token == null) {
     throw new Error(`Missing ${label} in step: ${line}\n\n${USAGE}`);
   }
@@ -85,7 +77,7 @@ function expectQuoted(
  *   type "Name" "value"       -> getByText("Name") + type
  *   type role "Name" "value"  -> getByRole("role", { name: "Name" }) + type
  */
-function parseStep(line: string): Step {
+function parseStep(line) {
   const tokens = tokenize(line);
 
   if (tokens.length === 0) {
@@ -170,7 +162,7 @@ function parseStep(line: string): Step {
   return {action, role, name, value};
 }
 
-function expectCount(token: string | void, line: string): number {
+function expectCount(token, line) {
   if (token == null || !/^\d+$/.test(token)) {
     throw new Error(`Expected a count in step: ${line}\n\n${USAGE}`);
   }
@@ -178,16 +170,21 @@ function expectCount(token: string | void, line: string): number {
 }
 
 const RSC_ACTIONS = [
+  'back',
   'navigate',
   'release',
+  'server-log',
   'wire-excludes',
   'eval',
   'requests',
   'outlined-rows',
+  // A step the old harness had.
+  'absent',
+  'count',
 ];
 
 /** Runs `line` if it is a Server Component step; returns whether it was. */
-async function runRscStep(line: string, rsc: ?RscSteps): Promise<boolean> {
+async function runRscStep(line, rsc) {
   const [action, argument, count, ...extra] = tokenize(line);
   if (!RSC_ACTIONS.includes(action)) {
     return false;
@@ -197,10 +194,22 @@ async function runRscStep(line: string, rsc: ?RscSteps): Promise<boolean> {
       `Step "${line}" needs a Server Component fixture (one with a Page.tsx).`,
     );
   }
-  if (extra.length > 0 || (count != null && action !== 'requests')) {
+  if (
+    extra.length > 0 ||
+    (count != null && action !== 'requests' && action !== 'count')
+  ) {
     throw new Error(`Too many arguments in step: ${line}\n\n${USAGE}`);
   }
   switch (action) {
+    case 'back': {
+      if (argument != null) {
+        throw new Error(`Too many arguments in step: ${line}\n\n${USAGE}`);
+      }
+      await act(async () => rsc.back());
+      // A refresh the page's readers asked the host for (see rscClient.js).
+      await act(async () => rsc.settleRefresh());
+      break;
+    }
     case 'navigate': {
       const search = expectQuoted(argument, 'search', line);
       await act(async () => rsc.navigate(search));
@@ -208,7 +217,15 @@ async function runRscStep(line: string, rsc: ?RscSteps): Promise<boolean> {
     }
     case 'release': {
       const gate = expectQuoted(argument, 'gate', line);
+      // A `wait` can see server-rendered HTML before React hydrates it. Data
+      // a gate holds back must not reach the browser's Store before then, or
+      // hydration finds more than the server rendered.
+      await rsc.waitForHydration();
       await act(() => rsc.releaseGate(gate));
+      break;
+    }
+    case 'server-log': {
+      await rsc.waitForServerLog(expectQuoted(argument, 'text', line));
       break;
     }
     case 'wire-excludes': {
@@ -234,6 +251,23 @@ async function runRscStep(line: string, rsc: ?RscSteps): Promise<boolean> {
       await rsc.evaluate(expectQuoted(argument, 'expression', line));
       break;
     }
+    case 'count': {
+      const text = expectQuoted(argument, 'text', line);
+      const found = screen.queryAllByText(text, {exact: false}).length;
+      if (found !== expectCount(count, line)) {
+        throw new Error(
+          `Step "${line}" failed: ${found} elements have "${text}".`,
+        );
+      }
+      break;
+    }
+    case 'absent': {
+      const text = expectQuoted(argument, 'text', line);
+      if (screen.queryAllByText(text, {exact: false}).length > 0) {
+        throw new Error(`Step "${line}" failed: "${text}" is on the page.`);
+      }
+      break;
+    }
     case 'requests': {
       const found = rsc.countRequests(expectQuoted(argument, 'request', line));
       if (found !== expectCount(count, line)) {
@@ -255,7 +289,7 @@ async function runRscStep(line: string, rsc: ?RscSteps): Promise<boolean> {
   return true;
 }
 
-function getElement(step: Step): HTMLElement {
+function getElement(step) {
   if (step.role) {
     return screen.getByRole(step.role, {name: step.name});
   }
@@ -263,9 +297,9 @@ function getElement(step: Step): HTMLElement {
 }
 
 export async function runInteractions(
-  steps: Array<string>,
-  rsc?: ?RscSteps,
-): Promise<void> {
+  steps,
+  rsc,
+) {
   const user = userEvent.setup();
   for (const line of steps) {
     // Other fixtures run their steps exactly as before, with no extra await.

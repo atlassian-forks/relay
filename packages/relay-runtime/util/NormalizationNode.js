@@ -58,6 +58,7 @@ export type NormalizationLinkedHandle = {
 };
 
 export type NormalizationScalarHandle = {
+  readonly copyField?: string,
   readonly kind: 'ScalarHandle',
   readonly alias?: ?string,
   readonly name: string,
@@ -102,9 +103,13 @@ export type NormalizationInlineFragment = {
 };
 
 export type NormalizationFragmentSpread = {
+  readonly skipCopy?: boolean,
   readonly kind: 'FragmentSpread',
   readonly fragment: NormalizationSplitOperation,
   readonly args?: ?ReadonlyArray<NormalizationArgument>,
+  // A Relay RSC field's root fragment, as the compiler emits it.
+  readonly rscIdentityArgs?: ?ReadonlyArray<NormalizationArgument>,
+  readonly rscRenderID?: string,
 };
 
 export type NormalizationLinkedField = {

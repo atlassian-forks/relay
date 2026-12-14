@@ -8,6 +8,7 @@
 use std::path::MAIN_SEPARATOR;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::LazyLock;
 
 use ::intern::Lookup;
@@ -58,6 +59,7 @@ use relay_transforms::DIRECTIVE_SPLIT_OPERATION;
 use relay_transforms::DeferDirective;
 use relay_transforms::FragmentAliasMetadata;
 use relay_transforms::FragmentDataInjectionMode;
+use relay_transforms::HandoffModuleMetadata;
 use relay_transforms::HandoffRscSeamMetadata;
 use relay_transforms::INLINE_DIRECTIVE_NAME;
 use relay_transforms::INTERNAL_METADATA_DIRECTIVE;
@@ -71,7 +73,9 @@ use relay_transforms::RelayDirective;
 use relay_transforms::RelayResolverMetadata;
 use relay_transforms::RequiredMetadataDirective;
 use relay_transforms::ResolverOutputTypeInfo;
+use relay_transforms::RscCellReaderMetadata;
 use relay_transforms::RscSeamMetadata;
+use relay_transforms::RscSeamOutput;
 use relay_transforms::SERVER_DIRECTIVE;
 use relay_transforms::ServerOperationClientFragment;
 use relay_transforms::ServerOperationHandoffMetadata;
@@ -85,6 +89,7 @@ use relay_transforms::generate_abstract_type_refinement_key;
 use relay_transforms::get_normalization_fragment_filename;
 use relay_transforms::get_normalization_operation_name;
 use relay_transforms::get_resolver_fragment_dependency_name;
+use relay_transforms::handoff_normalization_name;
 use relay_transforms::raw_text::get_raw_text_value;
 use relay_transforms::relay_resolvers::ResolverInfo;
 use relay_transforms::relay_resolvers::ResolverSchemaGenType;
@@ -100,6 +105,7 @@ use schema::Field;
 use schema::SDLSchema;
 use schema::Schema;
 use schema::Type;
+use schema::TypeReference;
 
 use crate::ast::Ast;
 use crate::ast::AstBuilder;
@@ -123,8 +129,13 @@ pub static EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT: LazyLock<ArgumentName> =
     LazyLock::new(|| ArgumentName("enabledProvider".intern()));
 static FRAGMENT_KEY: LazyLock<StringKey> = LazyLock::new(|| "fragment".intern());
 
-fn rsc_field_name(definition_id: StringKey) -> StringKey {
-    format!("rsc${}", definition_id.lookup()).intern()
+// A server value has its own key, which the client keeps a plain value.
+fn rsc_field_name(seam: &RscSeamMetadata) -> StringKey {
+    let prefix = match seam.output {
+        RscSeamOutput::Value { .. } => "serverValue",
+        _ => "rsc",
+    };
+    format!("{prefix}${}", seam.definition_id.lookup()).intern()
 }
 
 pub fn build_request_params_ast_key(
@@ -683,6 +694,8 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         if fragment.directives.named(*INLINE_DIRECTIVE_NAME).is_some() {
             return self.build_inline_data_fragment(fragment);
         }
+        let cell_reader = RscCellReaderMetadata::find(&fragment.directives)
+            .map(|RscCellReaderMetadata(reader)| Primitive::Key(self.build_cell_reader(reader)));
 
         let selections = self.build_selections(&mut context, fragment.selections.iter());
         let object = object! {
@@ -695,6 +708,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 fragment,
                 skip_connection_metadata,
                 emit_server_fragment_marker,
+                cell_reader,
             ),
             name: Primitive::String(fragment.name.item.0),
             selections: selections,
@@ -718,6 +732,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         fragment: &FragmentDefinition,
         skip_connection_metadata: bool,
         emit_server_fragment_marker: bool,
+        cell_reader: Option<Primitive>,
     ) -> Primitive {
         let connection_metadata = extract_connection_metadata_from_directive(&fragment.directives);
 
@@ -849,6 +864,13 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 key: CODEGEN_CONSTANTS.refetch,
                 value: Primitive::Key(self.object(refetch_object)),
             })
+        }
+
+        if let Some(node) = cell_reader {
+            metadata.push(ObjectEntry {
+                key: intern!("cellReaderNode"),
+                value: node,
+            });
         }
 
         // sort metadata keys
@@ -1206,8 +1228,17 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         inline_fragment: Option<Primitive>,
     ) -> Primitive {
         let field_name = resolver_metadata.field_name(self.schema);
-        let field_arguments = &resolver_metadata.field_arguments;
-        let args = self.build_arguments(field_arguments);
+        // The reader stores the resolver's value under its field arguments
+        // followed by its root fragment arguments, each sorted by name
+        // (`getReadTimeResolverStorageKey`). GC must find it under that key.
+        let mut field_arguments: Vec<&Argument> =
+            resolver_metadata.field_arguments.iter().collect();
+        field_arguments.sort_unstable_by_key(|arg| arg.name.item);
+        let mut fragment_arguments: Vec<&Argument> =
+            resolver_metadata.fragment_arguments.iter().collect();
+        fragment_arguments.sort_unstable_by_key(|arg| arg.name.item);
+        let args =
+            self.build_arguments_in_order(field_arguments.into_iter().chain(fragment_arguments));
         let is_output_type = resolver_metadata
             .output_type_info
             .normalization_ast_should_have_is_output_type_true();
@@ -1225,7 +1256,9 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             storage_key: match args {
                 None => Primitive::SkippableNull,
                 Some(key) => {
-                    if is_static_storage_key_available(&resolver_metadata.field_arguments) {
+                    if is_static_storage_key_available(&resolver_metadata.field_arguments)
+                        && is_static_storage_key_available(&resolver_metadata.fragment_arguments)
+                    {
                         Primitive::StorageKey(field_name, key)
                     } else {
                         Primitive::SkippableNull
@@ -1385,6 +1418,259 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         }
     }
 
+    /// A Cell reader: the selections the server reads on a record, nested like a stock reader. A
+    /// linked field carries the selections read on the records it reaches, and `connection` when
+    /// Relay's connection handler manages it; a scalar field with a small exact domain carries its
+    /// slot kind (`slot`).
+    fn build_cell_reader(&mut self, reader: &FragmentDefinition) -> AstKey {
+        let selections =
+            self.build_cell_reader_selections(&reader.selections, reader.type_condition);
+        let selections = Primitive::Key(self.array(selections));
+        self.object(vec![ObjectEntry {
+            key: intern!("selections"),
+            value: selections,
+        }])
+    }
+
+    fn build_cell_reader_selections(
+        &mut self,
+        selections: &[Selection],
+        type_: Type,
+    ) -> Vec<Primitive> {
+        let mut result = vec![];
+        let mut reads = CellReaderTypename::default();
+        self.collect_cell_reader_selections(selections, type_, &mut result, &mut reads);
+        // A read that branches on an abstract type's members reads the record's type.
+        if reads.branches && !reads.typename && type_.is_abstract_type() {
+            let typename = self.object(vec![
+                ObjectEntry {
+                    key: intern!("kind"),
+                    value: Primitive::String(CODEGEN_CONSTANTS.scalar_field),
+                },
+                ObjectEntry {
+                    key: intern!("name"),
+                    value: Primitive::String(
+                        self.schema.field(self.schema.typename_field()).name.item,
+                    ),
+                },
+            ]);
+            result.insert(0, Primitive::Key(typename));
+        }
+        result
+    }
+
+    /// Adds the reads of `selections` on a record of `type_` to `result`; the selections a
+    /// condition always passes, or that are on the record's own type, add to it directly.
+    fn collect_cell_reader_selections(
+        &mut self,
+        selections: &[Selection],
+        type_: Type,
+        result: &mut Vec<Primitive>,
+        reads: &mut CellReaderTypename,
+    ) {
+        for selection in selections {
+            match selection {
+                // Another fragment's reader reads its own fields.
+                Selection::FragmentSpread(_) => {}
+                Selection::ScalarField(field) => {
+                    // A link read only for what it reaches (the rows of a Cell's checklist stand for
+                    // it), and the `__typename` of a concrete type, which never changes for a
+                    // record. An abstract type's `__typename` stays: a record without an ID of
+                    // its own can change type in place.
+                    if field.definition.item == self.schema.clientid_field()
+                        || (field.definition.item == self.schema.typename_field()
+                            && !type_.is_abstract_type())
+                    {
+                        continue;
+                    }
+                    reads.typename |= field.definition.item == self.schema.typename_field();
+                    let schema_field = self.schema.field(field.definition.item);
+                    let slot = self.cell_reader_slot(&schema_field.type_);
+                    let mut entries = self.build_cell_reader_field(
+                        "ScalarField",
+                        schema_field.name.item,
+                        field.alias,
+                        &field.arguments,
+                        &field.directives,
+                    );
+                    if let Some(slot) = slot {
+                        entries.push(ObjectEntry {
+                            key: intern!("slot"),
+                            value: Primitive::String(slot),
+                        });
+                    }
+                    result.push(Primitive::Key(self.object(entries)));
+                }
+                Selection::LinkedField(field) => {
+                    let schema_field = self.schema.field(field.definition.item);
+                    let mut entries = self.build_cell_reader_field(
+                        "LinkedField",
+                        schema_field.name.item,
+                        field.alias,
+                        &field.arguments,
+                        &field.directives,
+                    );
+                    let selections = self.build_cell_reader_selections(
+                        &field.selections,
+                        schema_field.type_.inner(),
+                    );
+                    if extract_handle_field_directives(&field.directives).any(|directive| {
+                        extract_values_from_handle_field_directive(directive).handle
+                            == intern!("connection")
+                    }) {
+                        entries.push(ObjectEntry {
+                            key: intern!("connection"),
+                            value: Primitive::Bool(true),
+                        });
+                    }
+                    entries.push(ObjectEntry {
+                        key: intern!("selections"),
+                        value: Primitive::Key(self.array(selections)),
+                    });
+                    result.push(Primitive::Key(self.object(entries)));
+                }
+                Selection::InlineFragment(fragment) => {
+                    // A condition on the record's own type always holds; the server reads an
+                    // abstract one whatever the record's membership.
+                    let condition = fragment
+                        .type_condition
+                        .filter(|condition| *condition != type_ && !condition.is_abstract_type());
+                    let Some(condition) = condition else {
+                        self.collect_cell_reader_selections(
+                            &fragment.selections,
+                            type_,
+                            result,
+                            reads,
+                        );
+                        continue;
+                    };
+                    let selections =
+                        self.build_cell_reader_selections(&fragment.selections, condition);
+                    reads.branches = true;
+                    let type_name = self.schema.get_type_name(condition);
+                    let mut entries = vec![
+                        ObjectEntry {
+                            key: intern!("kind"),
+                            value: Primitive::String(CODEGEN_CONSTANTS.inline_fragment),
+                        },
+                        ObjectEntry {
+                            key: intern!("type"),
+                            value: Primitive::String(type_name),
+                        },
+                    ];
+                    entries.push(ObjectEntry {
+                        key: intern!("selections"),
+                        value: Primitive::Key(self.array(selections)),
+                    });
+                    result.push(Primitive::Key(self.object(entries)));
+                }
+                Selection::Condition(condition) => match &condition.value {
+                    ConditionValue::Constant(value) => {
+                        if *value == condition.passing_value {
+                            self.collect_cell_reader_selections(
+                                &condition.selections,
+                                type_,
+                                result,
+                                reads,
+                            );
+                        }
+                    }
+                    ConditionValue::Variable(variable_name) => {
+                        // The condition reads the same record: the enclosing selections read
+                        // its `__typename` for the condition's branches too.
+                        let mut selections = vec![];
+                        let mut condition_reads = CellReaderTypename::default();
+                        self.collect_cell_reader_selections(
+                            &condition.selections,
+                            type_,
+                            &mut selections,
+                            &mut condition_reads,
+                        );
+                        reads.branches |= condition_reads.branches;
+                        let selections = Primitive::Key(self.array(selections));
+                        result.push(Primitive::Key(self.object(vec![
+                            ObjectEntry {
+                                key: intern!("kind"),
+                                value: Primitive::String(CODEGEN_CONSTANTS.condition_value),
+                            },
+                            ObjectEntry {
+                                key: intern!("condition"),
+                                value: Primitive::String(variable_name.name.item.0),
+                            },
+                            ObjectEntry {
+                                key: intern!("passingValue"),
+                                value: Primitive::Bool(condition.passing_value),
+                            },
+                            ObjectEntry {
+                                key: intern!("selections"),
+                                value: selections,
+                            },
+                        ])));
+                    }
+                },
+            }
+        }
+    }
+
+    /// A field as the server reads it from a record: its name (a handle's storage name), arguments
+    /// and static storage key, when it has them.
+    fn build_cell_reader_field(
+        &mut self,
+        kind: &str,
+        name: StringKey,
+        alias: Option<WithLocation<StringKey>>,
+        arguments: &[Argument],
+        directives: &[Directive],
+    ) -> Vec<ObjectEntry> {
+        let (name, _alias) = self.build_field_name_and_alias(name, alias, directives);
+        let mut entries = vec![
+            ObjectEntry {
+                key: intern!("kind"),
+                value: Primitive::String(kind.intern()),
+            },
+            ObjectEntry {
+                key: intern!("name"),
+                value: Primitive::String(name),
+            },
+        ];
+        // `getStorageKey` prefers a static storage key to the arguments.
+        if let Some(args) = self.build_arguments(arguments) {
+            entries.push(if is_static_storage_key_available(arguments) {
+                ObjectEntry {
+                    key: intern!("storageKey"),
+                    value: Primitive::StorageKey(name, args),
+                }
+            } else {
+                ObjectEntry {
+                    key: intern!("args"),
+                    value: Primitive::Key(args),
+                }
+            });
+        }
+        entries
+    }
+
+    /// A Cell reader's slot kind for a field of `type_`, when the host can send its values
+    /// themselves: `b` (Boolean) or `i` (Int). Other fields, lists included, are fingerprinted.
+    fn cell_reader_slot(&self, type_: &TypeReference<Type>) -> Option<StringKey> {
+        let named = match type_ {
+            TypeReference::Named(named) => named,
+            TypeReference::NonNull(inner) => match inner.as_ref() {
+                TypeReference::Named(named) => named,
+                _ => return None,
+            },
+            TypeReference::List(_) => return None,
+        };
+        let Type::Scalar(id) = named else {
+            return None;
+        };
+        match self.schema.scalar(*id).name.item.0.lookup() {
+            "Boolean" => Some(intern!("b")),
+            "Int" => Some(intern!("i")),
+            _ => None,
+        }
+    }
+
     fn build_scalar_handles(&mut self, result: &mut Vec<Primitive>, field: &ScalarField) {
         let schema_field = self.schema.field(field.definition.item);
         let field_name = schema_field.name.item;
@@ -1448,7 +1734,21 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         let (name, alias) =
             self.build_field_name_and_alias(schema_field.name.item, field.alias, &field.directives);
         let args = self.build_arguments(&field.arguments);
-        let selections = self.build_selections(context, field.selections.iter());
+        // A server component's read site names each list item by its record,
+        // so a list that reaches an RSC field reads its items' `__id`.
+        let item_id = (self.variant == CodegenVariant::Reader
+            && schema_field.type_.is_list()
+            && reaches_rsc_seam(&field.selections))
+        .then(|| {
+            Selection::ScalarField(Arc::new(ScalarField {
+                alias: None,
+                definition: WithLocation::generated(self.schema.clientid_field()),
+                arguments: vec![],
+                directives: vec![],
+            }))
+        });
+        let selections =
+            self.build_selections(context, field.selections.iter().chain(item_id.iter()));
         let primitive = Primitive::Key(self.object(object! {
             :build_alias(alias, name),
             args: match args {
@@ -1648,15 +1948,11 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             // A client fragment's handoff normalization carries the value the
             // Reader reads, not the root fragment's data.
             if HandoffRscSeamMetadata::find(&frag_spread.directives).is_some() {
-                return vec![self.build_rsc_seam_reader(frag_spread, seam, Primitive::Null)];
+                return vec![self.build_rsc_seam_reader(frag_spread, seam)];
             }
             return match self.variant {
                 CodegenVariant::Reader => {
-                    let reader = self.build_rsc_seam_reader(
-                        frag_spread,
-                        seam,
-                        Primitive::String(seam.alias),
-                    );
+                    let reader = self.build_rsc_seam_reader(frag_spread, seam);
                     vec![match seam.catch_to {
                         Some(to) => self.build_catch_node(&CatchMetadataDirective { to }, reader),
                         None => reader,
@@ -1673,41 +1969,80 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         vec![self.build_fragment_spread(frag_spread)]
     }
 
-    fn build_rsc_descriptors(&mut self, seams: &[RscSeamMetadata]) -> ObjectEntry {
-        let descriptors = seams
-            .iter()
-            .map(|seam| {
-                let fragment_prop_name = rsc_fragment_prop_name(seam.fragment_name);
-                let component_argument_names = Primitive::Key(
-                    self.array(
-                        seam.component_argument_names()
-                            .map(|name| Primitive::String(name.0))
-                            .collect(),
-                    ),
-                );
-                let normalization_fragment = self.build_graphql_artifact_dependency(
-                    WithLocation::new(seam.fragment_location, seam.normalization_operation.into()),
-                );
-                let reader_fragment = self.build_graphql_artifact_dependency(WithLocation::new(
-                    seam.fragment_location,
-                    seam.fragment_name.into(),
-                ));
-                Primitive::Key(self.object(object! {
-                    component_argument_names: component_argument_names,
-                    component_export_name: Primitive::String(seam.component_export_name),
-                    component_module_provider: self.build_rsc_component_module_provider(seam),
-                    definition_id: Primitive::String(seam.definition_id),
-                    fragment_prop_name: Primitive::String(fragment_prop_name),
+    /// `rsc`, the descriptors of the RSC fields; `serverValues`, those of the
+    /// server values, which a runtime that predates them treats as unknown
+    /// fields (a field error).
+    fn build_rsc_descriptors(&mut self, seams: &[RscSeamMetadata]) -> Vec<ObjectEntry> {
+        let mut renderings = vec![];
+        let mut values = vec![];
+        for seam in seams {
+            let argument_names = Primitive::Key(
+                self.array(
+                    seam.component_argument_names()
+                        .map(|name| Primitive::String(name.0))
+                        .collect(),
+                ),
+            );
+            let reader_fragment = self.build_graphql_artifact_dependency(WithLocation::new(
+                seam.fragment_location,
+                seam.fragment_name.into(),
+            ));
+            let module_provider = self.build_rsc_component_module_provider(seam);
+            let export_name = Primitive::String(seam.component_export_name);
+            let definition_id = Primitive::String(seam.definition_id);
+            let normalization_fragment = self.build_graphql_artifact_dependency(WithLocation::new(
+                seam.fragment_location,
+                seam.normalization_operation.into(),
+            ));
+            if let RscSeamOutput::Value { field } = seam.output {
+                let type_ = &self.schema.field(field).type_;
+                let mut descriptor = object! {
+                    argument_names: argument_names,
+                    definition_id: definition_id,
                     normalization_fragment: normalization_fragment,
                     reader_fragment: reader_fragment,
-                    render_id: Primitive::String(self.rsc_render_id(seam)),
-                }))
-            })
-            .collect();
-        ObjectEntry {
-            key: CODEGEN_CONSTANTS.rsc,
-            value: Primitive::Key(self.array(descriptors)),
+                    resolver_export_name: export_name,
+                    resolver_module_provider: module_provider,
+                    value_type: Primitive::String(self.schema.get_type_string(type_).intern()),
+                };
+                if let Some(enum_id) = type_.inner().get_enum_id() {
+                    let enum_values = self
+                        .schema
+                        .enum_(enum_id)
+                        .values
+                        .iter()
+                        .map(|value| Primitive::String(value.value))
+                        .collect();
+                    descriptor.push(ObjectEntry {
+                        key: CODEGEN_CONSTANTS.value_enum,
+                        value: Primitive::Key(self.array(enum_values)),
+                    });
+                }
+                values.push(Primitive::Key(self.object(descriptor)));
+                continue;
+            }
+            renderings.push(Primitive::Key(self.object(object! {
+                component_argument_names: argument_names,
+                component_export_name: export_name,
+                component_module_provider: module_provider,
+                definition_id: definition_id,
+                fragment_prop_name: Primitive::String(rsc_fragment_prop_name(seam.fragment_name)),
+                normalization_fragment: normalization_fragment,
+                reader_fragment: reader_fragment,
+                render_id: Primitive::String(self.rsc_render_id(seam)),
+            })));
         }
+        [
+            (CODEGEN_CONSTANTS.rsc, renderings),
+            (CODEGEN_CONSTANTS.server_values, values),
+        ]
+        .into_iter()
+        .filter(|(_, descriptors)| !descriptors.is_empty())
+        .map(|(key, descriptors)| ObjectEntry {
+            key,
+            value: Primitive::Key(self.array(descriptors)),
+        })
+        .collect()
     }
 
     fn build_rsc_seam_normalization(
@@ -1728,6 +2063,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             },
             fragment: fragment,
             kind: Primitive::String(CODEGEN_CONSTANTS.fragment_spread),
+            skip_copy: Primitive::Bool(true),
         };
         fields.push(ObjectEntry {
             key: CODEGEN_CONSTANTS.rsc_identity_args,
@@ -1741,8 +2077,9 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         Primitive::Key(self.object(fields))
     }
 
-    /// `handleArgs` also carries the field's response key, which a field
-    /// error the handler writes reports as its path.
+    /// `handleArgs` also carries the field's definition ID, which the handler
+    /// reads, and its response key, which a field error the handler writes
+    /// reports as its path.
     fn build_rsc_handle(&mut self, arguments: &[Argument], seam: &RscSeamMetadata) -> Primitive {
         let client_id_field_name = self.schema.field(self.schema.clientid_field()).name.item;
         let public_arguments: Vec<&Argument> = arguments
@@ -1750,11 +2087,20 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             .filter(|argument| seam.is_public_argument(argument.name.item))
             .collect();
         let identity_arguments = self.build_arguments_from_refs(public_arguments.clone());
+        let definition_id = Argument {
+            name: WithLocation::generated(ArgumentName("__definitionID".intern())),
+            value: WithLocation::generated(Value::Constant(ConstantValue::String(
+                seam.definition_id,
+            ))),
+        };
         let response_key = Argument {
             name: WithLocation::generated(ArgumentName("__responseKey".intern())),
             value: WithLocation::generated(Value::Constant(ConstantValue::String(seam.alias))),
         };
-        let mut handler_arguments: Vec<_> = arguments.iter().chain([&response_key]).collect();
+        let mut handler_arguments: Vec<_> = arguments
+            .iter()
+            .chain([&definition_id, &response_key])
+            .collect();
         handler_arguments.sort_unstable_by_key(|argument| argument.name.item);
         // Explicit nulls and null defaults are kept: the root fragment and the
         // component get every argument they declare.
@@ -1797,6 +2143,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             alias: Primitive::SkippableNull,
             args: identity_arguments.map_or(Primitive::SkippableNull, Primitive::Key),
             filters: filters,
+            copy_field: Primitive::String(rsc_field_name(seam)),
             handle: Primitive::String("rsc".intern()),
             key: Primitive::String(seam.definition_id),
             kind: Primitive::String(CODEGEN_CONSTANTS.scalar_handle),
@@ -1822,14 +2169,13 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         &mut self,
         frag_spread: &FragmentSpread,
         seam: &RscSeamMetadata,
-        alias: Primitive,
     ) -> Primitive {
         let arguments = self.build_public_rsc_seam_arguments(frag_spread, seam);
         Primitive::Key(self.object(object! {
-            alias: alias,
+            alias: Primitive::String(seam.alias),
             args: arguments.map_or(Primitive::SkippableNull, Primitive::Key),
             kind: Primitive::String(CODEGEN_CONSTANTS.scalar_field),
-            name: Primitive::String(rsc_field_name(seam.definition_id)),
+            name: Primitive::String(rsc_field_name(seam)),
             storage_key: Primitive::SkippableNull,
         }))
     }
@@ -1928,9 +2274,18 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         frag_spread: &FragmentSpread,
         boundary: &ClientComponentBoundaryMetadata,
     ) -> Primitive {
+        // A `@no_inline` spread names its fragment's split operation: the
+        // client fragment's, or its copy's in a Relay RSC root fragment
+        // instance.
+        let normalization_operation =
+            if NoInlineFragmentSpreadMetadata::find(&frag_spread.directives).is_some() {
+                OperationDefinitionName(frag_spread.fragment.item.0)
+            } else {
+                boundary.normalization_operation
+            };
         let fragment = self.build_graphql_artifact_dependency(WithLocation::new(
             boundary.fragment_location,
-            boundary.normalization_operation.into(),
+            normalization_operation.into(),
         ));
         let kind = Primitive::String(CODEGEN_CONSTANTS.fragment_spread);
 
@@ -1996,8 +2351,28 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         let mut fields = object! {
             client_fragments: client_fragments,
         };
+        if !handoff.handoff_modules.is_empty() {
+            let module_normalizations = handoff
+                .handoff_modules
+                .iter()
+                .map(|module| ObjectEntry {
+                    key: get_normalization_fragment_filename(module.item),
+                    value: self.build_graphql_artifact_dependency(WithLocation::new(
+                        module.location,
+                        handoff_normalization_name(OperationDefinitionName(
+                            get_normalization_operation_name(module.item.0).intern(),
+                        ))
+                        .into(),
+                    )),
+                })
+                .collect();
+            fields.push(ObjectEntry {
+                key: CODEGEN_CONSTANTS.module_normalizations,
+                value: Primitive::Key(self.object(module_normalizations)),
+            });
+        }
         if !handoff.rsc_seams.is_empty() {
-            fields.push(self.build_rsc_descriptors(&handoff.rsc_seams));
+            fields.extend(self.build_rsc_descriptors(&handoff.rsc_seams));
         }
         Some(Primitive::Key(self.object(fields)))
     }
@@ -3054,8 +3429,14 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
 
     fn build_arguments_from_refs(&mut self, mut sorted_args: Vec<&Argument>) -> Option<AstKey> {
         sorted_args.sort_unstable_by_key(|arg| arg.name.item);
+        self.build_arguments_in_order(sorted_args)
+    }
 
-        let args = sorted_args
+    fn build_arguments_in_order<'b>(
+        &mut self,
+        arguments: impl IntoIterator<Item = &'b Argument>,
+    ) -> Option<AstKey> {
+        let args = arguments
             .into_iter()
             // We are filtering out "null" arguments matching JS behavior
             .filter_map(|arg| self.build_argument(arg.name.item.0, &arg.value.item))
@@ -3269,10 +3650,19 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                         module_metadata.module_source_location,
                         dynamic_module_provider,
                     );
+                    let operation = OperationDefinitionName(
+                        get_normalization_operation_name(fragment_name.0).intern(),
+                    );
+                    let operation =
+                        if HandoffModuleMetadata::find(&inline_fragment.directives).is_some() {
+                            handoff_normalization_name(operation)
+                        } else {
+                            operation
+                        };
                     let resolved_operation_module = resolve_normalization_import(
                         self.project_config,
                         &artifact_path,
-                        fragment_name,
+                        operation,
                         module_metadata.fragment_source_location.source_location(),
                         operation_module_provider,
                     );
@@ -3638,28 +4028,26 @@ pub fn resolve_module_import_name(
     }
 }
 
-/// The normalization of a `@module` fragment, as the artifact at
-/// `artifact_path` names it in its `operationModuleProvider`.
+/// The split operation of a `@module` fragment (its normalization, or its
+/// `$handoffNormalization`), as the artifact at `artifact_path` names it in
+/// its `operationModuleProvider`.
 pub fn resolve_normalization_import(
     project_config: &ProjectConfig,
     artifact_path: &PathBuf,
-    fragment_name: FragmentDefinitionName,
+    operation: OperationDefinitionName,
     fragment_source_location: common::SourceLocationKey,
     provider: ModuleProvider,
 ) -> StringKey {
+    let normalization_filename = format!("{operation}.graphql");
     if !matches!(provider, ModuleProvider::Custom { .. })
         || matches!(project_config.js_module_format, JsModuleFormat::Haste)
     {
-        return get_normalization_fragment_filename(fragment_name);
+        return normalization_filename.intern();
     }
     assert!(
         !fragment_source_location.is_generated(),
-        "Cannot resolve normalization import path for fragment '{}' from a generated source location",
-        fragment_name
-    );
-    let normalization_filename = format!(
-        "{}.graphql",
-        get_normalization_operation_name(fragment_name.0)
+        "Cannot resolve normalization import path for '{}' from a generated source location",
+        operation
     );
     let norm_artifact_path = project_config
         .path_for_language_specific_artifact(fragment_source_location, normalization_filename);
@@ -3708,6 +4096,16 @@ struct ContextualMetadata {
     has_exec_time_resolvers_enabled_provider: bool,
     has_server_to_client_resolvers: bool,
     use_experimental_provider: Option<WithLocation<StringKey>>,
+}
+
+fn reaches_rsc_seam(selections: &[Selection]) -> bool {
+    selections.iter().any(|selection| match selection {
+        Selection::FragmentSpread(spread) => RscSeamMetadata::find(&spread.directives).is_some(),
+        Selection::LinkedField(field) => reaches_rsc_seam(&field.selections),
+        Selection::InlineFragment(fragment) => reaches_rsc_seam(&fragment.selections),
+        Selection::Condition(condition) => reaches_rsc_seam(&condition.selections),
+        Selection::ScalarField(_) => false,
+    })
 }
 
 #[cfg(test)]
@@ -4196,4 +4594,12 @@ mod static_storage_key_tests {
             }
         }
     }
+}
+
+/// Whether a Cell reader's selections on a record read its `__typename`, and whether they branch
+/// on the members of its abstract type.
+#[derive(Default)]
+struct CellReaderTypename {
+    typename: bool,
+    branches: bool,
 }

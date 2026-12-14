@@ -45,6 +45,7 @@ export interface NormalizationLinkedHandle {
 }
 
 export interface NormalizationScalarHandle {
+    readonly copyField?: string;
     readonly kind: 'ScalarHandle';
     readonly alias?: string | null | undefined;
     readonly name: string;
@@ -85,6 +86,7 @@ export interface NormalizationInlineFragment {
 }
 
 export interface NormalizationFragmentSpread {
+    readonly skipCopy?: boolean;
     readonly kind: 'FragmentSpread';
     readonly fragment: NormalizationSplitOperation;
     readonly args?: readonly NormalizationArgument[] | null | undefined;

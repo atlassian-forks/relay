@@ -31,6 +31,7 @@ use graphql_ir::Transformed;
 use graphql_ir::Transformer;
 use graphql_ir::Value;
 use graphql_ir::Visitor;
+use graphql_syntax::OperationKind;
 use intern::string_key::Intern;
 use intern::string_key::StringKey;
 use relay_config::DeferStreamInterface;
@@ -46,13 +47,17 @@ use crate::MATCH_CONSTANTS;
 use crate::ModuleMetadata;
 use crate::NO_INLINE_DIRECTIVE_NAME;
 use crate::REFETCHABLE_NAME;
+use crate::REQUIRED_DIRECTIVE_NAME;
 use crate::RefetchableDerivedFromMetadata;
 use crate::SplitOperationMetadata;
 use crate::UPDATABLE_DIRECTIVE;
 use crate::fragment_alias_directive::FRAGMENT_ALIAS_DIRECTIVE_NAME;
 use crate::get_all_resolver_fragment_dependency_names;
+use crate::refetchable_fragment::RefetchableDirective;
+use crate::relay_directive::PLURAL_ARG_NAME;
 use crate::relay_directive::RELAY_DIRECTIVE_NAME;
-use crate::rsc_resolver_fields::is_rsc_value_field;
+use crate::rsc_resolver_fields::is_rsc_seam_field;
+use crate::util::sort_diagnostics_by_source;
 
 pub static SERVER_DIRECTIVE: LazyLock<DirectiveName> =
     LazyLock::new(|| DirectiveName("server".intern()));
@@ -76,28 +81,53 @@ static LIVE_OPERATION_DIRECTIVES: LazyLock<[DirectiveName; 3]> = LazyLock::new(|
 });
 static LIVE_FRAGMENT_DIRECTIVES: LazyLock<[DirectiveName; 1]> =
     LazyLock::new(|| [DirectiveName("live_fragment".intern())]);
-static ALLOWED_SERVER_OPERATION_EXTENSION_DIRECTIVES: LazyLock<[DirectiveName; 2]> =
-    LazyLock::new(|| [*SERVER_DIRECTIVE, *RAW_RESPONSE_TYPE_DIRECTIVE]);
-static ALLOWED_SERVER_FRAGMENT_EXTENSION_DIRECTIVES: LazyLock<[DirectiveName; 3]> =
+static ALLOWED_SERVER_OPERATION_EXTENSION_DIRECTIVES: LazyLock<[DirectiveName; 3]> =
+    LazyLock::new(|| {
+        [
+            *SERVER_DIRECTIVE,
+            *RAW_RESPONSE_TYPE_DIRECTIVE,
+            *THROW_ON_FIELD_ERROR_DIRECTIVE,
+        ]
+    });
+// A `@refetchable` server fragment's refetch query is a server query
+// (`transform_refetchable_fragment` gives it the fragment's `@server`).
+static ALLOWED_SERVER_FRAGMENT_EXTENSION_DIRECTIVES: LazyLock<[DirectiveName; 4]> =
     LazyLock::new(|| {
         [
             *SERVER_DIRECTIVE,
             *NO_INLINE_DIRECTIVE_NAME,
             *THROW_ON_FIELD_ERROR_DIRECTIVE,
+            *REFETCHABLE_NAME,
         ]
     });
 // A server-owned operation normalizes and hands off connections like any other
 // records. `@stream_connection` is admitted so that the incremental delivery
-// validation owns its diagnostic.
-static ALLOWED_SERVER_SELECTION_EXTENSION_DIRECTIVES: LazyLock<[DirectiveName; 3]> =
+// validation owns its diagnostic. `serverQuery` and `readServerFragment` handle
+// field errors as a fragment read does, so `@required` is admitted too.
+static ALLOWED_SERVER_SELECTION_EXTENSION_DIRECTIVES: LazyLock<[DirectiveName; 4]> =
     LazyLock::new(|| {
         let connection_constants = ConnectionConstants::default();
         [
+            *REQUIRED_DIRECTIVE_NAME,
             *FRAGMENT_ALIAS_DIRECTIVE_NAME,
             connection_constants.connection_directive_name,
             connection_constants.stream_connection_directive_name,
         ]
     });
+
+fn unsupported_server_operation_directive(
+    operation_name: OperationDefinitionName,
+    directive_name: DirectiveName,
+) -> ValidationMessage {
+    if directive_name == *PRELOADABLE_DIRECTIVE {
+        ValidationMessage::ServerOperationPreloadable { operation_name }
+    } else {
+        ValidationMessage::UnsupportedServerOperationDirective {
+            operation_name,
+            directive_name,
+        }
+    }
+}
 
 fn is_allowed_server_directive(
     program: &Program,
@@ -177,25 +207,15 @@ pub(crate) fn validate_server_documents(
                 ALLOWED_SERVER_OPERATION_EXTENSION_DIRECTIVES.as_slice(),
             )
         }) {
-            let message = if directive.name.item == *PRELOADABLE_DIRECTIVE {
-                ValidationMessage::ServerOperationPreloadable {
-                    operation_name: operation.name.item,
-                }
-            } else if directive.name.item == *THROW_ON_FIELD_ERROR_DIRECTIVE {
-                ValidationMessage::ServerOperationThrowOnFieldError {
-                    operation_name: operation.name.item,
-                }
-            } else {
-                ValidationMessage::UnsupportedServerOperationDirective {
-                    operation_name: operation.name.item,
-                    directive_name: directive.name.item,
-                }
-            };
-            errors.push(Diagnostic::error(message, directive.name.location));
+            errors.push(Diagnostic::error(
+                unsupported_server_operation_directive(operation.name.item, directive.name.item),
+                directive.name.location,
+            ));
         }
         validate_server_selection_directives(
             program,
             operation.name.item.0,
+            ALLOWED_SERVER_SELECTION_EXTENSION_DIRECTIVES.as_slice(),
             &operation.selections,
             &mut errors,
         );
@@ -218,7 +238,7 @@ pub(crate) fn validate_server_documents(
                 program,
                 directive.name.item,
                 ALLOWED_SERVER_FRAGMENT_EXTENSION_DIRECTIVES.as_slice(),
-            )
+            ) && !is_relay_plural(directive)
         }) {
             let message = if directive.name.item == *INLINE_DIRECTIVE_NAME {
                 ValidationMessage::InlineFragment {
@@ -226,10 +246,6 @@ pub(crate) fn validate_server_documents(
                 }
             } else if directive.name.item == *UPDATABLE_DIRECTIVE {
                 ValidationMessage::UpdatableFragment {
-                    fragment_name: fragment.name.item,
-                }
-            } else if directive.name.item == *REFETCHABLE_NAME {
-                ValidationMessage::RefetchableFragment {
                     fragment_name: fragment.name.item,
                 }
             } else {
@@ -240,9 +256,55 @@ pub(crate) fn validate_server_documents(
             };
             errors.push(Diagnostic::error(message, directive.name.location));
         }
+        // The refetch query is a server query, so the directives `@refetchable`
+        // lists for it meet the same contract as an authored server query's.
+        if let Some(refetchable) = fragment.directives.named(*REFETCHABLE_NAME)
+            && let Ok(RefetchableDirective {
+                query_name,
+                directives,
+                ..
+            }) = RefetchableDirective::from_directive(&program.schema, refetchable)
+        {
+            errors.extend(
+                directives
+                    .iter()
+                    .filter(|directive| {
+                        !is_allowed_server_directive(
+                            program,
+                            directive.name.item,
+                            ALLOWED_SERVER_OPERATION_EXTENSION_DIRECTIVES.as_slice(),
+                        )
+                    })
+                    .map(|directive| {
+                        Diagnostic::error(
+                            unsupported_server_operation_directive(
+                                query_name.item,
+                                directive.name.item,
+                            ),
+                            refetchable.name.location,
+                        )
+                    }),
+            );
+            if relay_rsc_enabled {
+                errors.extend(
+                    live_directive_names(&directives, LIVE_OPERATION_DIRECTIVES.as_slice(), &[])
+                        .into_iter()
+                        .map(|directive_name| {
+                            Diagnostic::error(
+                                ValidationMessage::ServerOwnedLiveDelivery {
+                                    document_name: query_name.item.0,
+                                    directive_name: directive_name.item,
+                                },
+                                refetchable.name.location,
+                            )
+                        }),
+                );
+            }
+        }
         validate_server_selection_directives(
             program,
             fragment.name.item.0,
+            ALLOWED_SERVER_SELECTION_EXTENSION_DIRECTIVES.as_slice(),
             &fragment.selections,
             &mut errors,
         );
@@ -254,8 +316,19 @@ pub(crate) fn validate_server_documents(
     if errors.is_empty() {
         Ok(())
     } else {
+        sort_diagnostics_by_source(&mut errors);
         Err(errors)
     }
+}
+
+/// `@relay(plural: true)`: a server component reads a list of references with
+/// the fragment, as `useFragment` reads them with a client one.
+fn is_relay_plural(directive: &Directive) -> bool {
+    directive.name.item == *RELAY_DIRECTIVE_NAME
+        && directive
+            .arguments
+            .iter()
+            .all(|argument| argument.name.item == *PLURAL_ARG_NAME)
 }
 
 /// A server-owned document's data is fetched and handed off once, so neither
@@ -382,6 +455,7 @@ fn collect_live_selection_directives(
 fn validate_server_selection_directives(
     program: &Program,
     document_name: StringKey,
+    allowed: &[DirectiveName],
     selections: &[Selection],
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -397,11 +471,8 @@ fn validate_server_selection_directives(
             directives
                 .iter()
                 .filter(|directive| {
-                    !is_allowed_server_directive(
-                        program,
-                        directive.name.item,
-                        ALLOWED_SERVER_SELECTION_EXTENSION_DIRECTIVES.as_slice(),
-                    ) && !is_rsc_field_catch(program, selection, directive)
+                    !is_allowed_server_directive(program, directive.name.item, allowed)
+                        && !is_field_catch(selection, directive)
                 })
                 .map(|directive| {
                     let directive_name = directive.name.item;
@@ -425,24 +496,27 @@ fn validate_server_selection_directives(
                     Diagnostic::error(message, directive.name.location)
                 }),
         );
-        validate_server_selection_directives(program, document_name, children, errors);
+        validate_server_selection_directives(program, document_name, allowed, children, errors);
     }
 }
 
-/// An RSC field's value is an ordinary field value, with an ordinary field
-/// error when it fails, so it may be caught.
-fn is_rsc_field_catch(program: &Program, selection: &Selection, directive: &Directive) -> bool {
+/// A field's `@catch` changes only its Reader, which both server read paths
+/// use. An RSC field's value is an ordinary field value, with an ordinary field
+/// error when it fails.
+fn is_field_catch(selection: &Selection, directive: &Directive) -> bool {
     directive.name.item == *CATCH_DIRECTIVE_NAME
-        && matches!(selection, Selection::ScalarField(field)
-            if is_rsc_value_field(&program.schema, program.schema.field(field.definition.item)))
+        && matches!(
+            selection,
+            Selection::ScalarField(_) | Selection::LinkedField(_)
+        )
 }
 
 /// Validates, after `transform_match` and `transform_refetchable_fragment`:
-/// - that only server queries read Relay RSC fields: every other operation
-///   that reaches one (a client query, mutation or subscription, or a
-///   generated refetch or pagination query) is rejected, whatever
-///   `relayRsc.allowClientRootedOperations` says, and so is a fragment
-///   selected with `@module` that reaches one;
+/// - that only server queries read Relay RSC fields, except client queries
+///   and mutations, including generated refetch and pagination queries, where
+///   `relayRsc.allowClientRootedOperations` allows them; every other operation
+///   that reaches one is rejected, and so is a fragment selected with
+///   `@module` that reaches one;
 /// - the incremental delivery and `@match`/`@module` the server would read,
 ///   for each server query and each local server fragment.
 pub(crate) fn validate_server_operation_incremental_delivery(
@@ -450,11 +524,12 @@ pub(crate) fn validate_server_operation_incremental_delivery(
     defer_stream_interface: &DeferStreamInterface,
     allow_incremental_delivery: bool,
     base_fragment_names: &FragmentDefinitionNameSet,
+    allow_client_rooted_operations: bool,
 ) -> DiagnosticsResult<()> {
     let has_rsc_fields = program
         .schema
         .get_fields()
-        .any(|field| is_rsc_value_field(&program.schema, field));
+        .any(|field| is_rsc_seam_field(program, field));
     let mut server_operations: Vec<_> = program
         .operations()
         .filter(|operation| operation.directives.named(*SERVER_DIRECTIVE).is_some())
@@ -485,11 +560,11 @@ pub(crate) fn validate_server_operation_incremental_delivery(
         program.fragments().for_each(|fragment| {
             finder.find_fragment(fragment.name.item, Context::Client);
         });
-        // Client-rooted operations cannot execute Relay RSC fields or server
-        // values yet, so one that reaches one is rejected whatever
-        // `relayRsc.allowClientRootedOperations` says. Once that path works,
-        // this check can honor the flag; hosts with it off (Next.js's
-        // default) keep it.
+        // This check honors
+        // `relayRsc.allowClientRootedOperations` for client queries and
+        // mutations (Relay RSC fields and server values alike); hosts with it
+        // off (Next.js's default) keep rejecting them, and subscriptions stay
+        // rejected everywhere.
         // In source order: generated refetch queries are added in no fixed
         // order.
         let mut operations: Vec<_> = program.operations().collect();
@@ -500,24 +575,47 @@ pub(crate) fn validate_server_operation_incremental_delivery(
             {
                 return None;
             }
-            let field_location = finder
-                .find(&operation.selections, Context::Client, false)
-                .rsc?;
+            let facts = finder.find(&operation.selections, Context::Client, false);
+            let field_location = facts.rsc?;
+            // Where the host allows client-rooted
+            // operations, a query or mutation that reaches Relay RSC fields
+            // or server values executes through a server request, once: it
+            // cannot request live delivery.
+            let client_rooted = allow_client_rooted_operations
+                && matches!(
+                    operation.kind,
+                    OperationKind::Query | OperationKind::Mutation
+                );
+            let live = live_directive_names(
+                &operation.directives,
+                LIVE_OPERATION_DIRECTIVES.as_slice(),
+                &[],
+            )
+            .first()
+            .map(|live| live.location)
+            .or(facts.live);
+            if client_rooted && live.is_none() {
+                return None;
+            }
             let message = match RefetchableDerivedFromMetadata::find(&operation.directives) {
-                Some(RefetchableDerivedFromMetadata(fragment_name)) => {
+                // A client-rooted refetch query is rejected only for its live
+                // delivery.
+                Some(RefetchableDerivedFromMetadata(fragment_name)) if !client_rooted => {
                     ValidationMessage::RefetchQueryReadsRscField {
                         operation_name: operation.name.item,
                         fragment_name: *fragment_name,
                     }
                 }
-                None => ValidationMessage::ClientOperationReadsRscField {
+                _ => ValidationMessage::ClientOperationReadsRscField {
                     operation_name: operation.name.item,
                 },
             };
-            Some(
-                Diagnostic::error(message, operation.name.location)
-                    .annotate("the Relay RSC field", field_location),
-            )
+            let diagnostic = Diagnostic::error(message, operation.name.location)
+                .annotate("the Relay RSC field", field_location);
+            Some(match live {
+                Some(live) if client_rooted => diagnostic.annotate("live delivery", live),
+                _ => diagnostic,
+            })
         }));
     }
     errors.extend(server_operations.iter().filter_map(|operation| {
@@ -560,6 +658,7 @@ pub(crate) fn validate_server_operation_incremental_delivery(
     if errors.is_empty() {
         Ok(())
     } else {
+        sort_diagnostics_by_source(&mut errors);
         Err(errors)
     }
 }
@@ -645,11 +744,13 @@ enum Context {
 }
 
 /// What a selection set, or a fragment in a context, reaches: its first Relay
-/// RSC field, and its first rejected selection.
+/// RSC field, its first rejected selection, and its first
+/// live delivery directive.
 #[derive(Clone, Copy, Default)]
 struct RscFacts {
     rsc: Option<Location>,
     unsupported: Option<(Location, Unsupported)>,
+    live: Option<Location>,
 }
 
 impl RscFacts {
@@ -657,6 +758,7 @@ impl RscFacts {
         Self {
             rsc: self.rsc.or(next.rsc),
             unsupported: self.unsupported.or(next.unsupported),
+            live: self.live.or(next.live),
         }
     }
 }
@@ -716,25 +818,12 @@ impl IncrementalSelectionFinder<'_> {
                         .merge(self.find(&field.selections, context, owned)),
                     Selection::InlineFragment(fragment) => {
                         let mut facts = self.find(&fragment.selections, context, owned);
-                        // A separate unsupported shape: the client's operation
-                        // loader loads an `@module` branch. Lift this only
-                        // once that path executes server fields; client-rooted
-                        // support alone does not enable it. `RscFacts::rsc`
-                        // serves this check and the one for operations.
+                        // A client `@module` branch's RSC fields are reached
+                        // through its `@match` field: the branch's split
+                        // operation gets a client-safe normalization.
                         if let Some(module) = ModuleMetadata::find(&fragment.directives) {
-                            let branch = self.find_fragment(module.fragment_name, Context::Client);
-                            if context == Context::Client
-                                && let Some(field_location) = branch.rsc
-                            {
-                                let message = ValidationMessage::ModuleFragmentReachesRscField {
-                                    fragment_name: module.fragment_name,
-                                };
-                                self.errors.push(
-                                    Diagnostic::error(message, module.location)
-                                        .annotate("the Relay RSC field", field_location),
-                                );
-                            }
-                            facts = facts.merge(branch);
+                            facts = facts
+                                .merge(self.find_fragment(module.fragment_name, Context::Client));
                         }
                         facts
                     }
@@ -750,18 +839,23 @@ impl IncrementalSelectionFinder<'_> {
                         self.find_spread(spread.fragment.item, context)
                     }
                     Selection::ScalarField(field) => RscFacts {
-                        rsc: is_rsc_value_field(
-                            &self.program.schema,
+                        rsc: is_rsc_seam_field(
+                            self.program,
                             self.program.schema.field(field.definition.item),
                         )
                         .then_some(field.definition.location),
-                        unsupported: None,
+                        ..Default::default()
                     }
                     .merge(self.find_resolver_fragments(field.definition.item, context)),
                 };
                 facts.unsupported = self
                     .reject_selection(selection, context, owned)
                     .or(facts.unsupported);
+                if !matches!(selection, Selection::Condition(_))
+                    && let Some(live) = selection.directives().named(*LIVE_DIRECTIVE)
+                {
+                    facts.live = Some(live.name.location);
+                }
                 facts
             })
             .fold(RscFacts::default(), RscFacts::merge)
@@ -835,7 +929,7 @@ impl IncrementalSelectionFinder<'_> {
     /// fragment is read where the Resolver runs.
     fn find_resolver_fragments(&mut self, field_id: FieldID, context: Context) -> RscFacts {
         let field = self.program.schema.field(field_id);
-        let context = if is_rsc_value_field(&self.program.schema, field) {
+        let context = if is_rsc_seam_field(self.program, field) {
             Context::Server
         } else {
             context
@@ -867,7 +961,15 @@ impl IncrementalSelectionFinder<'_> {
         let owned = fragment.directives.named(*SERVER_DIRECTIVE).is_some()
             || (context != Context::Client
                 && fragment.directives.named(*INLINE_DIRECTIVE_NAME).is_some());
-        let result = self.find(&fragment.selections, context, owned);
+        let mut result = self.find(&fragment.selections, context, owned);
+        result.live = live_directive_names(
+            &fragment.directives,
+            LIVE_FRAGMENT_DIRECTIVES.as_slice(),
+            &[],
+        )
+        .first()
+        .map(|live| live.location)
+        .or(result.live);
         self.results.insert(key, result);
         result
     }
@@ -956,20 +1058,6 @@ enum ValidationMessage {
     },
 
     #[error(
-        "Server-owned fragment `{fragment_name}` cannot also use `@refetchable`; its generated query would not preserve server ownership."
-    )]
-    RefetchableFragment {
-        fragment_name: FragmentDefinitionName,
-    },
-
-    #[error(
-        "Server-owned operation `{operation_name}` cannot use `@throwOnFieldError` because a server-owned operation's own field errors are not raised when its data is read. Add `@throwOnFieldError` to the server-owned fragments that read those fields instead."
-    )]
-    ServerOperationThrowOnFieldError {
-        operation_name: OperationDefinitionName,
-    },
-
-    #[error(
         "Server-owned document `{document_name}` cannot use `@{directive_name}` on a selection because this directive has not been validated inside server-owned documents."
     )]
     UnsupportedServerSelectionDirective {
@@ -998,15 +1086,10 @@ enum ValidationMessage {
     },
 
     #[error(
-        "Fragment `{fragment_name}` cannot be refetched or paginated from the client (`@refetchable`, `@connection`): its generated query `{operation_name}` reaches a Relay RSC field, and client-rooted execution of that field is not supported yet. Read the new data with a `@server` query instead."
+        "Fragment `{fragment_name}` cannot be refetched or paginated from the client (`@refetchable`, `@connection`): its generated query `{operation_name}` reaches a Relay RSC field, and this project does not allow client-rooted operations (`relayRsc.allowClientRootedOperations`). Read the new data with a `@server` query instead."
     )]
     RefetchQueryReadsRscField {
         operation_name: OperationDefinitionName,
-        fragment_name: FragmentDefinitionName,
-    },
-
-    #[error("Fragment `{fragment_name}` selected with `@module` cannot reach a Relay RSC field.")]
-    ModuleFragmentReachesRscField {
         fragment_name: FragmentDefinitionName,
     },
 
@@ -1149,7 +1232,8 @@ mod tests {
             validate_server_documents(&program, true)
                 .expect_err("server queries must reject extension directives outside the allowlist")
                 .len(),
-            2
+            1,
+            "@updatable is rejected and @throwOnFieldError is allowed"
         );
     }
 
@@ -1158,7 +1242,6 @@ mod tests {
         for source in [
             "fragment ServerUser on User @server @inline { id }",
             "fragment ServerUser on User @server @updatable { id }",
-            "fragment ServerUser on User @server @refetchable(queryName: \"ServerUserRefetchQuery\") { id }",
         ] {
             let program = program(source);
             assert_eq!(
@@ -1166,6 +1249,15 @@ mod tests {
                 1
             );
         }
+    }
+
+    #[test]
+    fn accepts_refetchable_server_fragment() {
+        let program = program(
+            "fragment ServerUser on User @server @refetchable(queryName: \"ServerUserRefetchQuery\") { id }",
+        );
+
+        assert!(validate_server_documents(&program, true).is_ok());
     }
 
     #[test]
@@ -1218,6 +1310,9 @@ mod tests {
             }
             fragment ServerUser on User @server {
               name @catch
+              ... on User @catch {
+                id
+              }
               friends(first: 1) @connection(key: "ServerUser_friends") {
                 edges { node { id } }
               }
@@ -1233,8 +1328,8 @@ mod tests {
                     "server documents must reject selection directives outside the allowlist"
                 )
                 .len(),
-            3,
-            "only the two server documents' own selections are checked, and @connection is allowed"
+            2,
+            "only the two server documents' own selections are checked; @connection, @required, and @catch on a field are allowed"
         );
     }
 
@@ -1260,6 +1355,7 @@ mod tests {
                 &DeferStreamInterface::default(),
                 false,
                 &Default::default(),
+                false,
             )
             .expect_err(
                 "a deferred spread and @stream_connection both request incremental delivery"
@@ -1285,6 +1381,7 @@ mod tests {
                 &DeferStreamInterface::default(),
                 true,
                 &Default::default(),
+                false,
             )
             .expect_err("a server-owned @stream would render once and drop later items")
             .len(),
@@ -1310,6 +1407,7 @@ mod tests {
                 &DeferStreamInterface::default(),
                 true,
                 &Default::default(),
+                false,
             )
             .is_ok(),
             "a client fragment re-renders as streamed items arrive"
@@ -1344,6 +1442,7 @@ mod tests {
             &DeferStreamInterface::default(),
             true,
             &base_fragment_names,
+            false,
         )
         .expect_err("server-owned @stream is rejected with or without a server operation");
         assert_eq!(
@@ -1357,15 +1456,15 @@ mod tests {
                 }
                 .to_string(),
                 ValidationMessage::StandaloneFragmentServerOwnedStreamUnsupported {
-                    fragment_name: FragmentDefinitionName("ServerInner_query".intern()),
-                }
-                .to_string(),
-                ValidationMessage::StandaloneFragmentServerOwnedStreamUnsupported {
                     fragment_name: FragmentDefinitionName("ServerOuter_query".intern()),
                 }
                 .to_string(),
                 ValidationMessage::StandaloneFragmentServerOwnedStreamUnsupported {
                     fragment_name: FragmentDefinitionName("ServerReached_query".intern()),
+                }
+                .to_string(),
+                ValidationMessage::StandaloneFragmentServerOwnedStreamUnsupported {
+                    fragment_name: FragmentDefinitionName("ServerInner_query".intern()),
                 }
                 .to_string(),
             ],
@@ -1388,6 +1487,7 @@ mod tests {
                 &DeferStreamInterface::default(),
                 false,
                 &Default::default(),
+                false,
             )
             .is_ok(),
             "`if: false` removes the @defer, so nothing is delivered incrementally"
@@ -1409,6 +1509,7 @@ mod tests {
                 &DeferStreamInterface::default(),
                 false,
                 &Default::default(),
+                false,
             )
             .is_ok(),
             "statically unreachable @stream cannot require incremental delivery"
@@ -1429,6 +1530,7 @@ mod tests {
                 &DeferStreamInterface::default(),
                 false,
                 &Default::default(),
+                false,
             )
             .expect_err("a runtime condition can still reach @stream")
             .len(),

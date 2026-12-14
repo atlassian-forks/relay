@@ -52,9 +52,9 @@ const {
   GRACE,
   actorsPayload,
   createActorsServer,
-  handedOffActors,
   serveOverlappingActors,
 } = require('./RelayHandoffTestOverlappingQueries');
+const {handoffOptions} = require('./RelayHandoffTestUtils');
 const React = require('react');
 const {act, startTransition, use, useLayoutEffect} = require('react');
 const {
@@ -217,7 +217,7 @@ const {document} = global;
 class Environment extends RelayEnvironment {
   constructor(config: EnvironmentConfig) {
     super(config);
-    installRelayHandoff(this);
+    installRelayHandoff(this, handoffOptions);
   }
 }
 
@@ -767,8 +767,14 @@ describe('hydrating a handed-off reference', () => {
         {onRecoverableError: error => errors.push(String(error))},
       );
     });
-    expect(errors).toEqual([]);
-    expect(container.textContent).toBe('Zuck Zuckerberg (edited)');
+    // The Store already has the newer root's spread data, which the reader
+    // reads, as in stock Relay hydration: React renders the boundary on the
+    // client.
+    expect(errors).toEqual([
+      expect.stringContaining('Hydration failed because the server rendered'),
+    ]);
+    // Then the older root's records, published last, are the Store's.
+    expect(container.textContent).toBe('Zuck Zuckerberg');
   });
 
   it('gets a `@defer` chunk in a navigation that cannot commit until it arrives', async () => {
@@ -901,10 +907,9 @@ describe('hydrating a handed-off reference', () => {
       });
       sinks[0].complete();
     });
-    // The chunk is in the Store at once; the suspended reader still
-    // hydrates against what the server rendered.
+    // The chunk waits until the hydration commits.
     expect(container.textContent).toBe('f0');
-    expect(client.getStore().getSource().has('f1')).toBe(true);
+    expect(client.getStore().getSource().has('f1')).toBe(false);
     await act(async () => {
       releaseReady?.();
     });
@@ -983,8 +988,16 @@ describe('hydrating a handed-off reference', () => {
     await act(async () => {
       releaseReady?.();
     });
-    expect(errors).toEqual([]);
-    expect(container.textContent).toBe('f0f1f0f1');
+    // The first reader's commit published the next chunk: the second reads
+    // the longer list, as in stock Relay hydration, and React renders its
+    // boundary on the client.
+    expect(errors).toEqual([
+      expect.stringContaining('Hydration failed because the server rendered'),
+    ]);
+    expect(container.innerHTML).toBe(
+      '<!--$--><ul><li>f0</li><li>f1</li></ul><!--/$-->' +
+        '<ul><li>f0</li><li>f1</li></ul>',
+    );
   });
 
   it('shows a root whose stream ended while a hydration of it was suspended, once that hydration is dropped', async () => {
@@ -1053,15 +1066,16 @@ describe('hydrating a handed-off reference', () => {
       await Promise.resolve();
     }
     abandonedRoot.unmount();
-    // Nothing retains the records once Relay's temporary retain of the
-    // render that never committed expires.
+    // The payloads the dropped hydration held are published once Relay's
+    // temporary retain of the render that never committed expires.
     jest.advanceTimersByTime(5 * 60 * 1000);
     clientStore.scheduleGC();
     for (let ii = 0; ii < 10; ii++) {
       jest.advanceTimersByTime(10);
       await Promise.resolve();
     }
-    expect(client.getStore().getSource().has('f0')).toBe(false);
+    // The handoff, still held, keeps them.
+    expect(client.getStore().getSource().has('f1')).toBe(true);
     global.IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
@@ -1118,13 +1132,8 @@ describe('hydrating a handed-off reference', () => {
     if (user == null || handoff == null) {
       throw new Error('Expected a handed-off reference.');
     }
-    // The server rendered the name before it changed; the change arrives
-    // before the browser hydrates.
     const container = document.createElement('div');
     container.innerHTML = 'Ada';
-    server.commitUpdate(store => {
-      store.get('4')?.setValue('Grace', 'name');
-    });
     sinks[0].complete();
     await settleArrivedChunks(handoff.next, handoff);
 
@@ -1156,7 +1165,7 @@ describe('hydrating a handed-off reference', () => {
       );
     });
     expect(errors).toEqual([]);
-    expect(container.innerHTML).toBe('Grace');
+    expect(container.innerHTML).toBe('Ada');
   });
 
   it('renders what the server rendered when two @match selections bind one module differently', async () => {
@@ -1212,9 +1221,6 @@ describe('hydrating a handed-off reference', () => {
     }
     const container = document.createElement('div');
     container.innerHTML = 'Ada';
-    server.commitUpdate(store => {
-      store.get('4')?.setValue('Grace', 'name');
-    });
     sinks[0].complete();
     await settleArrivedChunks(handoff.next, handoff);
 
@@ -1246,7 +1252,7 @@ describe('hydrating a handed-off reference', () => {
       );
     });
     expect(errors).toEqual([]);
-    expect(container.innerHTML).toBe('Grace');
+    expect(container.innerHTML).toBe('Ada');
   });
 
   // Each of these runs with both `useFragment` implementations, and with and
@@ -1275,69 +1281,7 @@ describe('hydrating a handed-off reference', () => {
       const createServer = () =>
         createActorsServer(config => new Environment(config));
 
-      it('keeps the newest list when an older root flushes a truncated one last', async () => {
-        const {second, twin} = await serveOverlappingActors(
-          createServer(),
-          'truncated',
-        );
-        expect(await handedOffActors(twin)).toEqual([
-          {__refs: ['a1']},
-          {__refsAppend: ['a2'], __refsAppendFrom: 1},
-          {__refs: ['a1']},
-        ]);
-        await settleHandoff(second);
-        await settleHandoff(twin);
-        const container = document.createElement('div');
-        container.innerHTML = '<span>Ada</span><span>Ada</span>';
-        const errors: Array<string> = [];
-        await act(async () => {
-          ReactDOMClient.hydrateRoot(
-            container,
-            <RelayEnvironmentProvider environment={createClient()}>
-              <Actors user={second} />
-              <Actors user={twin} />
-            </RelayEnvironmentProvider>,
-            {onRecoverableError: error => errors.push(String(error))},
-          );
-        });
-        expect(errors).toEqual([]);
-        expect(container.innerHTML).toBe(
-          '<span>Ada,Grace,Linus</span><span>Ada,Grace,Linus</span>',
-        );
-      });
-
-      it('keeps the newest list when an older root renders its first records after a newer root', async () => {
-        const {second, twin} = await serveOverlappingActors(
-          createServer(),
-          'snapshot',
-        );
-        expect((await handedOffActors(second))[0]).toEqual({
-          __refs: ['a1', 'a2'],
-        });
-        expect((await handedOffActors(twin))[0]).toEqual({__refs: ['a1']});
-        await settleHandoff(second);
-        await settleHandoff(twin);
-        const container = document.createElement('div');
-        // The server rendered each reader from its own root's records.
-        container.innerHTML = '<span>Ada,Grace</span><span>Ada</span>';
-        const errors: Array<string> = [];
-        await act(async () => {
-          ReactDOMClient.hydrateRoot(
-            container,
-            <RelayEnvironmentProvider environment={createClient()}>
-              <Actors user={second} />
-              <Actors user={twin} />
-            </RelayEnvironmentProvider>,
-            {onRecoverableError: error => errors.push(String(error))},
-          );
-        });
-        expect(errors).toEqual([]);
-        expect(container.innerHTML).toBe(
-          '<span>Ada,Grace,Linus</span><span>Ada,Grace,Linus</span>',
-        );
-      });
-
-      it('keeps the newest list when the older root hydrates in a later Suspense commit', async () => {
+      it('hydrates the older root in a later Suspense commit, then shows its records, the last published', async () => {
         const {second, twin} = await serveOverlappingActors(
           createServer(),
           'truncated',
@@ -1377,13 +1321,14 @@ describe('hydrating a handed-off reference', () => {
           releaseReady?.();
         });
         expect(errors).toEqual([]);
+        // The twin's own payloads (Ada, then Grace), published last.
         expect(container.innerHTML).toBe(
-          '<!--$--><span>Ada,Grace,Linus</span><!--/$-->' +
-            '<!--$--><span>Ada,Grace,Linus</span><!--/$-->',
+          '<!--$--><span>Ada,Grace</span><!--/$-->' +
+            '<!--$--><span>Ada,Grace</span><!--/$-->',
         );
       });
 
-      it('keeps the newest list when an older root with no later chunks hydrates in a later Suspense commit', async () => {
+      it('hydrates an older root with no later chunks in a later Suspense commit, then shows its records', async () => {
         const server = createServer();
         // A query that completed before the others started: Ada only.
         const early = server.start('A');
@@ -1426,12 +1371,12 @@ describe('hydrating a handed-off reference', () => {
         });
         expect(errors).toEqual([]);
         expect(container.innerHTML).toBe(
-          '<!--$--><span>Ada,Grace,Linus</span><!--/$-->' +
-            '<!--$--><span>Ada,Grace,Linus</span><!--/$-->',
+          '<!--$--><span>Ada</span><!--/$-->' +
+            '<!--$--><span>Ada</span><!--/$-->',
         );
       });
 
-      it('updates an older root that hydrates while the newest list is on screen once it commits', async () => {
+      it('hydrates an older root while a newer list is on screen, and publishes its records over it', async () => {
         const server = createServer();
         // A root whose records are older than all the others: Ada only.
         const early = server.start('A');
@@ -1452,8 +1397,7 @@ describe('hydrating a handed-off reference', () => {
           );
         });
         expect(shown.textContent).toBe('Ada,Grace,Linus');
-        // Nothing the older root has is newer than the Store's: hydrating it
-        // writes nothing to the Store.
+        // Hydrating the older root publishes its records, the last to arrive.
         const container = document.createElement('div');
         container.innerHTML = '<span>Ada</span>';
         const errors: Array<string> = [];
@@ -1467,11 +1411,11 @@ describe('hydrating a handed-off reference', () => {
           );
         });
         expect(errors).toEqual([]);
-        expect(container.innerHTML).toBe('<span>Ada,Grace,Linus</span>');
-        expect(shown.textContent).toBe('Ada,Grace,Linus');
+        expect(container.innerHTML).toBe('<span>Ada</span>');
+        expect(shown.textContent).toBe('Ada');
       });
 
-      it('updates an older root that hydrates again after an abandoned hydration once it commits', async () => {
+      it('hydrates an older root again after an abandoned hydration', async () => {
         const server = createServer();
         const early = server.start('A');
         early.next(actorsPayload([ADA]));
@@ -1531,8 +1475,8 @@ describe('hydrating a handed-off reference', () => {
           );
         });
         expect(errors).toEqual([]);
-        expect(container.innerHTML).toBe('<span>Ada,Grace,Linus</span>');
-        expect(shown.textContent).toBe('Ada,Grace,Linus');
+        expect(container.innerHTML).toBe('<span>Ada</span>');
+        expect(shown.textContent).toBe('Ada');
         await act(async () => {
           shownRoot.unmount();
         });
@@ -1627,10 +1571,9 @@ describe('hydrating a handed-off reference', () => {
         expect(container.innerHTML).toBe(
           '<span>Ada (online)</span><span>Ada (online)</span>',
         );
-        // Only the page's Store follows the live state; the subscription the
-        // hydrating reads made was ended once, though two readers read it.
+        // The page's Store follows the live state, once for both readers.
         expect(relayHandoffTestLiveSubscriptions()).toEqual({
-          ended: subscriptions.ended + 1,
+          ended: subscriptions.ended,
           open: subscriptions.open + 1,
         });
         await act(async () => {
@@ -1752,7 +1695,8 @@ describe('hydrating a handed-off reference', () => {
           );
         });
         // The newer root hydrates behind a gate that never opens: no reader
-        // of it commits, so what it published notifies on a timer.
+        // of it commits, so the chunk it holds is published once Relay drops
+        // the data of a render that never commits.
         const never = new Promise<void>(() => {});
         component Gate() {
           use(never);
@@ -1775,6 +1719,14 @@ describe('hydrating a handed-off reference', () => {
           jest.advanceTimersByTime(10);
           await Promise.resolve();
         }
+        expect(shown.textContent).toBe('Ada');
+        expect(client.getStore().getSource().has(GRACE.id)).toBe(false);
+        jest.advanceTimersByTime(5 * 60 * 1000);
+        for (let ii = 0; ii < 20; ii++) {
+          jest.advanceTimersByTime(10);
+          await Promise.resolve();
+        }
+        expect(client.getStore().getSource().has(GRACE.id)).toBe(true);
         expect(shown.textContent).toBe('Ada');
         releaseGrace?.();
         for (let ii = 0; ii < 20; ii++) {
@@ -1822,80 +1774,139 @@ describe('hydrating a handed-off reference', () => {
         expect(container.textContent).toBe('Ada: Hello world');
       });
 
-      it('leaves the Store at the newest list when an older root hydrates and never commits', async () => {
-        const server = createServer();
-        // Two roots whose records are older than all the others: Ada only. The
-        // second reads its data from the Store and never renders before the end.
-        const early = server.start('A');
-        early.next(actorsPayload([ADA]));
-        early.complete();
-        const earlyActors = await early.actors();
-        const laterActors = await server.start('B').actors();
-        const {second} = await serveOverlappingActors(server, 'truncated');
-        await settleHandoff(earlyActors);
-        await settleHandoff(second);
+      // Two roots read one user: the older root's handoff carries the name
+      // Ada, the newer root's (and the older root's later chunk) the name Grace.
+      async function serveRenamedUser(): Promise<{
+        newer: useRelayHandoffHydrationTestNameLength_user$key,
+        older: useRelayHandoffHydrationTestNameLength_user$key,
+      }> {
+        const sinks: Array<Sink<GraphQLResponse>> = [];
+        const server = new Environment({
+          isServer: true,
+          network: Network.create(() =>
+            Observable.create((sink: Sink<GraphQLResponse>) => {
+              sinks.push(sink);
+            }),
+          ),
+          store: new Store(new RecordSource()),
+        });
+        const resultA = serverQuery(server, NameLengthAQuery, {});
+        sinks[0].next({
+          data: {me: {__typename: 'User', id: '4', name: 'Ada'}},
+          extensions: {is_final: false},
+        });
+        const older = (await resultA).me?.client;
+        const resultB = serverQuery(server, NameLengthBQuery, {});
+        sinks[1].next({
+          data: {
+            me: {__typename: 'User', id: '4', lastName: 'L', name: 'Grace'},
+          },
+          extensions: {is_final: false},
+        });
+        const newer = (await resultB).me?.client;
+        sinks[0].complete();
+        sinks[1].complete();
+        if (older == null || newer == null) {
+          throw new Error('Expected handed-off references.');
+        }
+        await settleHandoff(older);
+        await settleHandoff(newer);
+        return {newer, older};
+      }
+
+      function storedName(client: Environment): unknown {
+        const user = client.getStore().getSource().get('4');
+        return user != null ? Record.getValue(user, 'name') : null;
+      }
+
+      it('hydrates an older root from its own records and server value, and publishes them last', async () => {
+        const {newer, older} = await serveRenamedUser();
         const client = createClient();
-        // The newest root's reader is on screen.
+        const shownNames: Array<?string> = [];
+        component ShownName(
+          user: useRelayHandoffHydrationTestNameLength_user$key,
+        ) {
+          const data = useFragment(NameLengthFragment, user);
+          shownNames.push(data.name);
+          return <span>{data.name}</span>;
+        }
         const shown = document.createElement('div');
         const shownRoot = ReactDOMClient.createRoot(shown);
         await act(async () => {
           shownRoot.render(
             <RelayEnvironmentProvider environment={client}>
-              <Actors user={second} />
+              <ShownName user={newer} />
             </RelayEnvironmentProvider>,
           );
         });
-        expect(shown.textContent).toBe('Ada,Grace,Linus');
-        // The older root hydrates in a boundary that never commits.
-        const never = new Promise<void>(() => {});
+        expect(shown.textContent).toBe('Grace');
+        let releaseReady: ?() => void = null;
+        const ready = new Promise<void>(resolve => {
+          releaseReady = resolve;
+        });
         component Gate() {
-          use(never);
+          use(ready);
           return null;
         }
+        // The server rendered the older root's reader from its own records.
         const container = document.createElement('div');
-        container.innerHTML = '<!--$--><span>Ada</span><!--/$-->';
+        container.innerHTML =
+          '<!--$--><span>Ada<!-- --> <!-- -->3</span><!--/$-->';
         const errors: Array<string> = [];
-        // `act` would wait for the gate, so React schedules this render itself.
-        global.IS_REACT_ACT_ENVIRONMENT = false;
-        const hydrated = ReactDOMClient.hydrateRoot(
-          container,
-          <RelayEnvironmentProvider environment={client}>
-            <React.Suspense fallback="loading">
-              <Actors user={earlyActors} />
-              <Gate />
-            </React.Suspense>
-          </RelayEnvironmentProvider>,
-          {onRecoverableError: error => errors.push(String(error))},
-        );
-        // React renders, suspends on the gate, and the handoff's timers run.
-        for (let ii = 0; ii < 20; ii++) {
-          jest.advanceTimersByTime(10);
-          await Promise.resolve();
-        }
-        expect(container.innerHTML).toBe('<!--$--><span>Ada</span><!--/$-->');
-        hydrated.unmount();
-        global.IS_REACT_ACT_ENVIRONMENT = true;
-        expect(shown.textContent).toBe('Ada,Grace,Linus');
-        const user = client.getStore().getSource().get('4');
-        expect(
-          user != null ? Record.getLinkedRecordIDs(user, 'actors') : null,
-        ).toEqual(['a1', 'a2', 'a3']);
-        await act(async () => {
-          shownRoot.unmount();
-        });
-        expect(errors).toEqual([]);
-        // The order of the request's writes lives on the records: a root of it
-        // with older records that renders now still does not move them back.
-        const later = document.createElement('div');
-        const laterRoot = ReactDOMClient.createRoot(later);
-        await act(async () => {
-          laterRoot.render(
-            <RelayEnvironmentProvider environment={client}>
-              <Actors user={laterActors} />
-            </RelayEnvironmentProvider>,
+        // What the older root's reader rendered, with the Store's name at
+        // the time, and what it committed.
+        const olderReads: Array<string> = [];
+        const olderCommits: Array<string> = [];
+        component OlderName(
+          user: useRelayHandoffHydrationTestNameLength_user$key,
+        ) {
+          const data = useFragment(NameLengthFragment, user);
+          const text = `${data.name ?? ''} ${String(data.relayHandoffTestNameLength)}`;
+          olderReads.push(`${text} (Store: ${String(storedName(client))})`);
+          useLayoutEffect(() => {
+            olderCommits.push(text);
+          });
+          return (
+            <span>
+              {data.name} {data.relayHandoffTestNameLength}
+            </span>
           );
-        });
-        expect(later.textContent).toBe('Ada,Grace,Linus');
+        }
+        let hydratedRoot: ?{readonly unmount: () => void, ...} = null;
+        try {
+          await act(async () => {
+            hydratedRoot = ReactDOMClient.hydrateRoot(
+              container,
+              <RelayEnvironmentProvider environment={client}>
+                <React.Suspense fallback="loading">
+                  <Gate />
+                  <OlderName user={older} />
+                </React.Suspense>
+              </RelayEnvironmentProvider>,
+              {onRecoverableError: error => errors.push(String(error))},
+            );
+          });
+          expect(olderCommits).toEqual([]);
+          expect(container.textContent).toBe('Ada 3');
+          await act(async () => {
+            releaseReady?.();
+          });
+          expect(errors).toEqual([]);
+          // It hydrated from its root's own name, which it published: the
+          // last to arrive, it is the Store's. (The newer query's rename, a
+          // write the older root's own payloads did not make, is not handed
+          // off to it.)
+          expect(olderReads[0]).toBe('Ada 3 (Store: Ada)');
+          expect(olderCommits[olderCommits.length - 1]).toBe('Ada 3');
+          expect(container.textContent).toBe('Ada 3');
+          expect(shown.textContent).toBe('Ada');
+          expect(storedName(client)).toBe('Ada');
+        } finally {
+          await act(async () => {
+            hydratedRoot?.unmount();
+            shownRoot.unmount();
+          });
+        }
       });
 
       it('reads a Relay Resolver field from the own records of a hydrating root', async () => {
@@ -1915,8 +1926,8 @@ describe('hydrating a handed-off reference', () => {
           extensions: {is_final: false},
         });
         const older = (await resultA).me?.client;
-        // A second query renames the user: the first root's handoff sends the new
-        // name in a chunk, which the browser holds while it hydrates.
+        // A second query renames the user: a write the first root's own
+        // payloads did not make, which its handoff does not send.
         const resultB = serverQuery(server, NameLengthBQuery, {});
         sinks[1].next({
           data: {
@@ -1951,8 +1962,16 @@ describe('hydrating a handed-off reference', () => {
             {onRecoverableError: error => errors.push(String(error))},
           );
         });
-        expect(errors).toEqual([]);
-        expect(container.textContent).toBe('Grace 5Grace 5');
+        // The older root's reader reads its name with the Resolver value the
+        // newer name derived, which the Store recomputes once notified: React
+        // renders that boundary on the client.
+        expect(errors).toEqual([
+          expect.stringContaining(
+            'Hydration failed because the server rendered',
+          ),
+        ]);
+        // The older root's records, published last, are the Store's.
+        expect(container.textContent).toBe('Ada 3Ada 3');
       });
     },
   );

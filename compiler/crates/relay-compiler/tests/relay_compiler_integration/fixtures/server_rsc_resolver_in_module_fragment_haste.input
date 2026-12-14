@@ -1,0 +1,102 @@
+//- src/Page.js
+
+// Without module providers for `@module` (Haste, with providers only for
+// Resolvers), the handoff maps the `@module` fragment's normalization name to
+// its `$handoffNormalization`, which the server sends in its place. A nested
+// `@module` fragment that reaches an RSC field (`ClientRenderer_badge`) is
+// mapped too.
+graphql`query PageQuery @server {
+  me {
+    ...ClientRenderer_user @alias(as: "renderer")
+  }
+}`
+
+//- src/ClientRenderer.js
+
+graphql`fragment ClientRenderer_user on User {
+  nameRenderer @match {
+    ...ClientRenderer_plainRenderer @module(name: "PlainRenderer.react")
+  }
+}`
+
+graphql`fragment ClientRenderer_plainRenderer on PlainUserNameRenderer {
+  plaintext
+  panel: rscPanel
+  badge @match {
+    ...ClientRenderer_badge @module(name: "Badge.react")
+  }
+}`
+
+graphql`fragment ClientRenderer_badge on FancyBadge {
+  badgePanel: rscBadgePanel
+}`
+
+//- src/RscPanel.js
+
+/**
+ * @relayField PlainUserNameRenderer.rscPanel: RelayRscValue
+ * @rootFragment RscPanel_renderer
+ */
+graphql`fragment RscPanel_renderer on PlainUserNameRenderer @server {
+  plaintext
+}`
+
+export function RscPanel() {}
+
+//- src/RscBadgePanel.js
+
+/**
+ * @relayField FancyBadge.rscBadgePanel: RelayRscValue
+ * @rootFragment RscBadgePanel_badge
+ */
+graphql`fragment RscBadgePanel_badge on FancyBadge @server {
+  label
+}`
+
+export function RscBadgePanel() {}
+
+//- relay.config.json
+{
+  "sources": {"src": "test_project"},
+  "projects": {
+    "test_project": {
+      "schema": "schema.graphql",
+      "language": "javascript",
+      "jsModuleFormat": "haste",
+      "moduleImportConfig": {
+        "dynamicModuleProvider": {"mode": "JSResource"},
+        "surface": "resolvers"
+      },
+      "featureFlags": {
+        "enable_relay_rsc": true
+      }
+    }
+  }
+}
+
+//- schema.graphql
+scalar JSDependency
+
+type Query {
+  me: User
+}
+
+type User {
+  id: ID!
+  nameRenderer(supported: [String!]): UserNameRenderer
+}
+
+union UserNameRenderer = PlainUserNameRenderer
+
+type PlainUserNameRenderer {
+  plaintext: String
+  badge(supported: [String!]): Badge
+  js(module: String!, id: String): JSDependency
+}
+
+union Badge = FancyBadge
+
+type FancyBadge {
+  label: String
+  js(module: String!, id: String): JSDependency
+}

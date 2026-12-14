@@ -26,6 +26,7 @@ const applyOptimisticMutation = require('./mutations/applyOptimisticMutation');
 const commitLocalUpdate = require('./mutations/commitLocalUpdate');
 const commitMutation = require('./mutations/commitMutation');
 const RelayDeclarativeMutationConfig = require('./mutations/RelayDeclarativeMutationConfig');
+const RelayRecordProxy = require('./mutations/RelayRecordProxy');
 const RelayNetwork = require('./network/RelayNetwork');
 const RelayObservable = require('./network/RelayObservable');
 const RelayQueryResponseCache = require('./network/RelayQueryResponseCache');
@@ -53,6 +54,7 @@ const NormalizationEngine = require('./store/NormalizationEngine');
 const normalizeResponse = require('./store/normalizeResponse');
 const readInlineData = require('./store/readInlineData');
 const RelayConcreteVariables = require('./store/RelayConcreteVariables');
+const RelayIncrementalDeliveryConverter = require('./store/RelayIncrementalDeliveryConverter');
 const RelayModernEnvironment = require('./store/RelayModernEnvironment');
 const RelayModernOperationDescriptor = require('./store/RelayModernOperationDescriptor');
 const RelayModernRecord = require('./store/RelayModernRecord');
@@ -335,6 +337,13 @@ const {VIEWER_ID, VIEWER_TYPE} = ViewerPattern;
 
 const __internal = {
   ResolverFragments,
+  // For the `rsc` handle (react-relay's RSC entries), which writes its values
+  // with `setValue__UNSAFE` at the storage key of its arguments.
+  RelayRecordProxy,
+  getStableStorageKey: RelayStoreUtils.getStableStorageKey,
+  // For client-rooted RSC operations (react-relay's RSC entries), which read
+  // the responses the executor normalizes as label/path payloads.
+  RelayIncrementalDeliveryConverter,
   OperationTracker: RelayOperationTracker,
   createRelayContext: createRelayContext,
   createRelayLoggingContext: createRelayLoggingContext,
@@ -343,7 +352,6 @@ const __internal = {
   getLocalVariables: RelayConcreteVariables.getLocalVariables,
   markReferences: RelayReferenceMarker.mark,
   generateTypeID: TypeID.generateTypeID,
-  isTypeID: TypeID.isTypeID,
   fetchQuery: fetchQueryInternal.fetchQuery,
   fetchQueryDeduped: fetchQueryInternal.fetchQueryDeduped,
   getPromiseForActiveRequest: fetchQueryInternal.getPromiseForActiveRequest,

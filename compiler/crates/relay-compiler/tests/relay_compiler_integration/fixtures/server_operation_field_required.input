@@ -1,0 +1,35 @@
+//- src/ServerRequired.js
+
+// A server query's own selections can use `@required`: `serverQuery` raises
+// THROW and logs LOG as a fragment read does.
+graphql`query ServerRequiredQuery @server {
+  me {
+    name @required(action: THROW)
+    nickname @required(action: LOG)
+  }
+}`
+
+//- relay.config.json
+{
+  "sources": {"src": "test_project"},
+  "projects": {
+    "test_project": {
+      "schema": "schema.graphql",
+      "language": "javascript",
+      "featureFlags": {
+        "enable_relay_rsc": true
+      }
+    }
+  }
+}
+
+//- schema.graphql
+type Query {
+  me: User
+}
+
+type User {
+  id: ID!
+  name: String
+  nickname: String
+}

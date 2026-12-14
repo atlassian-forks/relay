@@ -15,11 +15,14 @@
  * assert what did or did not cross the wire.
  */
 
+const {isHydrated} = require('./isHydrated');
 const {RscRoot} = require('./RscRoot');
 const {
   countFlightRows,
   fromClientModuleId,
+  isRscOperation,
   postGraphQL,
+  postRscOperation,
 } = require('./wireProtocol');
 const {act, render} = require('@testing-library/react');
 const {fork} = require('child_process');
@@ -37,6 +40,8 @@ const vm = require('vm');
 
 const HOST_PROCESS = path.join(__dirname, 'referenceHost.server.js');
 const READY_TIMEOUT_MS = 20000;
+// As long as a `wait` step polls in a Server Component fixture.
+const WAIT_TIMEOUT_MS = 5000;
 
 // React Flight's webpack client loads client references through the
 // `__webpack_require__` and `__webpack_chunk_load__` globals (see
@@ -232,6 +237,25 @@ function createRscSession({fixtureDir, host, flushOnShell}) {
     network: Network.create((params, variables) =>
       Observable.create(sink => {
         const entry = logRequest('POST', '/graphql', params.name);
+        if (isRscOperation(fixtureDir, params.name)) {
+          // See wireProtocol.js.
+          const {Readable} = require('stream');
+          return postRscOperation(
+            `${rscOrigin}/graphql`,
+            params,
+            variables,
+            {
+              next: payload => sink.next(payload),
+              error: error => {
+                entry.end();
+                sink.error(error);
+              },
+              complete: () => sink.complete(),
+            },
+            response => createFromReadableStream(Readable.toWeb(response)),
+            response => logResponse(entry, response),
+          );
+        }
         postGraphQL(`${rscOrigin}/graphql`, params, variables, {
           onPayload: payload => sink.next(payload),
           onResponse: response => logResponse(entry, response),
@@ -247,9 +271,11 @@ function createRscSession({fixtureDir, host, flushOnShell}) {
     store: new Store(new RecordSource(), {operationLoader}),
   });
   // Client components read the fragment references server components hand
-  // them: the app's opt-in, where it creates the Environment.
+  // them: the app's opt-in, where it creates the Environment. The host's part
+  // is rendering the page again from the server when Relay asks.
   require('react-relay/rsc-client_EXPERIMENTAL').installRelayHandoff(
     environment,
+    {useRefresh: () => refreshPage},
   );
 
   // Where streamed boundary HTML lands until the inline runtime moves it.
@@ -387,6 +413,25 @@ function createRscSession({fixtureDir, host, flushOnShell}) {
   }
 
   const router = {navigate: null};
+  // The pages the browser rendered, the current one last, each with the
+  // decoded response it shows: `back` renders the previous one again from it,
+  // as a client router cache does.
+  const history = [];
+  // Renders the current page again from the server, as Next.js's
+  // `router.refresh()` does, once for the readers that ask while its response
+  // is on its way.
+  let refreshing = null;
+  function refreshPage() {
+    if (refreshing == null) {
+      const page = history[history.length - 1];
+      page.response = fetchPage(page.search);
+      router.navigate(page.response);
+      refreshing = pages[pages.length - 1].entry.ended.finally(() => {
+        refreshing = null;
+      });
+    }
+  }
+  let rootContainer = null;
 
   return {
     /** Loads the server-rendered page and hydrates it. */
@@ -395,9 +440,11 @@ function createRscSession({fixtureDir, host, flushOnShell}) {
       ssr = startProcess({fixtureDir, flushOnShell, layer: 'ssr', rscOrigin}, []);
       ssr.origin = await ssr.ready;
       const {clientRender, container, flight} = await loadDocument();
+      const initialResponse = createFromReadableStream(flight);
+      history.push({response: initialResponse, search: ''});
       const element = React.createElement(RscRoot, {
         environment,
-        initialResponse: createFromReadableStream(flight),
+        initialResponse,
         router,
       });
       // Hydration suspends on the Flight response; an awaited act lets React
@@ -410,6 +457,7 @@ function createRscSession({fixtureDir, host, flushOnShell}) {
             console.error(`Recoverable error: ${error.message}`),
         });
       });
+      rootContainer = container;
       return container;
     },
 
@@ -433,17 +481,68 @@ function createRscSession({fixtureDir, host, flushOnShell}) {
         });
         evaluations.push(`${expression}\n${JSON.stringify(result, null, 2)}`);
       },
+      // Settles once the page's response has ended, so that an awaited act
+      // covers what the navigation suspended on.
       navigate(search) {
         if (router.navigate == null) {
           throw new Error('relay-e2e-test: the page is not hydrated yet.');
         }
-        router.navigate(fetchPage(search));
+        const response = fetchPage(search);
+        history.push({response, search});
+        router.navigate(response);
+        return pages[pages.length - 1].entry.ended;
+      },
+      // Renders the previous page again from its decoded response, without a
+      // request.
+      back() {
+        if (router.navigate == null || history.length < 2) {
+          throw new Error('relay-e2e-test: there is no previous page.');
+        }
+        history.pop();
+        router.navigate(history[history.length - 1].response);
+      },
+      // Settles once the response of a refresh in progress has ended, so that
+      // an awaited act then renders and commits it.
+      async settleRefresh() {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await refreshing;
       },
       async readWire() {
         await Promise.all(wireLog.map(entry => entry.ended));
         return wireLog
           .map(entry => Buffer.concat(entry.bytes).toString('utf-8'))
           .join('\n');
+      },
+      // Server output reaches this process over a pipe, apart from the HTTP
+      // responses, so a line logged as a gate opens can arrive after the step
+      // that opened it. A text that starts with `rsc: ` or `ssr: ` matches
+      // only that process's lines, as `## Server Console` shows them.
+      async waitForServerLog(text) {
+        const deadline = Date.now() + WAIT_TIMEOUT_MS;
+        const logged = () =>
+          [
+            ...rsc.output.map(line => `rsc: ${line}`),
+            ...(ssr?.output ?? []).map(line => `ssr: ${line}`),
+          ].some(line => line.includes(text));
+        while (!logged()) {
+          if (Date.now() > deadline) {
+            throw new Error(`relay-e2e-test: no server logged "${text}".`);
+          }
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      },
+      // Settles once React has hydrated the page as far as the browser has it
+      // (see isHydrated.js).
+      async waitForHydration() {
+        const deadline = Date.now() + WAIT_TIMEOUT_MS;
+        while (rootContainer != null && !isHydrated(rootContainer)) {
+          if (Date.now() > deadline) {
+            throw new Error(
+              'relay-e2e-test: React did not hydrate the server-rendered page.',
+            );
+          }
+          await act(() => new Promise(resolve => setTimeout(resolve, 10)));
+        }
       },
       releaseGate: name =>
         new Promise((resolve, reject) => {

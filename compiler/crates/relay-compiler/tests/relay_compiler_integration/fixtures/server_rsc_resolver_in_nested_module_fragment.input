@@ -1,0 +1,85 @@
+//- src/Page.js
+
+// A handed-off `@module` fragment selects provider-backed `@module` data of its
+// own, whose fragment reaches a Relay RSC field: the client fragment's
+// `$moduleProviders.client` module also exports the nested branch's providers,
+// by its document and fragment, and both operation providers load
+// `$handoffNormalization`.
+graphql`query ServerRscModuleQuery @server {
+  me {
+    ...ClientRenderer_user @alias(as: "renderer")
+  }
+}`
+
+//- src/ClientRenderer.js
+
+graphql`fragment ClientRenderer_user on User {
+  nameRenderer @match {
+    ...ClientRenderer_plainRenderer @module(name: "./PlainRenderer")
+  }
+}`
+
+graphql`fragment ClientRenderer_plainRenderer on PlainUserNameRenderer {
+  plaintext
+  badge @match {
+    ...ClientRenderer_badge @module(name: "./Badge")
+  }
+}`
+
+graphql`fragment ClientRenderer_badge on FancyBadge {
+  panel: rscPanel
+}`
+
+//- src/RscPanel.js
+
+/**
+ * @relayField FancyBadge.rscPanel: RelayRscValue
+ * @rootFragment RscPanel_badge
+ */
+graphql`fragment RscPanel_badge on FancyBadge @server {
+  label
+}`
+
+export function RscPanel() {}
+
+//- relay.config.json
+{
+  "sources": {"src": "test_project"},
+  "projects": {
+    "test_project": {
+      "schema": "schema.graphql",
+      "language": "javascript",
+      "jsModuleFormat": "commonjs",
+      "featureFlags": {
+        "enable_relay_rsc": true
+      }
+    }
+  }
+}
+
+//- schema.graphql
+scalar JSDependency
+
+type Query {
+  me: User
+}
+
+type User {
+  id: ID!
+  nameRenderer(supported: [String!]): UserNameRenderer
+}
+
+union UserNameRenderer = PlainUserNameRenderer
+
+type PlainUserNameRenderer {
+  plaintext: String
+  badge(supported: [String!]): Badge
+  js(module: String!, id: String): JSDependency
+}
+
+union Badge = FancyBadge
+
+type FancyBadge {
+  label: String
+  js(module: String!, id: String): JSDependency
+}

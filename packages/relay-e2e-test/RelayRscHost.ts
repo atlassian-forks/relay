@@ -13,10 +13,19 @@
 // it has none.
 
 import type { GraphQLTaggedNode, OperationType } from "relay-runtime";
-import type { KeyType, KeyTypeData } from "react-relay/ReactRelayTypes";
+import type {
+  ArrayKeyType,
+  ArrayKeyTypeData,
+  KeyType,
+  KeyTypeData,
+} from "react-relay/ReactRelayTypes";
 
 type ServerHost = {
-  serverQuery(query: unknown, variables: unknown): Promise<unknown>;
+  serverQuery(
+    query: unknown,
+    variables: unknown,
+    options?: { signal?: AbortSignal },
+  ): Promise<unknown>;
   useServerFragment(fragment: unknown, fragmentRef: unknown): unknown;
   waitForGate(name: string): Promise<void>;
 };
@@ -42,12 +51,16 @@ export function waitForGate(name: string): Promise<void> {
   return getServerHost().waitForGate(name);
 }
 
-/** Executes a query on the server and resolves to its data. */
+/**
+ * Executes a query on the server and resolves to its data. `signal` aborts
+ * the request (`serverQuery`'s option of the same name).
+ */
 export function serverQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
   variables: TQuery["variables"],
+  options?: { signal?: AbortSignal },
 ): Promise<TQuery["response"]> {
-  return getServerHost().serverQuery(query, variables) as Promise<
+  return getServerHost().serverQuery(query, variables, options) as Promise<
     TQuery["response"]
   >;
 }
@@ -56,9 +69,14 @@ export function serverQuery<TQuery extends OperationType>(
 export function useServerFragment<TKey extends KeyType | null | undefined>(
   fragment: GraphQLTaggedNode,
   fragmentRef: TKey,
-): TKey extends KeyType ? KeyTypeData<TKey> : TKey {
-  return getServerHost().useServerFragment(
-    fragment,
-    fragmentRef,
-  ) as TKey extends KeyType ? KeyTypeData<TKey> : TKey;
+): TKey extends KeyType ? KeyTypeData<TKey> : TKey;
+export function useServerFragment<TKey extends ArrayKeyType>(
+  fragment: GraphQLTaggedNode,
+  fragmentRef: TKey,
+): ArrayKeyTypeData<TKey>;
+export function useServerFragment(
+  fragment: GraphQLTaggedNode,
+  fragmentRef: unknown,
+): unknown {
+  return getServerHost().useServerFragment(fragment, fragmentRef);
 }

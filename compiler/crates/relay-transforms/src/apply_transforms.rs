@@ -290,6 +290,7 @@ fn apply_common_transforms(
                 &project_config.schema_config.defer_stream_interface,
                 capabilities.allow_incremental_delivery,
                 &base_fragment_names,
+                capabilities.allow_client_rooted_operations,
             )
         })?;
     }
@@ -414,6 +415,9 @@ fn apply_reader_transforms(
     program = log_event.time("remove_base_fragments", || {
         remove_base_fragments(&program, &base_fragment_names)
     });
+    program = log_event.time("remove_rsc_root_fragment_instances", || {
+        remove_rsc_root_fragment_instances(&program)
+    });
 
     log_event.time("flatten", || flatten(&mut program, true, false))?;
     program = log_event.time("skip_redundant_nodes", || {
@@ -428,6 +432,9 @@ fn apply_reader_transforms(
     program = log_event.time("hash_supported_argument", || {
         hash_supported_argument(&program)
     })?;
+    program = log_event.time("attach_rsc_cell_readers", || {
+        attach_rsc_cell_readers(&program, project_config)
+    });
 
     program = apply_after_custom_transforms(
         &program,
@@ -611,6 +618,9 @@ fn apply_normalization_transforms(
             &program,
             &fragments_program,
             &project_config.effective_module_import_config(),
+            project_config
+                .relay_rsc_capabilities()
+                .is_some_and(|capabilities| capabilities.allow_client_rooted_operations),
         )
     })?;
 
@@ -684,6 +694,12 @@ fn apply_normalization_transforms(
         &log_event,
         maybe_print_stats,
     )?;
+
+    // A client-rooted operation's full server request,
+    // transformed with the rest of the program, goes back onto the operation.
+    program = log_event.time("attach_client_rooted_server_requests", || {
+        attach_client_rooted_server_requests(&program)
+    });
 
     log_event.complete();
 
@@ -915,6 +931,11 @@ fn apply_typegen_transforms(
             project_config.schema_config.node_interface_id_field,
         )
     })?;
+    if project_config.relay_rsc_capabilities().is_some() {
+        program = log_event.time("type_server_values_as_fields", || {
+            type_server_values_as_fields(&program)
+        });
+    }
 
     if has_client_implementors {
         program = log_event.time("remove_client_implementor_cases", || {
@@ -942,6 +963,9 @@ fn apply_typegen_transforms(
     });
     program = log_event.time("remove_base_fragments", || {
         remove_base_fragments(&program, &base_fragment_names)
+    });
+    program = log_event.time("remove_rsc_root_fragment_instances", || {
+        remove_rsc_root_fragment_instances(&program)
     });
 
     program = log_event.time("generate_typename_union", || {

@@ -54,7 +54,7 @@ import type {
 import type {InvalidationState} from './RelayModernStore';
 import type RelayOperationTracker from './RelayOperationTracker';
 import type {RecordState} from './RelayRecordState';
-import type {NormalizationOptions} from './RelayResponseNormalizer';
+import type {GetDataID, NormalizationOptions} from './RelayResponseNormalizer';
 
 export opaque type FragmentType = empty;
 export type OperationTracker = RelayOperationTracker;
@@ -961,6 +961,11 @@ export interface IEnvironment {
   readonly getOperationLoader?: () => ?OperationLoader;
 
   /**
+   * How the environment identifies the record of an object in a response.
+   */
+  readonly getDataID?: () => GetDataID;
+
+  /**
    * **UNSTABLE** Event based logging API thats scoped to the environment.
    */
   __log: LogFunction;
@@ -1655,6 +1660,14 @@ export interface PublishQueue {
     operation: OperationDescriptor,
     payload: RelayResponsePayload,
   ): () => void;
+
+  /**
+   * Runs `callback` (e.g. an executor handling payloads that are already
+   * here), committing what each `run()` it makes publishes without notifying.
+   * Returns a continuation that notifies, which the caller must invoke before
+   * the next browser paint, as for `publishWithDeferredNotify`.
+   */
+  runWithDeferredNotify(callback: () => void): () => void;
 
   /**
    * Execute all queued up operations from the other public methods.

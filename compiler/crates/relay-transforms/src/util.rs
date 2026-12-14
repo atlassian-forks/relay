@@ -8,7 +8,9 @@
 use std::sync::LazyLock;
 
 use common::ArgumentName;
+use common::Diagnostic;
 use common::DirectiveName;
+use common::SourceLocationKey;
 use common::WithLocation;
 use graphql_ir::ARGUMENT_DEFINITION;
 use graphql_ir::Argument;
@@ -41,6 +43,7 @@ use crate::PrefetchablePaginationEdgesFragmentMetadata;
 use crate::RefetchableDerivedFromMetadata;
 use crate::RelayResolverMetadata;
 use crate::RequiredMetadataDirective;
+use crate::RscRootFragmentInstance;
 use crate::RscSeamMetadata;
 use crate::ServerOperationHandoffMetadata;
 use crate::ShadowReturnMarker;
@@ -98,7 +101,7 @@ pub fn extract_variable_name(argument: Option<&Argument>) -> Option<StringKey> {
     }
 }
 
-static CUSTOM_METADATA_DIRECTIVES: LazyLock<[DirectiveName; 27]> = LazyLock::new(|| {
+static CUSTOM_METADATA_DIRECTIVES: LazyLock<[DirectiveName; 28]> = LazyLock::new(|| {
     [
         *CATCH_DIRECTIVE_NAME,
         *CLIENT_EXTENSION_DIRECTIVE_NAME,
@@ -117,6 +120,7 @@ static CUSTOM_METADATA_DIRECTIVES: LazyLock<[DirectiveName; 27]> = LazyLock::new
         ClientEdgeGeneratedQueryMetadataDirective::directive_name(),
         ClientComponentBoundaryMetadata::directive_name(),
         RscSeamMetadata::directive_name(),
+        RscRootFragmentInstance::directive_name(),
         *CHILDREN_CAN_BUBBLE_METADATA_KEY,
         RelayResolverMetadata::directive_name(),
         *UNUSED_LOCAL_VARIABLE_DEPRECATED,
@@ -266,4 +270,53 @@ pub fn format_provided_variable_name(module_name: StringKey) -> VariableName {
         .intern()
     };
     VariableName(x)
+}
+
+/// Orders diagnostics by where they are in the source: file path (with `\` as
+/// `/`, as the diagnostic printer shows it), embedded source index, position,
+/// then message. Interned names and paths compare by when they were interned,
+/// which varies between runs, so a visit order built on them is not stable to
+/// report in.
+pub(crate) fn sort_diagnostics_by_source(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by_cached_key(|diagnostic| {
+        let location = diagnostic.location();
+        let source = location.source_location();
+        let embedded_index = match source {
+            SourceLocationKey::Embedded { index, .. } => index,
+            SourceLocationKey::Standalone { .. } | SourceLocationKey::Generated => 0,
+        };
+        (
+            source.path().replace('\\', "/"),
+            embedded_index,
+            location.span().start,
+            location.span().end,
+            diagnostic.message().to_string(),
+        )
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use common::Location;
+    use common::Span;
+
+    use super::*;
+
+    #[test]
+    fn sorts_diagnostics_by_the_printed_path() {
+        let at = |path: &str| Location::new(SourceLocationKey::standalone(path), Span::new(0, 0));
+        let mut diagnostics = vec![
+            Diagnostic::error("details".to_string(), at("src/cardDetails.js")),
+            Diagnostic::error("fragments".to_string(), at("src\\card\\Fragments.js")),
+        ];
+        sort_diagnostics_by_source(&mut diagnostics);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.message().to_string())
+                .collect::<Vec<_>>(),
+            vec!["fragments", "details"],
+            "a Windows path sorts as its `/` form: `src/card/Fragments.js` before `src/cardDetails.js`"
+        );
+    }
 }
