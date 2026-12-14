@@ -327,11 +327,10 @@ impl Config {
     /// `validate_fs` disables all filesystem checks for existence of files
     fn from_struct(
         config_path: PathBuf,
-        config_file: ConfigFile,
+        mut config_file: ConfigFile,
         validate_fs: bool,
     ) -> Result<Self> {
-        let mut hash = Sha1::new();
-        serde_json::to_writer(&mut hash, &config_file).unwrap();
+        let saved_state_version = saved_state_version(&mut config_file);
 
         let is_multi_project = match config_file {
             ConfigFile::MultiProject(_) => true,
@@ -499,7 +498,7 @@ impl Config {
             get_artifacts_file_hash_map: None,
             saved_state_config: config_file.saved_state_config,
             saved_state_loader: None,
-            saved_state_version: hex::encode(hash.finalize()),
+            saved_state_version,
             create_operation_persister: None,
             compile_everything: false,
             repersist_operations: false,
@@ -736,9 +735,105 @@ fn unify_roots(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
     roots
 }
 
+fn saved_state_version(config_file: &mut ConfigFile) -> String {
+    let mut request_configs = Vec::new();
+    if let ConfigFile::MultiProject(config) = config_file {
+        for (name, project) in &mut config.projects {
+            if project.extra["ignoreCiPersistMetadataInSavedState"].as_bool() != Some(true) {
+                continue;
+            }
+            if let Some(PersistConfig::Remote(persist)) = &mut project.persist {
+                // AGG still receives these on the request. They vary by CI run
+                // without changing the GraphQL document or its generated output.
+                request_configs.push((*name, persist.clone()));
+                // Keep the presence of each field in the fingerprint. A missing
+                // header can change the authorization mode.
+                if let Some(authorization) = persist.headers.get_mut("Authorization") {
+                    authorization.clear();
+                }
+                if let Some(build_number) = persist.params.get_mut("bitbucketBuildNumber") {
+                    build_number.clear();
+                }
+            }
+        }
+    }
+
+    let mut hash = Sha1::new();
+    serde_json::to_writer(&mut hash, config_file).unwrap();
+
+    if let ConfigFile::MultiProject(config) = config_file {
+        for (name, persist) in request_configs {
+            config.projects[&name].persist = Some(PersistConfig::Remote(persist));
+        }
+    }
+
+    hex::encode(hash.finalize())
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn saved_state_version_ignores_only_opted_in_ci_persist_metadata() {
+        let mut config = serde_json::json!({
+            "noSourceControl": true,
+            "sources": {"src": ["test"]},
+            "projects": {"test": {
+                "schema": "schema.graphql",
+                "language": "typescript",
+                "extra": {"ignoreCiPersistMetadataInSavedState": true},
+                "persist": {
+                    "url": "https://example.com/persist",
+                    "headers": {"Authorization": "Bearer first", "X-Tenant": "first"},
+                    "params": {"bitbucketBuildNumber": "1", "bitbucketRepoFullName": "test/repo"}
+                }
+            }}
+        });
+        let load = |value: &Value| Config::from_string_for_test(&value.to_string()).unwrap();
+        let version = load(&config).saved_state_version;
+
+        let project = &mut config["projects"]["test"];
+        project["persist"]["headers"]["Authorization"] = "Bearer second".into();
+        project["persist"]["params"]["bitbucketBuildNumber"] = "2".into();
+        let updated = load(&config);
+        assert_eq!(version, updated.saved_state_version);
+        let Some(PersistConfig::Remote(persist)) =
+            &updated.projects.values().next().unwrap().persist
+        else {
+            panic!("expected a remote persister");
+        };
+        assert_eq!(persist.headers["Authorization"], "Bearer second");
+        assert_eq!(persist.params["bitbucketBuildNumber"], "2");
+
+        for (field, key, value) in [
+            ("headers", "X-Tenant", "second"),
+            ("params", "bitbucketRepoFullName", "another/repo"),
+        ] {
+            let mut changed = config.clone();
+            changed["projects"]["test"]["persist"][field][key] = value.into();
+            assert_ne!(version, load(&changed).saved_state_version);
+        }
+        let mut changed = config.clone();
+        changed["projects"]["test"]["persist"]["url"] = "https://example.com/other".into();
+        assert_ne!(version, load(&changed).saved_state_version);
+
+        let mut changed = config.clone();
+        changed["projects"]["test"]["schema"] = "other.graphql".into();
+        assert_ne!(version, load(&changed).saved_state_version);
+
+        let mut changed = config.clone();
+        changed["projects"]["test"]["persist"]["headers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("Authorization");
+        assert_ne!(version, load(&changed).saved_state_version);
+
+        config["projects"]["test"]["extra"] = Value::Null;
+        let version_without_opt_in = load(&config).saved_state_version;
+        config["projects"]["test"]["persist"]["params"]["bitbucketBuildNumber"] = "3".into();
+        assert_ne!(version_without_opt_in, load(&config).saved_state_version);
+    }
 
     #[test]
     fn test_unify_roots() {
