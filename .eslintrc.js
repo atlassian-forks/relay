@@ -15,7 +15,7 @@ module.exports = {
   // TODO - migrate this onto @react-native-community/eslint-config
   extends: ['fbjs'],
   plugins: ['jest', 'relay', 'react-hooks', 'relay-internal'],
-  parser: 'hermes-eslint',
+  parser: 'flow-eslint',
   rules: {
     // Consistency with internal config
     'no-class-assign': 'off',
@@ -79,7 +79,7 @@ module.exports = {
     'prefer-const': 'error',
     'no-trailing-spaces': 'error',
 
-    // These rules are not required with hermes-eslint
+    // These rules are not required with flow-eslint
     'ft-flow/define-flow-type': 0,
     'ft-flow/use-flow-type': 0,
 
@@ -89,8 +89,27 @@ module.exports = {
     // Custom rules for our own codebase
     'relay-internal/no-mixed-import-and-require': 'error',
     'relay-internal/sort-imports': 'error',
+
+    // Enabled only in relay package entry files
+    'relay-internal/esm-compatible-cjs': 'off',
   },
   overrides: [
+    {
+      files: ['**/*.d.ts'],
+      extends: ['plugin:@typescript-eslint/recommended'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'off',
+        '@typescript-eslint/no-unused-vars': [
+          'warn',
+          {
+            args: 'none',
+            varsIgnorePattern: '^_',
+            argsIgnorePattern: '^_',
+            ignoreRestSiblings: true,
+          },
+        ],
+      },
+    },
     {
       files: ['packages/relay-runtime/**/*.js', 'packages/react-relay/**/*.js'],
       excludedFiles: [

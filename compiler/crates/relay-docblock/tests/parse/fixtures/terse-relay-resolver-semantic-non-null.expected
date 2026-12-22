@@ -6,6 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+// relay:allow_legacy_relay_resolver_tag
+
 /**
  * @RelayResolver User.favorite_page: Page @semanticNonNull
  * @rootFragment myRootFragment
@@ -109,6 +111,7 @@ Field(
                 },
             ),
             live: None,
+            may_waterfall: None,
             location: /path/to/test/fixture/terse-relay-resolver-semantic-non-null.js:0:388,
             fragment_arguments: None,
             source_hash: ResolverSourceHash(

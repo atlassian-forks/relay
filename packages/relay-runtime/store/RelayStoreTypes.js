@@ -30,12 +30,9 @@ import type {
   NormalizationRootNode,
   NormalizationScalarField,
   NormalizationSelectableNode,
+  NormalizationSelection,
 } from '../util/NormalizationNode';
-import type {
-  ReaderClientEdgeToServerObject,
-  ReaderFragment,
-  ReaderLinkedField,
-} from '../util/ReaderNode';
+import type {ReaderFragment, ReaderLinkedField} from '../util/ReaderNode';
 import type {
   ConcreteRequest,
   RequestParameters,
@@ -65,9 +62,9 @@ export type OperationTracker = RelayOperationTracker;
 export type Record = RelayModernRecord;
 
 export type MutationParameters = {
-  +response: {...},
-  +variables: {...},
-  +rawResponse?: {...},
+  readonly response: {...},
+  readonly variables: {...},
+  readonly rawResponse?: {...},
 };
 
 export type FragmentMap = {[key: string]: ReaderFragment, ...};
@@ -78,32 +75,30 @@ export type FragmentMap = {[key: string]: ReaderFragment, ...};
 export type SelectorData = {[key: string]: unknown, ...};
 
 export type SingularReaderSelector = {
-  +kind: 'SingularReaderSelector',
-  +dataID: DataID,
-  +isWithinUnmatchedTypeRefinement: boolean,
-  +clientEdgeTraversalPath: ClientEdgeTraversalPath | null,
-  +node: ReaderFragment,
-  +owner: RequestDescriptor,
-  +variables: Variables,
+  readonly kind: 'SingularReaderSelector',
+  readonly dataID: DataID,
+  readonly isWithinUnmatchedTypeRefinement: boolean,
+  readonly parentClientEdge: ClientEdgeTraversalInfo | null,
+  readonly node: ReaderFragment,
+  readonly owner: RequestDescriptor,
+  readonly variables: Variables,
 };
 
 export type ReaderSelector = SingularReaderSelector | PluralReaderSelector;
 
 export type PluralReaderSelector = {
-  +kind: 'PluralReaderSelector',
-  +selectors: ReadonlyArray<SingularReaderSelector>,
+  readonly kind: 'PluralReaderSelector',
+  readonly selectors: ReadonlyArray<SingularReaderSelector>,
 };
 
 export type FieldErrorType =
-  | 'MISSING_DATA'
-  | 'MISSING_REQUIRED'
-  | 'PAYLOAD_ERROR';
+  'MISSING_DATA' | 'MISSING_REQUIRED' | 'PAYLOAD_ERROR';
 
 export type RequestDescriptor = {
-  +identifier: RequestIdentifier,
-  +node: ConcreteRequest,
-  +variables: Variables,
-  +cacheConfig: ?CacheConfig,
+  readonly identifier: RequestIdentifier,
+  readonly node: ConcreteRequest,
+  readonly variables: Variables,
+  readonly cacheConfig: ?CacheConfig,
 };
 
 /**
@@ -111,9 +106,9 @@ export type RequestDescriptor = {
  * purposes of targeting a subgraph.
  */
 export type NormalizationSelector = {
-  +dataID: DataID,
-  +node: NormalizationSelectableNode,
-  +variables: Variables,
+  readonly dataID: DataID,
+  readonly node: NormalizationSelectableNode,
+  readonly variables: Variables,
 };
 
 export type FieldError =
@@ -127,29 +122,26 @@ export type FieldError =
 export type FieldErrors = Array<FieldError>;
 
 export type ClientEdgeTraversalInfo = {
-  +readerClientEdge: ReaderClientEdgeToServerObject,
-  +clientEdgeDestinationID: DataID,
+  readonly readerClientEdge: {readonly operation: ConcreteRequest, ...},
+  readonly clientEdgeDestinationID: DataID,
 };
 
-export type ClientEdgeTraversalPath =
-  ReadonlyArray<ClientEdgeTraversalInfo | null>;
-
 export type MissingClientEdgeRequestInfo = {
-  +request: ConcreteRequest,
-  +clientEdgeDestinationID: DataID,
+  readonly request: ConcreteRequest,
+  readonly clientEdgeDestinationID: DataID,
 };
 
 /**
  * A representation of a selector and its results at a particular point in time.
  */
 export type Snapshot = {
-  +data: ?SelectorData,
-  +isMissingData: boolean,
-  +missingLiveResolverFields?: ReadonlyArray<DataID>,
-  +missingClientEdges: null | ReadonlyArray<MissingClientEdgeRequestInfo>,
-  +seenRecords: DataIDSet,
-  +selector: SingularReaderSelector,
-  +fieldErrors: ?FieldErrors,
+  readonly data: ?SelectorData,
+  readonly isMissingData: boolean,
+  readonly missingLiveResolverFields?: ReadonlyArray<DataID>,
+  readonly missingClientEdges: null | ReadonlyArray<MissingClientEdgeRequestInfo>,
+  readonly seenRecords: DataIDSet,
+  readonly selector: SingularReaderSelector,
+  readonly fieldErrors: ?FieldErrors,
 };
 
 /**
@@ -159,12 +151,12 @@ export type Snapshot = {
  * - `root`: a selector intended for processing server results or retaining
  *   response data in the store.
  * - `fragment`: a selector intended for use in reading or subscribing to
- *   the results of the the operation.
+ *   the results of the operation.
  */
 export type OperationDescriptor = {
-  +fragment: SingularReaderSelector,
-  +request: RequestDescriptor,
-  +root: NormalizationSelector,
+  readonly fragment: SingularReaderSelector,
+  readonly request: RequestDescriptor,
+  readonly root: NormalizationSelector,
 };
 
 /**
@@ -245,7 +237,7 @@ export interface RecordSource {
 /**
  * A collection of records keyed by id.
  */
-export type RecordSourceJSON = {+[DataID]: ?RecordJSON};
+export type RecordSourceJSON = {readonly [key: DataID]: ?RecordJSON};
 
 /**
  * A read/write interface for accessing and updating graph data.
@@ -258,10 +250,17 @@ export interface MutableRecordSource extends RecordSource {
 }
 
 export type CheckOptions = {
-  +handlers: ReadonlyArray<MissingFieldHandler>,
-  +defaultActorIdentifier: ActorIdentifier,
-  +getTargetForActor: (actorIdentifier: ActorIdentifier) => MutableRecordSource,
-  +getSourceForActor: (actorIdentifier: ActorIdentifier) => RecordSource,
+  readonly handlers?: ReadonlyArray<MissingFieldHandler>,
+  readonly defaultActorIdentifier?: ActorIdentifier,
+  readonly getTargetForActor?: (
+    actorIdentifier: ActorIdentifier,
+  ) => MutableRecordSource,
+  readonly getSourceForActor?: (
+    actorIdentifier: ActorIdentifier,
+  ) => RecordSource,
+  // Loads the normalization of `@module` selections; by default, the
+  // Store's operation loader.
+  readonly operationLoader?: ?OperationLoader,
 };
 
 export type OperationAvailability =
@@ -314,6 +313,28 @@ export interface Store {
    * occurs when `notify()` is called.
    */
   publish(source: RecordSource, idsMarkedForInvalidation?: DataIDSet): void;
+
+  /**
+   * Calls `observer` after each `notify()` with the IDs of the records it
+   * updated (optimistic writes included; not invalidated records, and not the
+   * revert of an optimistic update).
+   */
+  observeUpdatedRecordIDs(
+    observer: (updatedRecordIDs: DataIDSet) => void,
+  ): Disposable;
+
+  /**
+   * Publish on behalf of `sourceOperation` when no `notify()` will follow in
+   * this turn. `publish()` also defers notification, but expects a `notify()`
+   * imminently, and it is that call which records the operation as written.
+   * Until the deferred notify happens the store must treat the operation as
+   * written: `check()` must resolve it, and its records must not be collected.
+   */
+  publishWithDeferredNotify(
+    source: RecordSource,
+    sourceOperation: OperationDescriptor,
+    idsMarkedForInvalidation?: DataIDSet,
+  ): void;
 
   /**
    * Ensure that all the records necessary to fulfill the given selector are
@@ -442,14 +463,14 @@ export interface StoreSubscriptions {
  * A type that accepts a callback and schedules it to run at some future time.
  * By convention, implementations should not execute the callback immediately.
  */
-export type Scheduler = (() => void) => void;
+export type Scheduler = (v: () => void) => void;
 
 /**
  * A type that can schedule callbacks and also cancel them.
  */
 export type TaskScheduler = {
-  +cancel: (id: string) => void,
-  +schedule: (fn: () => void, priority?: TaskPriority) => string,
+  readonly cancel: (id: string) => void,
+  readonly schedule: (fn: () => void, priority?: TaskPriority) => string,
 };
 
 export type TaskPriority = 'default' | 'low';
@@ -506,7 +527,7 @@ export interface ReadOnlyRecordProxy {
  * This type is expected by store.readUpdatableFragment.
  */
 export type HasUpdatableSpread<TFragmentType> = {
-  +$updatableFragmentSpreads: TFragmentType,
+  readonly $updatableFragmentSpreads: TFragmentType,
   ...
 };
 
@@ -515,7 +536,7 @@ export type HasUpdatableSpread<TFragmentType> = {
  * readUpdatableFragment.
  */
 export type UpdatableData<TData> = {
-  +updatableData: TData,
+  readonly updatableData: TData,
 };
 
 /**
@@ -530,11 +551,14 @@ export interface RecordSourceProxy {
   get(dataID: DataID): ?RecordProxy;
   getRoot(): RecordProxy;
   invalidateStore(): void;
-  readUpdatableQuery<TVariables: Variables, TData>(
+  readUpdatableQuery<TVariables extends Variables, TData>(
     query: UpdatableQuery<TVariables, TData>,
     variables: TVariables,
   ): UpdatableData<TData>;
-  readUpdatableFragment<TFragmentType: FragmentType, TData>(
+  readUpdatableFragment<
+    TFragmentType extends FragmentType,
+    TData extends {...},
+  >(
     fragment: UpdatableFragment<TFragmentType, TData>,
     fragmentReference: HasUpdatableSpread<TFragmentType>,
   ): UpdatableData<TData>;
@@ -556,237 +580,270 @@ export interface RecordSourceSelectorProxy extends RecordSourceProxy {
 }
 
 export type SuspenseFragmentLogEvent = {
-  +name: 'suspense.fragment',
-  +data: unknown,
-  +fragment: ReaderFragment,
-  +isRelayHooks: boolean,
-  +isMissingData: boolean,
-  +isPromiseCached: boolean,
-  +pendingOperations: ReadonlyArray<RequestDescriptor>,
+  readonly name: 'suspense.fragment',
+  readonly data: unknown,
+  readonly fragment: ReaderFragment,
+  readonly isRelayHooks: boolean,
+  readonly isMissingData: boolean,
+  readonly isPromiseCached: boolean,
+  readonly pendingOperations: ReadonlyArray<RequestDescriptor>,
+};
+
+export type SuspenseResolverLogEvent = {
+  readonly name: 'suspense.resolver',
+  readonly fragment: ReaderFragment,
+  readonly fragmentOwner: RequestDescriptor,
+  readonly isMount: boolean,
+  readonly suspendingLiveResolvers: ReadonlyArray<DataID>,
+};
+
+export type SuspenseClientEdgeLogEvent = {
+  readonly name: 'suspense.client_edge',
+  readonly fragment: ReaderFragment,
+  readonly fragmentOwner: RequestDescriptor,
+  readonly isMount: boolean,
+};
+
+export type SuspenseMissingDataLogEvent = {
+  readonly name: 'suspense.missing_data',
+  readonly fragment: ReaderFragment,
+  readonly fragmentOwner: RequestDescriptor,
+  readonly isMount: boolean,
+  readonly pendingOperations: ReadonlyArray<RequestDescriptor>,
 };
 
 export type SuspenseQueryLogEvent = {
-  +name: 'suspense.query',
-  +fetchPolicy: string,
-  +isPromiseCached: boolean,
-  +operation: OperationDescriptor,
-  +queryAvailability: ?OperationAvailability,
-  +renderPolicy: RenderPolicy,
+  readonly name: 'suspense.query',
+  readonly fetchPolicy: string,
+  readonly isPromiseCached: boolean,
+  readonly operation: OperationDescriptor,
+  readonly queryAvailability: ?OperationAvailability,
+  readonly renderPolicy: RenderPolicy,
 };
 
 export type QueryResourceFetchLogEvent = {
-  +name: 'queryresource.fetch',
+  readonly name: 'queryresource.fetch',
   // ID of this query resource request and will be the same
   // if there is an associated queryresource.retain event.
-  +resourceID: number,
-  +operation: OperationDescriptor,
+  readonly resourceID: number,
+  readonly operation: OperationDescriptor,
   // value from ProfilerContext
-  +profilerContext: unknown,
+  readonly profilerContext: unknown,
   // FetchPolicy from Relay Hooks
-  +fetchPolicy: string,
+  readonly fetchPolicy: string,
   // RenderPolicy from Relay Hooks
-  +renderPolicy: RenderPolicy,
-  +queryAvailability: OperationAvailability,
-  +shouldFetch: boolean,
+  readonly renderPolicy: RenderPolicy,
+  readonly queryAvailability: OperationAvailability,
+  readonly shouldFetch: boolean,
 };
 
 export type QueryResourceRetainLogEvent = {
-  +name: 'queryresource.retain',
-  +resourceID: number,
+  readonly name: 'queryresource.retain',
+  readonly resourceID: number,
   // value from ProfilerContext
-  +profilerContext: unknown,
+  readonly profilerContext: unknown,
 };
 
 export type FragmentResourceMissingDataLogEvent = {
   // Indicates FragmentResource is going to return a result that is missing
   // data.
-  +name: 'fragmentresource.missing_data',
-  +data: unknown,
-  +fragment: ReaderFragment,
-  +isRelayHooks: boolean,
+  readonly name: 'fragmentresource.missing_data',
+  readonly data: unknown,
+  readonly fragment: ReaderFragment,
+  readonly isRelayHooks: boolean,
   // Are we reading this result from the fragment resource cache?
-  +cached: boolean,
+  readonly cached: boolean,
 };
 
 export type PendingOperationFoundLogEvent = {
   // Indicates getPendingOperationForFragment identified a pending operation.
   // Useful for measuring how frequently RelayOperationTracker identifies a
   // related operation on which to suspend.
-  +name: 'pendingoperation.found',
-  +fragment: ReaderFragment,
-  +fragmentOwner: RequestDescriptor,
-  +pendingOperations: ReadonlyArray<RequestDescriptor>,
+  readonly name: 'pendingoperation.found',
+  readonly fragment: ReaderFragment,
+  readonly fragmentOwner: RequestDescriptor,
+  readonly pendingOperations: ReadonlyArray<RequestDescriptor>,
 };
 
 export type NetworkInfoLogEvent = {
-  +name: 'network.info',
-  +networkRequestId: number,
-  +info: unknown,
+  readonly name: 'network.info',
+  readonly networkRequestId: number,
+  readonly info: unknown,
 };
 
 export type NetworkStartLogEvent = {
-  +name: 'network.start',
-  +networkRequestId: number,
-  +params: RequestParameters,
-  +variables: Variables,
-  +cacheConfig: CacheConfig,
+  readonly name: 'network.start',
+  readonly networkRequestId: number,
+  readonly params: RequestParameters,
+  readonly variables: Variables,
+  readonly cacheConfig: CacheConfig,
 };
 
 export type NetworkNextLogEvent = {
-  +name: 'network.next',
-  +networkRequestId: number,
-  +response: GraphQLResponse,
+  readonly name: 'network.next',
+  readonly networkRequestId: number,
+  readonly response: GraphQLResponse,
 };
 
 export type NetworkErrorLogEvent = {
-  +name: 'network.error',
-  +networkRequestId: number,
-  +error: Error,
+  readonly name: 'network.error',
+  readonly networkRequestId: number,
+  readonly error: Error,
 };
 
 export type NetworkCompleteLogEvent = {
-  +name: 'network.complete',
-  +networkRequestId: number,
+  readonly name: 'network.complete',
+  readonly networkRequestId: number,
 };
 
 export type NetworkUnsubscribeLogEvent = {
-  +name: 'network.unsubscribe',
-  +networkRequestId: number,
+  readonly name: 'network.unsubscribe',
+  readonly networkRequestId: number,
 };
 
 export type ExecuteStartLogEvent = {
-  +name: 'execute.start',
-  +executeId: number,
-  +params: RequestParameters,
-  +variables: Variables,
-  +cacheConfig: CacheConfig,
+  readonly name: 'execute.start',
+  readonly executeId: number,
+  readonly params: RequestParameters,
+  readonly variables: Variables,
+  readonly cacheConfig: CacheConfig,
 };
 
 export type ExecuteNextStartLogEvent = {
-  +name: 'execute.next.start',
-  +executeId: number,
-  +response: GraphQLResponse,
-  +operation: OperationDescriptor,
+  readonly name: 'execute.next.start',
+  readonly executeId: number,
+  readonly response: GraphQLResponse,
+  readonly operation: OperationDescriptor,
 };
 
 export type ExecuteNextEndLogEvent = {
-  +name: 'execute.next.end',
-  +executeId: number,
-  +response: GraphQLResponse,
-  +operation: OperationDescriptor,
+  readonly name: 'execute.next.end',
+  readonly executeId: number,
+  readonly response: GraphQLResponse,
+  readonly operation: OperationDescriptor,
 };
 
 export type ExecuteAsyncModuleLogEvent = {
-  +name: 'execute.async.module',
-  +executeId: number,
-  +operationName: string,
-  +duration: number,
+  readonly name: 'execute.async.module',
+  readonly executeId: number,
+  readonly operationName: string,
+  readonly duration: number,
 };
 
 export type ExecuteErrorLogEvent = {
-  +name: 'execute.error',
-  +executeId: number,
-  +error: Error,
+  readonly name: 'execute.error',
+  readonly executeId: number,
+  readonly error: Error,
 };
 
 export type ExecuteCompleteLogEvent = {
-  +name: 'execute.complete',
-  +executeId: number,
+  readonly name: 'execute.complete',
+  readonly executeId: number,
 };
 
 export type ExecuteUnsubscribeLogEvent = {
-  +name: 'execute.unsubscribe',
-  +executeId: number,
+  readonly name: 'execute.unsubscribe',
+  readonly executeId: number,
 };
 
 export type ExecuteNormalizeStart = {
-  +name: 'execute.normalize.start',
-  +operation: OperationDescriptor,
+  readonly name: 'execute.normalize.start',
+  readonly operation: OperationDescriptor,
 };
 
 export type ExecuteNormalizeEnd = {
-  +name: 'execute.normalize.end',
-  +operation: OperationDescriptor,
+  readonly name: 'execute.normalize.end',
+  readonly operation: OperationDescriptor,
 };
 
 export type StoreDataCheckerStartEvent = {
-  +name: 'store.datachecker.start',
-  +selector: NormalizationSelector,
+  readonly name: 'store.datachecker.start',
+  readonly selector: NormalizationSelector,
 };
 
 export type StoreDataCheckerEndEvent = {
-  +name: 'store.datachecker.end',
-  +selector: NormalizationSelector,
+  readonly name: 'store.datachecker.end',
+  readonly selector: NormalizationSelector,
 };
 
 export type StoreDataCheckerMissingEvent = {
-  +name: 'store.datachecker.missing',
-  +kind: 'scalar' | 'linked' | 'pluralLinked' | 'unknown_record',
-  +dataID: DataID,
-  +fieldName?: string,
-  +storageKey?: string,
+  readonly name: 'store.datachecker.missing',
+  readonly kind: 'scalar' | 'linked' | 'pluralLinked' | 'unknown_record',
+  readonly dataID: DataID,
+  readonly fieldName?: string,
+  readonly storageKey?: string,
 };
 
 export type StorePublishLogEvent = {
-  +name: 'store.publish',
-  +source: RecordSource,
-  +optimistic: boolean,
+  readonly name: 'store.publish',
+  readonly source: RecordSource,
+  readonly optimistic: boolean,
 };
 
 export type StoreSnapshotLogEvent = {
-  +name: 'store.snapshot',
+  readonly name: 'store.snapshot',
 };
 
 export type StoreLookupStartEvent = {
-  +name: 'store.lookup.start',
-  +selector: SingularReaderSelector,
+  readonly name: 'store.lookup.start',
+  readonly selector: SingularReaderSelector,
 };
 
 export type StoreLookupEndEvent = {
-  +name: 'store.lookup.end',
-  +selector: SingularReaderSelector,
+  readonly name: 'store.lookup.end',
+  readonly selector: SingularReaderSelector,
 };
 
 export type StoreRestoreLogEvent = {
-  +name: 'store.restore',
+  readonly name: 'store.restore',
 };
 
 export type StoreGcStartEvent = {
-  +name: 'store.gc.start',
+  readonly name: 'store.gc.start',
 };
 
 export type StoreGcInterruptedEvent = {
-  +name: 'store.gc.interrupted',
+  readonly name: 'store.gc.interrupted',
 };
 
 export type StoreGcEndEvent = {
-  +name: 'store.gc.end',
-  +references: DataIDSet,
+  readonly name: 'store.gc.end',
+  readonly references: DataIDSet,
+};
+
+export type StoreBatchStartLogEvent = {
+  readonly name: 'store.batch.start',
+};
+
+export type StoreBatchCompleteLogEvent = {
+  readonly name: 'store.batch.complete',
+  readonly sourceOperations: Array<OperationDescriptor>,
+  readonly invalidateStore: boolean,
 };
 
 export type StoreNotifyStartLogEvent = {
-  +name: 'store.notify.start',
-  +sourceOperation: ?OperationDescriptor,
+  readonly name: 'store.notify.start',
+  readonly sourceOperation: ?OperationDescriptor,
 };
 
 export type StoreNotifyCompleteLogEvent = {
-  +name: 'store.notify.complete',
-  +sourceOperation: ?OperationDescriptor,
-  +updatedRecordIDs: DataIDSet,
-  +invalidatedRecordIDs: DataIDSet,
-  +subscriptionsSize: number,
-  +updatedOwners: Array<RequestDescriptor>,
+  readonly name: 'store.notify.complete',
+  readonly sourceOperation: ?OperationDescriptor,
+  readonly updatedRecordIDs: DataIDSet,
+  readonly invalidatedRecordIDs: DataIDSet,
+  readonly subscriptionsSize: number,
+  readonly updatedOwners: Array<RequestDescriptor>,
 };
 
 export type StoreNotifySubscriptionLogEvent = {
-  +name: 'store.notify.subscription',
-  +sourceOperation: ?OperationDescriptor,
-  +snapshot: Snapshot,
-  +nextSnapshot: Snapshot,
+  readonly name: 'store.notify.subscription',
+  readonly sourceOperation: ?OperationDescriptor,
+  readonly snapshot: Snapshot,
+  readonly nextSnapshot: Snapshot,
 };
 
 export type ReaderReadFragmentSpread = {
-  +name: 'reader.fragmentSpread',
+  readonly name: 'reader.fragmentSpread',
   fragmentName: string,
   data: SelectorData,
 };
@@ -797,22 +854,22 @@ export type ReaderRead = {
 };
 
 export type EntrypointRootConsumeLogEvent = {
-  +name: 'entrypoint.root.consume',
-  +profilerContext: unknown,
-  +rootModuleID: string,
+  readonly name: 'entrypoint.root.consume',
+  readonly profilerContext: unknown,
+  readonly rootModuleID: string,
 };
 
 export type LiveResolverBatchStartLogEvent = {
-  +name: 'liveresolver.batch.start',
+  readonly name: 'liveresolver.batch.start',
 };
 
 export type LiveResolverBatchEndLogEvent = {
-  +name: 'liveresolver.batch.end',
+  readonly name: 'liveresolver.batch.end',
 };
 
 export type UseFragmentSubscriptionMissedUpdates = {
-  +name: 'useFragment.subscription.missedUpdates',
-  +hasDataChanges: boolean,
+  readonly name: 'useFragment.subscription.missedUpdates',
+  readonly hasDataChanges: boolean,
 };
 
 /**
@@ -820,22 +877,25 @@ export type UseFragmentSubscriptionMissedUpdates = {
  * but have different types, resulting in an collision in the store.
  */
 export type IdCollisionTypenameLogEvent = {
-  +name: 'idCollision.typename',
-  +previous_typename: string,
-  +new_typename: string,
+  readonly name: 'idCollision.typename',
+  readonly previous_typename: string,
+  readonly new_typename: string,
 };
 
 export type FetchQueryFetchLogEvent = {
-  +name: 'fetchquery.fetch',
-  +operation: OperationDescriptor,
+  readonly name: 'fetchquery.fetch',
+  readonly operation: OperationDescriptor,
   // FetchPolicy from Relay Hooks
-  +fetchPolicy: string,
-  +queryAvailability: OperationAvailability,
-  +shouldFetch: boolean,
+  readonly fetchPolicy: string,
+  readonly queryAvailability: OperationAvailability,
+  readonly shouldFetch: boolean,
 };
 
 export type LogEvent =
   | SuspenseFragmentLogEvent
+  | SuspenseResolverLogEvent
+  | SuspenseClientEdgeLogEvent
+  | SuspenseMissingDataLogEvent
   | SuspenseQueryLogEvent
   | QueryResourceFetchLogEvent
   | QueryResourceRetainLogEvent
@@ -868,6 +928,8 @@ export type LogEvent =
   | StoreGcStartEvent
   | StoreGcInterruptedEvent
   | StoreGcEndEvent
+  | StoreBatchStartLogEvent
+  | StoreBatchCompleteLogEvent
   | StoreNotifyStartLogEvent
   | StoreNotifyCompleteLogEvent
   | StoreNotifySubscriptionLogEvent
@@ -879,8 +941,8 @@ export type LogEvent =
   | ReaderRead
   | ReaderReadFragmentSpread;
 
-export type LogFunction = LogEvent => void;
-export type LogRequestInfoFunction = unknown => void;
+export type LogFunction = (v: LogEvent) => void;
+export type LogRequestInfoFunction = (v: unknown) => void;
 
 /**
  * The public API of Relay core. Represents an encapsulated environment with its
@@ -890,7 +952,13 @@ export interface IEnvironment {
   /**
    * Extra information attached to the environment instance
    */
-  +options: unknown;
+  readonly options: unknown;
+
+  /**
+   * The loader for `@module` normalization operations the environment was
+   * created with, if any.
+   */
+  readonly getOperationLoader?: () => ?OperationLoader;
 
   /**
    * **UNSTABLE** Event based logging API thats scoped to the environment.
@@ -947,7 +1015,7 @@ export interface IEnvironment {
    * Apply an optimistic mutation response and/or updater. The mutation can be
    * reverted by calling `dispose()` on the returned value.
    */
-  applyMutation<TMutation: MutationParameters>(
+  applyMutation<TMutation extends MutationParameters>(
     optimisticConfig: OptimisticResponseConfig<TMutation>,
   ): Disposable;
 
@@ -1021,7 +1089,7 @@ export interface IEnvironment {
    * Note: Observables are lazy, so calling this method will do nothing until
    * the result is subscribed to: environment.executeSubscription({...}).subscribe({...}).
    */
-  executeSubscription<TMutation: MutationParameters>(config: {
+  executeSubscription<TMutation extends MutationParameters>(config: {
     operation: OperationDescriptor,
     updater?: ?SelectorStoreUpdater<TMutation['response']>,
   }): RelayObservable<GraphQLResponse>;
@@ -1036,7 +1104,7 @@ export interface IEnvironment {
    * the result is subscribed to:
    * environment.executeMutation({...}).subscribe({...}).
    */
-  executeMutation<TMutation: MutationParameters>(
+  executeMutation<TMutation extends MutationParameters>(
     config: ExecuteMutationConfig<TMutation>,
   ): RelayObservable<GraphQLResponse>;
 
@@ -1049,7 +1117,7 @@ export interface IEnvironment {
    * the result is subscribed to:
    * environment.executeWithSource({...}).subscribe({...}).
    */
-  executeWithSource({
+  executeWithSource(v: {
     operation: OperationDescriptor,
     source: RelayObservable<GraphQLResponse>,
   }): RelayObservable<GraphQLResponse>;
@@ -1082,9 +1150,9 @@ export interface IEnvironment {
  * selection
  */
 export type ModuleImportPointer = {
-  +__fragmentPropName: ?string,
-  +__module_component: unknown,
-  +$fragmentSpreads: unknown,
+  readonly __fragmentPropName: ?string,
+  readonly __module_component: unknown,
+  readonly $fragmentSpreads: unknown,
   ...
 };
 
@@ -1109,18 +1177,18 @@ export type Handler = Readonly<{
  */
 export type HandleFieldPayload = {
   // The arguments that were fetched.
-  +args: Variables,
+  readonly args: Variables,
   // The __id of the record containing the source/handle field.
-  +dataID: DataID,
+  readonly dataID: DataID,
   // The (storage) key at which the original server data was written.
-  +fieldKey: string,
+  readonly fieldKey: string,
   // The name of the handle.
-  +handle: string,
+  readonly handle: string,
   // The (storage) key at which the handle's data should be written by the
   // handler.
-  +handleKey: string,
+  readonly handleKey: string,
   // The arguments applied to the handle
-  +handleArgs: Variables,
+  readonly handleArgs: Variables,
 };
 
 /**
@@ -1142,15 +1210,15 @@ export type HandleFieldPayload = {
  *
  */
 export type ModuleImportPayload = {
-  +kind: 'ModuleImportPayload',
-  +args: ?ReadonlyArray<NormalizationArgument>,
-  +data: PayloadData,
-  +dataID: DataID,
-  +operationReference: unknown,
-  +path: ReadonlyArray<string>,
-  +typeName: string,
-  +variables: Variables,
-  +actorIdentifier: ?ActorIdentifier,
+  readonly kind: 'ModuleImportPayload',
+  readonly args: ?ReadonlyArray<NormalizationArgument>,
+  readonly data: PayloadData,
+  readonly dataID: DataID,
+  readonly operationReference: unknown,
+  readonly path: ReadonlyArray<string>,
+  readonly typeName: string,
+  readonly variables: Variables,
+  readonly actorIdentifier: ?ActorIdentifier,
 };
 
 /**
@@ -1169,14 +1237,14 @@ export type ModuleImportPayload = {
  * typeName can also be used to construct a root record for normalization.
  */
 export type ActorPayload = {
-  +kind: 'ActorPayload',
-  +data: PayloadData,
-  +dataID: DataID,
-  +node: NormalizationLinkedField,
-  +path: ReadonlyArray<string>,
-  +typeName: string,
-  +variables: Variables,
-  +actorIdentifier: ActorIdentifier,
+  readonly kind: 'ActorPayload',
+  readonly data: PayloadData,
+  readonly dataID: DataID,
+  readonly node: NormalizationLinkedField,
+  readonly path: ReadonlyArray<string>,
+  readonly typeName: string,
+  readonly variables: Variables,
+  readonly actorIdentifier: ActorIdentifier,
 };
 
 /**
@@ -1190,22 +1258,22 @@ export type FollowupPayload = ModuleImportPayload | ActorPayload;
  * arrives.
  */
 export type DeferPlaceholder = {
-  +kind: 'defer',
-  +data: PayloadData,
-  +label: string,
-  +path: ReadonlyArray<string>,
-  +selector: NormalizationSelector,
-  +typeName: string,
-  +actorIdentifier: ?ActorIdentifier,
+  readonly kind: 'defer',
+  readonly data: PayloadData,
+  readonly label: string,
+  readonly path: ReadonlyArray<string>,
+  readonly selector: NormalizationSelector,
+  readonly typeName: string,
+  readonly actorIdentifier: ?ActorIdentifier,
 };
 export type StreamPlaceholder = {
-  +kind: 'stream',
-  +label: string,
-  +path: ReadonlyArray<string>,
-  +parentID: DataID,
-  +node: NormalizationSelectableNode,
-  +variables: Variables,
-  +actorIdentifier: ?ActorIdentifier,
+  readonly kind: 'stream',
+  readonly label: string,
+  readonly path: ReadonlyArray<string>,
+  readonly parentID: DataID,
+  readonly node: NormalizationSelectableNode,
+  readonly variables: Variables,
+  readonly actorIdentifier: ?ActorIdentifier,
 };
 export type IncrementalDataPlaceholder = DeferPlaceholder | StreamPlaceholder;
 
@@ -1247,7 +1315,7 @@ export type StoreUpdater = (store: RecordSourceProxy) => void;
  * order to easily access the root fields of a query/mutation as well as a
  * second argument of the response object of the mutation.
  */
-export type SelectorStoreUpdater<-TMutationResponse> = (
+export type SelectorStoreUpdater<in TMutationResponse> = (
   store: RecordSourceSelectorProxy,
   data: ?TMutationResponse,
 ) => void;
@@ -1256,24 +1324,24 @@ export type SelectorStoreUpdater<-TMutationResponse> = (
  * A set of configs that can be used to apply an optimistic update into the
  * store.
  */
-export type OptimisticUpdate<TMutation: MutationParameters> =
-  | OptimisticUpdateFunction
-  | OptimisticUpdateRelayPayload<TMutation>;
+export type OptimisticUpdate<TMutation extends MutationParameters> =
+  OptimisticUpdateFunction | OptimisticUpdateRelayPayload<TMutation>;
 
 export type OptimisticUpdateFunction = {
-  +storeUpdater: StoreUpdater,
+  readonly storeUpdater: StoreUpdater,
 };
 
-export type OptimisticUpdateRelayPayload<TMutation: MutationParameters> = {
-  +operation: OperationDescriptor,
-  +payload: RelayResponsePayload,
-  +updater: ?SelectorStoreUpdater<TMutation['response']>,
-};
+export type OptimisticUpdateRelayPayload<TMutation extends MutationParameters> =
+  {
+    readonly operation: OperationDescriptor,
+    readonly payload: RelayResponsePayload,
+    readonly updater: ?SelectorStoreUpdater<TMutation['response']>,
+  };
 
-export type OptimisticResponseConfig<TMutation: MutationParameters> = {
-  +operation: OperationDescriptor,
-  +response: ?PayloadData,
-  +updater: ?SelectorStoreUpdater<TMutation['response']>,
+export type OptimisticResponseConfig<TMutation extends MutationParameters> = {
+  readonly operation: OperationDescriptor,
+  readonly response: ?PayloadData,
+  readonly updater: ?SelectorStoreUpdater<TMutation['response']>,
 };
 
 /**
@@ -1327,11 +1395,11 @@ export type MissingFieldHandler =
  * https://relay.dev/docs/next/guides/throw-on-field-error-directive/
  */
 export type MissingExpectedDataLogEvent = {
-  +kind: 'missing_expected_data.log',
-  +owner: string,
+  readonly kind: 'missing_expected_data.log',
+  readonly owner: string,
   fieldPath: string, // Purposefully mutable to allow lazy construction in RelayReader
   // To populate this, you should pass the value to a ReactRelayLoggingContext
-  +uiContext: unknown | void,
+  readonly uiContext: unknown | void,
 };
 
 /**
@@ -1355,12 +1423,12 @@ export type MissingExpectedDataLogEvent = {
  * `handled: true` and should not trigger a throw.
  */
 export type MissingExpectedDataThrowEvent = {
-  +kind: 'missing_expected_data.throw',
-  +owner: string,
+  readonly kind: 'missing_expected_data.throw',
+  readonly owner: string,
   fieldPath: string, // Purposefully mutable to allow lazy construction in RelayReader
-  +handled: boolean,
+  readonly handled: boolean,
   // To populate this, you should pass the value to a ReactRelayLoggingContext
-  +uiContext: unknown | void,
+  readonly uiContext: unknown | void,
 };
 
 /**
@@ -1368,11 +1436,27 @@ export type MissingExpectedDataThrowEvent = {
  * store.
  */
 export type MissingRequiredFieldLogEvent = {
-  +kind: 'missing_required_field.log',
-  +owner: string,
+  readonly kind: 'missing_required_field.log',
+  readonly owner: string,
   fieldPath: string, // Purposefully mutable to allow lazy construction in RelayReader
+  /**
+   * The value that was read for the @required field:
+   * - `null`: the server returned null for this field. If `fieldError` is also
+   *   set, the server attached an error explaining why.
+   * - `undefined` (void): the field was absent from the Relay store entirely.
+   *   This is commonly caused by a graph relationship change observed by another
+   *   query/mutation, or by an imperative store update that omitted this field.
+   *   See https://relay.dev/docs/next/debugging/why-null/#graph-relationship-change
+   */
+  readonly fieldValue: null | void,
+  /**
+   * When `fieldValue` is `null` and the server attached a field error to this
+   * field in the GraphQL response, this contains that error. This is the most
+   * likely explanation for why the field was null.
+   */
+  readonly fieldError: ?TRelayFieldError,
   // To populate this, you should pass the value to a ReactRelayLoggingContext
-  +uiContext: unknown | void,
+  readonly uiContext: unknown | void,
 };
 
 /**
@@ -1387,12 +1471,28 @@ export type MissingRequiredFieldLogEvent = {
  * `handled: true` and should not trigger a throw.
  */
 export type MissingRequiredFieldThrowEvent = {
-  +kind: 'missing_required_field.throw',
-  +owner: string,
+  readonly kind: 'missing_required_field.throw',
+  readonly owner: string,
   fieldPath: string, // Purposefully mutable to allow lazy construction in RelayReader
-  +handled: boolean,
+  readonly handled: boolean,
+  /**
+   * The value that was read for the @required field:
+   * - `null`: the server returned null for this field. If `fieldError` is also
+   *   set, the server attached an error explaining why.
+   * - `undefined` (void): the field was absent from the Relay store entirely.
+   *   This is commonly caused by a graph relationship change observed by another
+   *   query/mutation, or by an imperative store update that omitted this field.
+   *   See https://relay.dev/docs/next/debugging/why-null/#graph-relationship-change
+   */
+  readonly fieldValue: null | void,
+  /**
+   * When `fieldValue` is `null` and the server attached a field error to this
+   * field in the GraphQL response, this contains that error. This is the most
+   * likely explanation for why the field was null.
+   */
+  readonly fieldError: ?TRelayFieldError,
   // To populate this, you should pass the value to a ReactRelayLoggingContext
-  +uiContext: unknown | void,
+  readonly uiContext: unknown | void,
 };
 
 /**
@@ -1408,14 +1508,14 @@ export type MissingRequiredFieldThrowEvent = {
  * `handled: true` and should not trigger a throw.
  */
 export type RelayResolverErrorEvent = {
-  +kind: 'relay_resolver.error',
-  +owner: string,
-  +fieldPath: string,
-  +error: Error,
-  +shouldThrow: boolean,
-  +handled: boolean,
+  readonly kind: 'relay_resolver.error',
+  readonly owner: string,
+  readonly fieldPath: string,
+  readonly error: Error,
+  readonly shouldThrow: boolean,
+  readonly handled: boolean,
   // To populate this, you should pass the value to a ReactRelayLoggingContext
-  +uiContext: unknown | void,
+  readonly uiContext: unknown | void,
 };
 
 /**
@@ -1436,14 +1536,14 @@ export type RelayResolverErrorEvent = {
  * `handled: true` and should not trigger a throw.
  */
 export type RelayFieldPayloadErrorEvent = {
-  +kind: 'relay_field_payload.error',
-  +owner: string,
-  +fieldPath: string,
-  +error: TRelayFieldError,
-  +shouldThrow: boolean,
-  +handled: boolean,
+  readonly kind: 'relay_field_payload.error',
+  readonly owner: string,
+  readonly fieldPath: string,
+  readonly error: TRelayFieldError,
+  readonly shouldThrow: boolean,
+  readonly handled: boolean,
   // To populate this, you should pass the value to a ReactRelayLoggingContext
-  +uiContext: unknown | void,
+  readonly uiContext: unknown | void,
 };
 
 /**
@@ -1463,24 +1563,37 @@ export type RelayFieldLoggerEvent =
 export type RelayFieldLogger = (event: RelayFieldLoggerEvent) => void;
 
 /**
+ * Exec-time server-to-client (S2C) work: build `selections`, resolvers and
+ * client edges with a root fragment, beneath the record `recordID`.
+ */
+export type S2CExecution = {
+  readonly recordID: DataID,
+  readonly selections: ReadonlyArray<NormalizationSelection>,
+  readonly typeName: string,
+};
+
+/**
  * The results of normalizing a query.
  */
 export type RelayResponsePayload = {
-  +errors: ?Array<PayloadError>,
-  +fieldPayloads: ?Array<HandleFieldPayload>,
-  +incrementalPlaceholders: ?Array<IncrementalDataPlaceholder>,
-  +followupPayloads: ?Array<FollowupPayload>,
-  +source: MutableRecordSource,
-  +isFinal: boolean,
+  readonly errors: ?Array<PayloadError>,
+  readonly fieldPayloads: ?Array<HandleFieldPayload>,
+  readonly incrementalPlaceholders: ?Array<IncrementalDataPlaceholder>,
+  readonly followupPayloads: ?Array<FollowupPayload>,
+  readonly isFinal: boolean,
+  readonly isPreNormalized?: boolean,
+  readonly s2cExecutions?: ?ReadonlyArray<S2CExecution>,
+  readonly source: MutableRecordSource,
+  readonly storeUpdater?: ?(store: RecordSourceProxy) => void,
 };
 
 /**
  * Configuration on the executeMutation(...).
  */
-export type ExecuteMutationConfig<TMutation: MutationParameters> = {
+export type ExecuteMutationConfig<TMutation extends MutationParameters> = {
   operation: OperationDescriptor,
   optimisticUpdater?: ?SelectorStoreUpdater<TMutation['response']>,
-  optimisticResponse?: ?Object,
+  optimisticResponse?: ?any,
   updater?: ?SelectorStoreUpdater<TMutation['response']>,
   uploadables?: ?UploadableMap,
 };
@@ -1492,14 +1605,14 @@ export interface PublishQueue {
   /**
    * Schedule applying an optimistic updates on the next `run()`.
    */
-  applyUpdate<TMutation: MutationParameters>(
+  applyUpdate<TMutation extends MutationParameters>(
     updater: OptimisticUpdate<TMutation>,
   ): void;
 
   /**
    * Schedule reverting an optimistic updates on the next `run()`.
    */
-  revertUpdate<TMutation: MutationParameters>(
+  revertUpdate<TMutation extends MutationParameters>(
     updater: OptimisticUpdate<TMutation>,
   ): void;
 
@@ -1511,7 +1624,7 @@ export interface PublishQueue {
   /**
    * Schedule applying a payload to the store on the next `run()`.
    */
-  commitPayload<TMutation: MutationParameters>(
+  commitPayload<TMutation extends MutationParameters>(
     operation: OperationDescriptor,
     payload: RelayResponsePayload,
     updater?: ?SelectorStoreUpdater<TMutation['response']>,
@@ -1531,6 +1644,19 @@ export interface PublishQueue {
   commitSource(source: RecordSource): void;
 
   /**
+   * Publish a payload into the store replaying any pending optimistic updates
+   * but without triggering a notification. Instead a continuation function is
+   * returned which will trigger a notification if needed.
+   *
+   * **It is the responsibility of the caller to invoke the returned
+   * continuation function before the next browser paint**.
+   */
+  publishWithDeferredNotify(
+    operation: OperationDescriptor,
+    payload: RelayResponsePayload,
+  ): () => void;
+
+  /**
    * Execute all queued up operations from the other public methods.
    * Optionally provide an OperationDescriptor indicating the source operation
    * that was being processed to produce this run.
@@ -1544,7 +1670,7 @@ export interface PublishQueue {
  * can only come from a given set.
  */
 export type ConcreteClientEdgeResolverReturnType<T = any> = {
-  +id: T & DataID,
+  readonly id: T & DataID,
 };
 
 /**
@@ -1557,7 +1683,7 @@ export type ConcreteClientEdgeResolverReturnType<T = any> = {
  * that the provider of the LiveState value confirms that the value has indeed
  * change before notifying Relay of the change.
  */
-export type LiveState<+T> = {
+export type LiveState<out T> = {
   /**
    * Returns the current value of the live state.
    */
@@ -1567,6 +1693,17 @@ export type LiveState<+T> = {
    * call the callback when the value of the live state changes.
    */
   subscribe(cb: () => void): () => void,
+  /**
+   * Optional. Called when Relay creates a suspense promise for this live
+   * state, and used to name that promise. Called at promise-creation time, so
+   * it can describe whatever is loading at that moment.
+   *
+   * Runs while a read is suspending, so it must be pure and cheap. The name
+   * may be reported to profiling tools, so prefer a fixed label or a small
+   * enum over anything request-specific. Return null when there is nothing
+   * specific to say.
+   */
+  readonly getSuspenseDisplayName?: () => ?string,
 };
 
 /**

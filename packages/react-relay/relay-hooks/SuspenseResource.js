@@ -26,7 +26,7 @@ class SuspenseResource {
   _retainCount = 0;
   _retainDisposable: ?Disposable = null;
   _releaseTemporaryRetain: ?() => void = null;
-  _retain: IEnvironment => Disposable;
+  _retain: (v: IEnvironment) => Disposable;
 
   constructor(retain: (environment: IEnvironment) => Disposable) {
     this._retain = (environment: IEnvironment): Disposable => {
@@ -70,6 +70,7 @@ class SuspenseResource {
     const retention = this._retain(environment);
     let releaseQueryTimeout = null;
     const releaseTemporaryRetain = () => {
+      // $FlowFixMe[incompatible-type]
       clearTimeout(releaseQueryTimeout);
       releaseQueryTimeout = null;
       this._releaseTemporaryRetain = null;

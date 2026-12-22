@@ -18,6 +18,8 @@ mod visit;
 mod write;
 mod writer;
 
+use std::sync::LazyLock;
+
 use ::intern::string_key::Intern;
 use ::intern::string_key::StringKey;
 use common::DirectiveName;
@@ -26,58 +28,58 @@ use common::ScalarName;
 use common::WithLocation;
 use graphql_ir::FragmentDefinition;
 use graphql_ir::OperationDefinition;
-use lazy_static::lazy_static;
 use relay_config::ProjectConfig;
 pub use relay_config::TypegenConfig;
 pub use relay_config::TypegenLanguage;
 use relay_transforms::UPDATABLE_DIRECTIVE;
+use schema::Field;
 use schema::SDLSchema;
 pub use typegen_state::FragmentLocations;
 pub use write::has_raw_response_type_directive;
 use write::write_fragment_type_exports_section;
 use write::write_operation_type_exports_section;
+use write::write_rsc_resolver_signature_type_assertion;
 use write::write_split_operation_type_exports_section;
 use write::write_validator_function;
 use writer::new_writer_from_config;
 
-static REACT_RELAY_MULTI_ACTOR: &str = "react-relay/multi-actor";
 static RELAY_RUNTIME: &str = "relay-runtime";
 static LOCAL_3D_PAYLOAD: &str = "Local3DPayload";
-static ACTOR_CHANGE_POINT: &str = "ActorChangePoint";
 static VALIDATOR_EXPORT_NAME: &str = "validate";
 static LIVE_RESOLVERS_LIVE_STATE: &str = "LiveState";
 
-lazy_static! {
-    static ref KEY_CLIENTID: StringKey = "__id".intern();
-    pub(crate) static ref KEY_DATA: StringKey = "$data".intern();
-    static ref KEY_FRAGMENT_SPREADS: StringKey = "$fragmentSpreads".intern();
-    static ref KEY_UPDATABLE_FRAGMENT_SPREADS: StringKey = "$updatableFragmentSpreads".intern();
-    pub(crate) static ref KEY_FRAGMENT_TYPE: StringKey = "$fragmentType".intern();
-    static ref FRAGMENT_PROP_NAME: StringKey = "__fragmentPropName".intern();
-    static ref FUTURE_ENUM_VALUE: StringKey = "%future added value".intern();
-    static ref JS_FIELD_NAME: StringKey = "js".intern();
-    static ref KEY_RAW_RESPONSE: StringKey = "rawResponse".intern();
-    static ref KEY_TYPENAME: StringKey = "__typename".intern();
-    static ref KEY_DATA_ID: StringKey = "DataID".intern();
-    static ref KEY_NODE: StringKey = "node".intern();
-    static ref KEY_NODES: StringKey = "nodes".intern();
-    static ref MODULE_COMPONENT: StringKey = "__module_component".intern();
-    static ref RAW_RESPONSE_TYPE_DIRECTIVE_NAME: DirectiveName =
-        DirectiveName("raw_response_type".intern());
-    static ref RESPONSE: StringKey = "response".intern();
-    static ref TYPE_BOOLEAN: ScalarName = ScalarName("Boolean".intern());
-    static ref TYPE_FLOAT: ScalarName = ScalarName("Float".intern());
-    static ref TYPE_ID: ScalarName = ScalarName("ID".intern());
-    static ref TYPE_INT: ScalarName = ScalarName("Int".intern());
-    static ref TYPE_STRING: ScalarName = ScalarName("String".intern());
-    static ref VARIABLES: StringKey = "variables".intern();
-    static ref SPREAD_KEY: StringKey = "\0SPREAD".intern();
-    static ref RESULT_TYPE_NAME: StringKey = "Result".intern();
-    static ref LIVE_STATE_TYPE: StringKey = "LiveState".intern();
-}
+static KEY_CLIENTID: LazyLock<StringKey> = LazyLock::new(|| "__id".intern());
+pub(crate) static KEY_DATA: LazyLock<StringKey> = LazyLock::new(|| "$data".intern());
+static KEY_FRAGMENT_SPREADS: LazyLock<StringKey> = LazyLock::new(|| "$fragmentSpreads".intern());
+static KEY_UPDATABLE_FRAGMENT_SPREADS: LazyLock<StringKey> =
+    LazyLock::new(|| "$updatableFragmentSpreads".intern());
+pub(crate) static KEY_SERVER_FRAGMENT: LazyLock<StringKey> =
+    LazyLock::new(|| "$serverFragment".intern());
+pub(crate) static KEY_SERVER_OPERATION: LazyLock<StringKey> =
+    LazyLock::new(|| "$serverOperation".intern());
+pub(crate) static KEY_FRAGMENT_TYPE: LazyLock<StringKey> =
+    LazyLock::new(|| "$fragmentType".intern());
+static FRAGMENT_PROP_NAME: LazyLock<StringKey> = LazyLock::new(|| "__fragmentPropName".intern());
+static FUTURE_ENUM_VALUE: LazyLock<StringKey> = LazyLock::new(|| "%future added value".intern());
+static JS_FIELD_NAME: LazyLock<StringKey> = LazyLock::new(|| "js".intern());
+static KEY_RAW_RESPONSE: LazyLock<StringKey> = LazyLock::new(|| "rawResponse".intern());
+static KEY_TYPENAME: LazyLock<StringKey> = LazyLock::new(|| "__typename".intern());
+static KEY_DATA_ID: LazyLock<StringKey> = LazyLock::new(|| "DataID".intern());
+static MODULE_COMPONENT: LazyLock<StringKey> = LazyLock::new(|| "__module_component".intern());
+static RAW_RESPONSE_TYPE_DIRECTIVE_NAME: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("raw_response_type".intern()));
+static RESPONSE: LazyLock<StringKey> = LazyLock::new(|| "response".intern());
+static TYPE_BOOLEAN: LazyLock<ScalarName> = LazyLock::new(|| ScalarName("Boolean".intern()));
+static TYPE_FLOAT: LazyLock<ScalarName> = LazyLock::new(|| ScalarName("Float".intern()));
+static TYPE_ID: LazyLock<ScalarName> = LazyLock::new(|| ScalarName("ID".intern()));
+static TYPE_INT: LazyLock<ScalarName> = LazyLock::new(|| ScalarName("Int".intern()));
+static TYPE_STRING: LazyLock<ScalarName> = LazyLock::new(|| ScalarName("String".intern()));
+static VARIABLES: LazyLock<StringKey> = LazyLock::new(|| "variables".intern());
+static RESULT_TYPE_NAME: LazyLock<StringKey> = LazyLock::new(|| "Result".intern());
+static LIVE_STATE_TYPE: LazyLock<StringKey> = LazyLock::new(|| "LiveState".intern());
 
 /// Determines whether a generated data type is "unmasked", which controls whether
-/// the generated AST objects are exact (e.g. `{| foo: Foo |}`) or inexact
+/// the generated AST objects are exact (e.g. `{ foo: Foo }`) or inexact
 /// (e.g. `{ foo: Foo, ... }`).
 ///
 /// The $data type of a fragment definition with the `@relay(mask: false)` directive
@@ -160,11 +162,7 @@ fn generate_fragment_type_exports_section_impl(
             is_extra_artifact_branch_module,
         },
     );
-    let use_readonly_array = project_config
-        .feature_flags
-        .readonly_array_for_flow
-        .is_enabled_for(fragment_definition.name.item.0);
-    let mut writer = new_writer_from_config(&project_config.typegen_config, use_readonly_array);
+    let mut writer = new_writer_from_config(&project_config.typegen_config);
     write_fragment_type_exports_section(&typegen_context, fragment_definition, &mut writer)
         .unwrap();
     writer.into_string()
@@ -190,11 +188,7 @@ pub fn generate_named_validator_export(
             is_extra_artifact_branch_module: false,
         },
     );
-    let use_readonly_array = project_config
-        .feature_flags
-        .readonly_array_for_flow
-        .is_enabled_for(fragment_definition.name.item.0);
-    let mut writer = new_writer_from_config(&project_config.typegen_config, use_readonly_array);
+    let mut writer = new_writer_from_config(&project_config.typegen_config);
     write_validator_function(&typegen_context, fragment_definition, &mut writer).unwrap();
     let validator_function_body = writer.into_string();
 
@@ -230,11 +224,7 @@ pub fn generate_operation_type_exports_section(
             is_extra_artifact_branch_module: false,
         },
     );
-    let use_readonly_array = project_config
-        .feature_flags
-        .readonly_array_for_flow
-        .is_enabled_for(typegen_operation.name.item.0);
-    let mut writer = new_writer_from_config(&project_config.typegen_config, use_readonly_array);
+    let mut writer = new_writer_from_config(&project_config.typegen_config);
     write_operation_type_exports_section(
         &typegen_context,
         typegen_operation,
@@ -271,11 +261,7 @@ pub fn generate_split_operation_type_exports_section(
             is_extra_artifact_branch_module: false,
         },
     );
-    let use_readonly_array = project_config
-        .feature_flags
-        .readonly_array_for_flow
-        .is_enabled_for(typegen_operation.name.item.0);
-    let mut writer = new_writer_from_config(&project_config.typegen_config, use_readonly_array);
+    let mut writer = new_writer_from_config(&project_config.typegen_config);
 
     write_split_operation_type_exports_section(
         &typegen_context,
@@ -284,6 +270,45 @@ pub fn generate_split_operation_type_exports_section(
         &mut writer,
     )
     .unwrap();
+    writer.into_string()
+}
+
+/// Inputs for a typecheck-only assertion of a Resolver-authored RSC component.
+pub struct RscResolverSignatureTypeAssertionParams<'a> {
+    pub signature_definition: WithLocation<StringKey>,
+    pub schema_field: &'a Field,
+    pub root_fragment: &'a FragmentDefinition,
+    pub component_import_path: StringKey,
+    pub component_export_name: StringKey,
+    pub schema: &'a SDLSchema,
+    pub project_config: &'a ProjectConfig,
+    pub fragment_locations: &'a FragmentLocations,
+}
+
+/// Generates erased types that check a Resolver-authored RSC component's signature.
+pub fn generate_rsc_resolver_signature_type_assertion_section(
+    params: RscResolverSignatureTypeAssertionParams<'_>,
+) -> String {
+    if params.project_config.typegen_config.language == TypegenLanguage::JavaScript
+        || params.project_config.relay_rsc_capabilities().is_none()
+    {
+        return String::new();
+    }
+
+    let typegen_context = TypegenContext::new(
+        params.schema,
+        params.project_config,
+        false,
+        params.signature_definition,
+        params.fragment_locations,
+        TypegenOptions {
+            no_optional_fields_in_raw_response_type: false,
+            is_extra_artifact_branch_module: false,
+        },
+    );
+    let mut writer = new_writer_from_config(&params.project_config.typegen_config);
+    write_rsc_resolver_signature_type_assertion(&typegen_context, &params, &mut writer)
+        .expect("writing an RSC Resolver signature assertion should not fail");
     writer.into_string()
 }
 

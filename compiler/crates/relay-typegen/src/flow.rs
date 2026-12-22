@@ -9,6 +9,7 @@ use std::fmt::Result as FmtResult;
 use std::fmt::Write;
 
 use ::intern::string_key::StringKey;
+use intern::intern;
 use itertools::Itertools;
 
 use crate::writer::AST;
@@ -37,6 +38,7 @@ impl Writer for FlowPrinter {
         match ast {
             AST::Any => write!(&mut self.result, "any"),
             AST::Mixed => write!(&mut self.result, "unknown"),
+            AST::Empty => write!(&mut self.result, "empty"),
             AST::String => write!(&mut self.result, "string"),
             AST::StringLiteral(literal) => self.write_string_literal(**literal),
             AST::OtherTypename => self.write_other_string(),
@@ -64,7 +66,6 @@ impl Writer for FlowPrinter {
             AST::ReturnTypeOfMethodCall(object, method_name) => {
                 self.write_return_type_of_method_call(object, *method_name)
             }
-            AST::ActorChangePoint(selections) => self.write_actor_change_point(selections),
             AST::AssertFunctionType(FunctionTypeAssertion {
                 function_name,
                 arguments,
@@ -86,9 +87,15 @@ impl Writer for FlowPrinter {
     }
 
     fn write_type_assertion(&mut self, name: &str, value: &AST) -> FmtResult {
-        write!(&mut self.result, "({name}: ")?;
+        write!(&mut self.result, "({name} as ")?;
         self.write(value)?;
         writeln!(&mut self.result, ");")
+    }
+
+    fn write_type_definition(&mut self, name: &str, value: &AST) -> FmtResult {
+        write!(&mut self.result, "type {name} = ")?;
+        self.write(value)?;
+        writeln!(&mut self.result, ";")
     }
 
     fn write_export_type(&mut self, name: &str, value: &AST) -> FmtResult {
@@ -152,8 +159,7 @@ impl Writer for FlowPrinter {
 }
 
 impl FlowPrinter {
-    pub fn new(use_readonly_array: impl Into<Option<bool>>) -> Self {
-        let _ = use_readonly_array.into();
+    pub fn new() -> Self {
         Self {
             result: String::new(),
             indentation: 0,
@@ -227,15 +233,11 @@ impl FlowPrinter {
 
     fn write_object(&mut self, props: &[Prop], exact: bool) -> FmtResult {
         if props.is_empty() && exact {
-            write!(&mut self.result, "{{||}}")?;
+            write!(&mut self.result, "{{}}")?;
             return Ok(());
         }
 
-        if exact {
-            writeln!(&mut self.result, "{{|")?;
-        } else {
-            writeln!(&mut self.result, "{{")?;
-        }
+        writeln!(&mut self.result, "{{")?;
         self.indentation += 1;
 
         for prop in props {
@@ -243,7 +245,14 @@ impl FlowPrinter {
             match prop {
                 Prop::Spread(spread) => {
                     write!(&mut self.result, "...")?;
-                    self.write(&AST::Identifier(spread.value))?;
+                    if spread.conditional {
+                        self.write(&AST::GenericType {
+                            outer: intern!("Partial"),
+                            inner: vec![AST::Identifier(spread.value)],
+                        })?;
+                    } else {
+                        self.write(&AST::Identifier(spread.value))?;
+                    }
                     writeln!(&mut self.result, ",")?;
                     continue;
                 }
@@ -261,7 +270,7 @@ impl FlowPrinter {
                         self.write_indentation()?;
                     }
                     if key_value_pair.read_only {
-                        write!(&mut self.result, "+")?;
+                        write!(&mut self.result, "readonly ")?;
                     }
                     write!(&mut self.result, "{}", key_value_pair.key)?;
                     if key_value_pair.optional {
@@ -295,11 +304,7 @@ impl FlowPrinter {
         }
         self.indentation -= 1;
         self.write_indentation()?;
-        if exact {
-            write!(&mut self.result, "|}}")?;
-        } else {
-            write!(&mut self.result, "}}")?;
-        }
+        write!(&mut self.result, "}}")?;
         Ok(())
     }
 
@@ -324,13 +329,6 @@ impl FlowPrinter {
         write!(&mut self.result, "[\"{method_name}\"]>")
     }
 
-    fn write_actor_change_point(&mut self, selections: &AST) -> FmtResult {
-        write!(&mut self.result, "ActorChangePoint<")?;
-        self.write(selections)?;
-        write!(&mut self.result, ">")?;
-        Ok(())
-    }
-
     fn write_callable(&mut self, return_type: &AST) -> FmtResult {
         write!(&mut self.result, "() => ")?;
         self.write(return_type)
@@ -350,10 +348,11 @@ impl FlowPrinter {
             &mut self.result,
             "// A type error here indicates that the type signature of the resolver module is incorrect."
         )?;
+        let cast_op = " as ";
         if arguments.is_empty() {
-            write!(&mut self.result, "({function_name}: (")?;
+            write!(&mut self.result, "({function_name}{cast_op}(")?;
         } else {
-            writeln!(&mut self.result, "({function_name}: (")?;
+            writeln!(&mut self.result, "({function_name}{cast_op}(")?;
             self.indentation += 1;
             for argument in arguments.iter() {
                 self.write_indentation()?;
@@ -384,16 +383,17 @@ impl FlowPrinter {
 
 #[cfg(test)]
 mod tests {
-    use intern::intern;
+    use ::intern::intern;
 
     use super::*;
     use crate::writer::ExactObject;
     use crate::writer::InexactObject;
     use crate::writer::KeyValuePairProp;
     use crate::writer::SortedASTList;
+    use crate::writer::SpreadProp;
 
     fn print_type(ast: &AST) -> String {
-        let mut printer = Box::new(FlowPrinter::new(false));
+        let mut printer = Box::new(FlowPrinter::new());
         printer.write(ast).unwrap();
         printer.into_string()
     }
@@ -443,7 +443,7 @@ mod tests {
     fn exact_object() {
         assert_eq!(
             print_type(&AST::ExactObject(ExactObject::new(Vec::new()))),
-            r"{||}".to_string()
+            r"{}".to_string()
         );
 
         assert_eq!(
@@ -455,9 +455,9 @@ mod tests {
                     value: AST::String,
                 }),
             ],))),
-            r"{|
+            r"{
   single: string,
-|}"
+}"
             .to_string()
         );
         assert_eq!(
@@ -475,11 +475,24 @@ mod tests {
                     value: AST::Number,
                 }),
             ],))),
-            r"{|
-  +bar: number,
+            r"{
+  readonly bar: number,
   foo?: string,
-|}"
+}"
             .to_string()
+        );
+    }
+
+    #[test]
+    fn conditional_object_spread_becomes_partial() {
+        assert_eq!(
+            print_type(&AST::ExactObject(ExactObject::new(vec![Prop::Spread(
+                SpreadProp {
+                    value: intern!("Actor_card$normalization"),
+                    conditional: true,
+                }
+            )]))),
+            "{\n  ...Partial<Actor_card$normalization>,\n}".to_string()
         );
     }
 
@@ -513,13 +526,13 @@ mod tests {
                     value: AST::Number,
                 }),
             ],))),
-            r"{|
-  +bar: number,
-  foo?: {|
+            r"{
+  readonly bar: number,
+  foo?: {
     nested_foo?: string,
-    +nested_foo2: number,
-  |},
-|}"
+    readonly nested_foo2: number,
+  },
+}"
             .to_string()
         );
     }
@@ -566,11 +579,80 @@ mod tests {
                 })
             ]))),
             r"{
-  +bar?: number,
+  readonly bar?: number,
   foo: string,
   ...
 }"
             .to_string()
+        );
+    }
+
+    #[test]
+    fn inexact_object_preserves_spread() {
+        assert_eq!(
+            print_type(&AST::InexactObject(InexactObject::new(vec![
+                Prop::KeyValuePair(KeyValuePairProp {
+                    key: intern!("foo"),
+                    optional: false,
+                    read_only: false,
+                    value: AST::String,
+                }),
+                Prop::KeyValuePair(KeyValuePairProp {
+                    key: intern!("bar"),
+                    optional: true,
+                    read_only: true,
+                    value: AST::Number,
+                })
+            ]))),
+            r"{
+  readonly bar?: number,
+  foo: string,
+  ...
+}"
+            .to_string()
+        );
+    }
+
+    #[test]
+    fn one_of_input_object() {
+        assert_eq!(
+            print_type(&AST::Union(SortedASTList::new(vec![
+                AST::ExactObject(ExactObject::new(vec![
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("foo"),
+                        value: AST::String,
+                        read_only: false,
+                        optional: false
+                    }),
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("bar"),
+                        value: AST::Empty,
+                        read_only: false,
+                        optional: true
+                    })
+                ])),
+                AST::ExactObject(ExactObject::new(vec![
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("foo"),
+                        value: AST::Empty,
+                        read_only: false,
+                        optional: true
+                    }),
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("bar"),
+                        value: AST::String,
+                        read_only: false,
+                        optional: false
+                    })
+                ]))
+            ]))),
+            r"{
+  bar?: empty,
+  foo: string,
+} | {
+  bar: string,
+  foo?: empty,
+}"
         );
     }
 
@@ -585,18 +667,18 @@ mod tests {
                     value: AST::OtherTypename,
                 })
             ],))),
-            r#"{|
+            r#"{
   // This will never be '%other', but we need some
   // value in case none of the concrete values match.
   with_comment: "%other",
-|}"#
+}"#
             .to_string()
         );
     }
 
     #[test]
     fn import_type() {
-        let mut printer = Box::new(FlowPrinter::new(false));
+        let mut printer = Box::new(FlowPrinter::new());
         printer.write_import_type(&["A", "B"], "module").unwrap();
         assert_eq!(
             printer.into_string(),
@@ -606,7 +688,7 @@ mod tests {
 
     #[test]
     fn import_module() {
-        let mut printer = Box::new(FlowPrinter::new(false));
+        let mut printer = Box::new(FlowPrinter::new());
         printer.write_import_module_default("A", "module").unwrap();
         assert_eq!(printer.into_string(), "import A from \"module\";\n");
     }

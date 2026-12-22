@@ -80,11 +80,25 @@ impl SourceLocationKey {
     pub fn is_generated(&self) -> bool {
         matches!(self, SourceLocationKey::Generated)
     }
+
+    pub fn is_embedded(&self) -> bool {
+        matches!(self, SourceLocationKey::Embedded { .. })
+    }
 }
 
 /// An absolute source location describing both the file and position (span)
 /// with that file.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, serde::Serialize)]
+#[derive(
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct Location {
     /// The source containing this location (e.g. embedded or standalone file).
     source_location: SourceLocationKey,
@@ -133,7 +147,16 @@ impl Location {
     }
 }
 
-#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    Hash,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct WithLocation<T> {
     pub location: Location,
     pub item: T,
@@ -187,6 +210,13 @@ mod tests {
     #[test]
     fn with_location_memory() {
         assert_eq!(20, std::mem::size_of::<WithLocation<StringKey>>());
+    }
+
+    #[test]
+    fn source_location_key_is_embedded() {
+        assert!(SourceLocationKey::embedded("example/file.kt", 0).is_embedded());
+        assert!(!SourceLocationKey::standalone("example/file.graphql").is_embedded());
+        assert!(!SourceLocationKey::generated().is_embedded());
     }
 
     #[test]

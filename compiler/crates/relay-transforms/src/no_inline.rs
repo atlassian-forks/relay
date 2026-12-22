@@ -6,6 +6,7 @@
  */
 
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use common::ArgumentName;
 use common::Diagnostic;
@@ -25,17 +26,19 @@ use graphql_ir::Validator;
 use graphql_ir::Value;
 use intern::string_key::Intern;
 use intern::string_key::StringKey;
-use lazy_static::lazy_static;
 
 use crate::MATCH_CONSTANTS;
 use crate::ValidationMessage;
 
-lazy_static! {
-    pub static ref NO_INLINE_DIRECTIVE_NAME: DirectiveName = DirectiveName("no_inline".intern());
-    pub static ref PARENT_DOCUMENTS_ARG: ArgumentName = ArgumentName("__parentDocuments".intern());
-    // Note: this is used as both an ArgumentName and as a DirectiveName
-    pub static ref RAW_RESPONSE_TYPE_NAME: StringKey = "raw_response_type".intern();
-}
+pub static NO_INLINE_DIRECTIVE_NAME: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("no_inline".intern()));
+
+pub static PARENT_DOCUMENTS_ARG: LazyLock<ArgumentName> =
+    LazyLock::new(|| ArgumentName("__parentDocuments".intern()));
+
+// Note: this is used as both an ArgumentName and as a DirectiveName
+pub static RAW_RESPONSE_TYPE_NAME: LazyLock<StringKey> =
+    LazyLock::new(|| "raw_response_type".intern());
 
 pub fn attach_no_inline_directives_to_fragments(
     no_inline_fragments: &mut FragmentDefinitionNameMap<Vec<ExecutableDefinitionName>>,
@@ -93,10 +96,9 @@ pub fn is_raw_response_type_enabled(directive: &Directive) -> bool {
     }
 }
 
-/// If `@no_inline` is added to a fragment by @module or @relay_client_component
-/// transform, and the fragment is also used without these directives, manually
-/// adding `@no_inline` is required. Because in watch mode, if the path with @module
-/// or @relay_client_component isn't changed, `@no_inline` won't get added.
+/// If `@no_inline` is added to a fragment by the `@module` transform, and the
+/// fragment is also used without `@module`, manually adding `@no_inline` is
+/// required. In watch mode, an unchanged `@module` path will not add it again.
 pub fn validate_required_no_inline_directive(
     no_inline_fragments: &FragmentDefinitionNameMap<Vec<ExecutableDefinitionName>>,
     program: &Program,
@@ -155,8 +157,7 @@ impl Validator for RequiredNoInlineValidator<'_, '_> {
         if has_no_inline {
             return Ok(());
         }
-        // If the fragment spread isn't used for @module or @relay_client_component
-        // then explicit @no_inline is required.
+        // If the fragment spread isn't used for @module then explicit @no_inline is required.
         if spread.directives.is_empty()
             || !spread
                 .directives

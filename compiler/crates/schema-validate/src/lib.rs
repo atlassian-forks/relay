@@ -7,10 +7,13 @@
 
 mod errors;
 
+use std::sync::LazyLock;
+
 use common::ArgumentName;
 use common::Diagnostic;
 use common::DiagnosticsResult;
 use common::DirectiveName;
+use common::FeatureFlag;
 use common::InterfaceName;
 use common::Location;
 use common::Named;
@@ -22,9 +25,7 @@ use fnv::FnvHashSet;
 use intern::Lookup;
 use intern::string_key::Intern;
 use intern::string_key::StringKey;
-use lazy_static::lazy_static;
 use rayon::prelude::*;
-use regex::Regex;
 use schema::DirectiveValue;
 use schema::EnumID;
 use schema::Field;
@@ -38,8 +39,8 @@ use schema::TypeReference;
 use schema::TypeWithFields;
 use schema::UnionID;
 
-lazy_static! {
-    static ref INTROSPECTION_TYPES: FnvHashSet<StringKey> = vec![
+static INTROSPECTION_TYPES: LazyLock<FnvHashSet<StringKey>> = LazyLock::new(|| {
+    vec![
         "__Schema".intern(),
         "__Directive".intern(),
         "__DirectiveLocation".intern(),
@@ -50,20 +51,31 @@ lazy_static! {
         "__TypeKind".intern(),
     ]
     .into_iter()
-    .collect();
-    static ref QUERY: StringKey = "Query".intern();
-    static ref SUBSCRIPTION: StringKey = "Subscription".intern();
-    static ref MUTATION: StringKey = "Mutation".intern();
-    static ref TYPE_NAME_REGEX: Regex = Regex::new(r"^[_a-zA-Z][_a-zA-Z0-9]*$").unwrap();
-    static ref SEMANTIC_NON_NULL_DIRECTIVE: DirectiveName =
-        DirectiveName("semanticNonNull".intern());
-}
+    .collect()
+});
+static QUERY: LazyLock<StringKey> = LazyLock::new(|| "Query".intern());
+static SUBSCRIPTION: LazyLock<StringKey> = LazyLock::new(|| "Subscription".intern());
+static MUTATION: LazyLock<StringKey> = LazyLock::new(|| "Mutation".intern());
+static SEMANTIC_NON_NULL_DIRECTIVE: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("semanticNonNull".intern()));
 
-pub struct SchemaValidationOptions {
+pub struct SchemaValidationOptions<'a> {
     pub allow_introspection_names: bool,
+    /// Schema coordinates to skip: `Type` skips every check on that type, and
+    /// `Type.field` skips the checks on that field, including whether it
+    /// satisfies the interfaces `Type` implements. An entry of a limited
+    /// allowlist that skips no error is reported.
+    pub exempt_coordinates: &'a FeatureFlag,
+    /// Server interfaces that client-defined types may implement without
+    /// defining every field: the server owns such an interface and can add a
+    /// field to it without a client compile. The compiler requires a client
+    /// type to define a field only where a selection reads it on an object
+    /// that can be of that type, and still checks each field the type does
+    /// define. Keyed by the interface name.
+    pub client_implementors_of_server_interfaces: &'a FeatureFlag,
 }
 
-pub fn validate(schema: &SDLSchema, options: SchemaValidationOptions) -> DiagnosticsResult<()> {
+pub fn validate(schema: &SDLSchema, options: SchemaValidationOptions<'_>) -> DiagnosticsResult<()> {
     let mut validation_context = ValidationContext::new(schema, &options);
     validation_context.validate();
     if validation_context.diagnostics.is_empty() {
@@ -78,16 +90,22 @@ pub fn validate(schema: &SDLSchema, options: SchemaValidationOptions) -> Diagnos
 
 pub struct ValidationContext<'schema> {
     schema: &'schema SDLSchema,
-    options: &'schema SchemaValidationOptions,
+    options: &'schema SchemaValidationOptions<'schema>,
     diagnostics: Vec<Diagnostic>,
+    /// Exempt coordinates that skipped at least one error.
+    used_exempt_coordinates: FnvHashSet<StringKey>,
 }
 
 impl<'schema> ValidationContext<'schema> {
-    pub fn new(schema: &'schema SDLSchema, options: &'schema SchemaValidationOptions) -> Self {
+    pub fn new(
+        schema: &'schema SDLSchema,
+        options: &'schema SchemaValidationOptions<'schema>,
+    ) -> Self {
         Self {
             schema,
             options,
             diagnostics: Default::default(),
+            used_exempt_coordinates: Default::default(),
         }
     }
 
@@ -95,6 +113,7 @@ impl<'schema> ValidationContext<'schema> {
         self.validate_root_types();
         self.validate_directives();
         self.validate_types();
+        self.validate_exempt_coordinates_are_used();
     }
 
     fn validate_root_types(&mut self) {
@@ -149,16 +168,34 @@ impl<'schema> ValidationContext<'schema> {
     }
 
     fn validate_types(&mut self) {
-        let diagnostics = self
+        let exempt_coordinates = self.options.exempt_coordinates;
+        let (diagnostics, used_exempt_coordinates) = self
             .schema
             .get_type_map_par_iter()
-            .flat_map(|(type_name, type_)| {
+            .map(|(type_name, type_)| {
                 let mut child_visitor = Self::new(self.schema, self.options);
                 child_visitor.validate_type(*type_name, type_);
-                child_visitor.diagnostics
+                if !child_visitor.diagnostics.is_empty()
+                    && exempt_coordinates.is_enabled_for(*type_name)
+                {
+                    child_visitor.diagnostics.clear();
+                    child_visitor.used_exempt_coordinates.insert(*type_name);
+                }
+                (
+                    child_visitor.diagnostics,
+                    child_visitor.used_exempt_coordinates,
+                )
             })
-            .collect::<Vec<Diagnostic>>();
+            .reduce(
+                || (Vec::new(), FnvHashSet::default()),
+                |(mut diagnostics, mut used), (more_diagnostics, more_used)| {
+                    diagnostics.extend(more_diagnostics);
+                    used.extend(more_used);
+                    (diagnostics, used)
+                },
+            );
         self.diagnostics.extend(diagnostics);
+        self.used_exempt_coordinates.extend(used_exempt_coordinates);
     }
 
     fn validate_type(&mut self, type_name: StringKey, type_: &Type) {
@@ -183,7 +220,7 @@ impl<'schema> ValidationContext<'schema> {
                 // Validate cyclic references
                 if !self.validate_cyclic_implements_reference(interface) {
                     // Ensure interface implement the interfaces they claim to.
-                    self.validate_type_with_interfaces(interface);
+                    self.validate_type_with_interfaces(interface, interface.is_extension);
                 }
             }
             Type::Object(id) => {
@@ -192,7 +229,7 @@ impl<'schema> ValidationContext<'schema> {
                 self.validate_fields(type_name, &object.fields);
 
                 // Ensure objects implement the interfaces they claim to.
-                self.validate_type_with_interfaces(object);
+                self.validate_type_with_interfaces(object, object.is_extension);
             }
             Type::Union(id) => {
                 // Ensure Unions include valid member types.
@@ -214,68 +251,70 @@ impl<'schema> ValidationContext<'schema> {
         let mut field_names: FnvHashMap<StringKey, Location> = FnvHashMap::default();
         for field_id in fields {
             let field = self.schema.field(*field_id);
-            if let Some(field_loc) = field_names.get(&field.name.item) {
-                self.report_diagnostic(
-                    Diagnostic::error(
-                        SchemaValidationError::DuplicateField(field.name.item),
-                        field.name.location,
-                    )
-                    .annotate("Previously defined here:", field_loc.clone()),
-                );
-                continue;
-            }
-            field_names.insert(field.name.item, field.name.location);
-
-            // Ensure they are named correctly.
-            self.validate_name(field.name.item, field.name.location);
-
-            // Ensure the type is an output type
-            if !is_output_type(&field.type_) {
-                self.report_diagnostic(Diagnostic::error(
-                    SchemaValidationError::InvalidFieldType(
-                        type_name,
-                        field.name.item,
-                        field.type_.inner().get_variant_name().to_string(),
-                    ),
-                    field.name.location,
-                ))
-            }
-
-            let mut arg_names: FnvHashMap<ArgumentName, Location> = FnvHashMap::default();
-            for argument in field.arguments.iter() {
-                // Ensure they are named correctly.
-                self.validate_name(argument.name.item.0, argument.name.location);
-
-                // Ensure they are unique per field.
-                // Ensure unique arguments per directive.
-                if let Some(previous_loc) = arg_names.get(&argument.name.item) {
-                    self.report_diagnostic(
+            self.validate_field(type_name, field.name.item, |this| {
+                if let Some(field_loc) = field_names.get(&field.name.item) {
+                    this.report_diagnostic(
                         Diagnostic::error(
-                            SchemaValidationError::DuplicateArgument(
-                                argument.name.item,
-                                field.name.item,
-                            ),
+                            SchemaValidationError::DuplicateField(field.name.item),
                             field.name.location,
                         )
-                        .annotate("Previously defined here:", *previous_loc),
+                        .annotate("Previously defined here:", field_loc.clone()),
                     );
-                    continue;
+                    return;
                 }
-                arg_names.insert(argument.name.item, argument.name.location);
+                field_names.insert(field.name.item, field.name.location);
 
-                // Ensure the type is an input type
-                if !is_input_type(&argument.type_) {
-                    self.report_diagnostic(Diagnostic::error(
-                        SchemaValidationError::InvalidArgumentType(
+                // Ensure they are named correctly.
+                this.validate_name(field.name.item, field.name.location);
+
+                // Ensure the type is an output type
+                if !is_output_type(&field.type_) {
+                    this.report_diagnostic(Diagnostic::error(
+                        SchemaValidationError::InvalidFieldType(
                             type_name,
                             field.name.item,
-                            argument.name.item,
-                            argument.type_.inner().get_variant_name().to_string(),
+                            field.type_.inner().get_variant_name().to_string(),
                         ),
-                        argument.name.location, // Note: Schema does not retain location information for argument type reference
-                    ));
+                        field.name.location,
+                    ))
                 }
-            }
+
+                let mut arg_names: FnvHashMap<ArgumentName, Location> = FnvHashMap::default();
+                for argument in field.arguments.iter() {
+                    // Ensure they are named correctly.
+                    this.validate_name(argument.name.item.0, argument.name.location);
+
+                    // Ensure they are unique per field.
+                    // Ensure unique arguments per directive.
+                    if let Some(previous_loc) = arg_names.get(&argument.name.item) {
+                        this.report_diagnostic(
+                            Diagnostic::error(
+                                SchemaValidationError::DuplicateArgument(
+                                    argument.name.item,
+                                    field.name.item,
+                                ),
+                                field.name.location,
+                            )
+                            .annotate("Previously defined here:", *previous_loc),
+                        );
+                        continue;
+                    }
+                    arg_names.insert(argument.name.item, argument.name.location);
+
+                    // Ensure the type is an input type
+                    if !is_input_type(&argument.type_) {
+                        this.report_diagnostic(Diagnostic::error(
+                            SchemaValidationError::InvalidArgumentType(
+                                type_name,
+                                field.name.item,
+                                argument.name.item,
+                                argument.type_.inner().get_variant_name().to_string(),
+                            ),
+                            argument.name.location, // Note: Schema does not retain location information for argument type reference
+                        ));
+                    }
+                }
+            });
         }
     }
 
@@ -353,7 +392,11 @@ impl<'schema> ValidationContext<'schema> {
         }
     }
 
-    fn validate_type_with_interfaces<T: TypeWithFields + Named>(&mut self, type_: &T) {
+    fn validate_type_with_interfaces<T: TypeWithFields + Named>(
+        &mut self,
+        type_: &T,
+        is_client_type: bool,
+    ) {
         let typename = type_.name().lookup().intern();
         let mut interface_names: FnvHashMap<InterfaceName, Location> = FnvHashMap::default();
         for interface_id in type_.interfaces().iter() {
@@ -372,7 +415,13 @@ impl<'schema> ValidationContext<'schema> {
                 continue;
             }
             interface_names.insert(interface.name.item, interface.name.location);
-            self.validate_type_implements_interface(type_, interface);
+            let may_leave_fields_undefined = is_client_type
+                && !interface.is_extension
+                && self
+                    .options
+                    .client_implementors_of_server_interfaces
+                    .is_enabled_for(interface.name.item.0);
+            self.validate_type_implements_interface(type_, interface, may_leave_fields_undefined);
         }
     }
 
@@ -380,6 +429,7 @@ impl<'schema> ValidationContext<'schema> {
         &mut self,
         type_: &T,
         interface: &Interface,
+        may_leave_fields_undefined: bool,
     ) {
         let typename = type_.name().lookup().intern();
         let object_field_map = self.field_map(type_.fields());
@@ -387,139 +437,142 @@ impl<'schema> ValidationContext<'schema> {
 
         // Assert each interface field is implemented.
         for (field_name, interface_field) in interface_field_map {
-            // Assert interface field exists on object.
-            if !object_field_map.contains_key(&field_name) {
-                self.report_diagnostic(
-                    Diagnostic::error(
-                        SchemaValidationError::InterfaceFieldNotProvided(
-                            interface.name.item,
-                            field_name,
-                            type_.type_kind(),
-                            typename,
-                        ),
-                        *type_.location(),
-                    )
-                    .annotate(
-                        "The interface field is defined here:",
-                        interface_field.name.location,
-                    ),
-                );
-                continue;
-            }
-
-            let object_field = object_field_map.get(&field_name).unwrap();
-            // Assert interface field type is satisfied by object field type, by being
-            // a valid subtype. (covariant)
-            let object_field_semantic_type = SemanticTypeReference::new(
-                object_field.type_.clone(),
-                self.schema,
-                object_field.directives.clone(),
-            );
-            let interface_field_semantic_type = SemanticTypeReference::new(
-                interface_field.type_.clone(),
-                self.schema,
-                interface_field.directives.clone(),
-            );
-
-            if !self.schema.is_type_subtype_of(
-                &object_field.semantic_type(),
-                &interface_field.semantic_type(),
-            ) {
-                self.report_diagnostic(
-                    Diagnostic::error(
-                        SchemaValidationError::NotASubType(
-                            interface.name.item,
-                            field_name,
-                            get_type_string(&interface_field_semantic_type),
-                            typename,
-                            get_type_string(&object_field_semantic_type),
-                        ),
-                        object_field.name.location,
-                    )
-                    .annotate(
-                        "The interface field is defined here:",
-                        interface_field.name.location,
-                    ),
-                );
-            }
-
-            // Assert each interface field arg is implemented.
-            for interface_argument in interface_field.arguments.iter() {
-                let object_argument = object_field
-                    .arguments
-                    .iter()
-                    .find(|arg| arg.name.item == interface_argument.name.item);
-
-                // Assert interface field arg exists on object field.
-                if object_argument.is_none() {
-                    self.report_diagnostic(
+            self.validate_field(typename, field_name, |this| {
+                // Assert interface field exists on object.
+                let Some(object_field) = object_field_map.get(&field_name) else {
+                    if may_leave_fields_undefined {
+                        return;
+                    }
+                    this.report_diagnostic(
                         Diagnostic::error(
-                            SchemaValidationError::InterfaceFieldArgumentNotProvided(
+                            SchemaValidationError::InterfaceFieldNotProvided(
                                 interface.name.item,
                                 field_name,
-                                interface_argument.name.item,
+                                type_.type_kind(),
                                 typename,
+                            ),
+                            *type_.location(),
+                        )
+                        .annotate(
+                            "The interface field is defined here:",
+                            interface_field.name.location,
+                        ),
+                    );
+                    return;
+                };
+
+                // Assert interface field type is satisfied by object field type, by being
+                // a valid subtype. (covariant)
+                if !this.schema.is_type_subtype_of(
+                    &object_field.semantic_type(),
+                    &interface_field.semantic_type(),
+                ) {
+                    let object_field_semantic_type = SemanticTypeReference::new(
+                        object_field.type_.clone(),
+                        this.schema,
+                        object_field.directives.clone(),
+                    );
+                    let interface_field_semantic_type = SemanticTypeReference::new(
+                        interface_field.type_.clone(),
+                        this.schema,
+                        interface_field.directives.clone(),
+                    );
+                    this.report_diagnostic(
+                        Diagnostic::error(
+                            SchemaValidationError::NotASubType(
+                                interface.name.item,
+                                field_name,
+                                get_type_string(&interface_field_semantic_type),
+                                typename,
+                                get_type_string(&object_field_semantic_type),
                             ),
                             object_field.name.location,
                         )
                         .annotate(
-                            "The interface field argument is defined here:",
-                            interface_argument.name.location,
-                        ),
-                    );
-                    continue;
-                }
-                let object_argument = object_argument.unwrap();
-
-                // Assert interface field arg type matches object field arg type.
-                // (invariant)
-                // TODO: change to contravariant?
-                if interface_argument.type_ != object_argument.type_ {
-                    self.report_diagnostic(
-                        Diagnostic::error(
-                            SchemaValidationError::NotEqualType(
-                                interface.name.item,
-                                field_name,
-                                interface_argument.name.item,
-                                self.schema.get_type_string(&interface_argument.type_),
-                                typename,
-                                self.schema.get_type_string(&object_argument.type_),
-                            ),
-                            object_argument.name.location,
-                        )
-                        .annotate(
-                            "The interface field argument is defined here:",
-                            interface_argument.name.location,
-                        ),
-                    );
-                }
-                // TODO: validate default values?
-            }
-
-            // Assert additional arguments must not be required.
-            for object_argument in object_field.arguments.iter() {
-                if !interface_field
-                    .arguments
-                    .contains(object_argument.name.item.0)
-                    && object_argument.type_.is_non_null()
-                {
-                    self.report_diagnostic(
-                        Diagnostic::error(
-                            SchemaValidationError::MissingRequiredArgument(
-                                typename,
-                                field_name,
-                                object_argument.name.item,
-                                interface.name.item,
-                            ),
-                            object_argument.name.location,
-                        )
-                        .annotate(
-                            "The interface field is define here:",
+                            "The interface field is defined here:",
                             interface_field.name.location,
                         ),
                     );
                 }
-            }
+
+                // Assert each interface field arg is implemented.
+                for interface_argument in interface_field.arguments.iter() {
+                    let object_argument = object_field
+                        .arguments
+                        .iter()
+                        .find(|arg| arg.name.item == interface_argument.name.item);
+
+                    // Assert interface field arg exists on object field.
+                    if object_argument.is_none() {
+                        this.report_diagnostic(
+                            Diagnostic::error(
+                                SchemaValidationError::InterfaceFieldArgumentNotProvided(
+                                    interface.name.item,
+                                    field_name,
+                                    interface_argument.name.item,
+                                    typename,
+                                ),
+                                object_field.name.location,
+                            )
+                            .annotate(
+                                "The interface field argument is defined here:",
+                                interface_argument.name.location,
+                            ),
+                        );
+                        continue;
+                    }
+                    let object_argument = object_argument.unwrap();
+
+                    // Assert interface field arg type matches object field arg type.
+                    // (invariant)
+                    // TODO: change to contravariant?
+                    if interface_argument.type_ != object_argument.type_ {
+                        this.report_diagnostic(
+                            Diagnostic::error(
+                                SchemaValidationError::NotEqualType(
+                                    interface.name.item,
+                                    field_name,
+                                    interface_argument.name.item,
+                                    this.schema.get_type_string(&interface_argument.type_),
+                                    typename,
+                                    this.schema.get_type_string(&object_argument.type_),
+                                ),
+                                object_argument.name.location,
+                            )
+                            .annotate(
+                                "The interface field argument is defined here:",
+                                interface_argument.name.location,
+                            ),
+                        );
+                    }
+                    // TODO: validate default values?
+                }
+
+                // Assert additional arguments must not be required.
+                for object_argument in object_field.arguments.iter() {
+                    if !interface_field
+                        .arguments
+                        .contains(object_argument.name.item.0)
+                        && object_argument.type_.is_non_null()
+                    {
+                        this.report_diagnostic(
+                            Diagnostic::error(
+                                SchemaValidationError::MissingRequiredArgument(
+                                    typename,
+                                    field_name,
+                                    object_argument.name.item,
+                                    interface.name.item,
+                                ),
+                                object_argument.name.location,
+                            )
+                            .annotate(
+                                "The interface field is define here:",
+                                interface_field.name.location,
+                            ),
+                        );
+                    }
+                }
+            });
         }
     }
 
@@ -594,7 +647,7 @@ impl<'schema> ValidationContext<'schema> {
             }
         }
 
-        if !TYPE_NAME_REGEX.is_match(name) {
+        if !is_valid_name(name) {
             self.report_diagnostic(Diagnostic::error(
                 SchemaValidationError::InvalidName(name.to_string()),
                 location,
@@ -608,6 +661,70 @@ impl<'schema> ValidationContext<'schema> {
             .map(|id| self.schema.field(*id))
             .map(|field| (field.name.item, field.clone()))
             .collect::<FnvHashMap<_, _>>()
+    }
+
+    /// Runs the checks on the field `type_name.field_name`, dropping the
+    /// diagnostics they report if that schema coordinate is exempt. The checks
+    /// must only report diagnostics about this field.
+    fn validate_field(
+        &mut self,
+        type_name: StringKey,
+        field_name: StringKey,
+        validate: impl FnOnce(&mut Self),
+    ) {
+        let first_diagnostic = self.diagnostics.len();
+        validate(self);
+        if self.diagnostics.len() == first_diagnostic {
+            return;
+        }
+        let coordinate = format!("{type_name}.{field_name}").intern();
+        if self.options.exempt_coordinates.is_enabled_for(coordinate) {
+            self.diagnostics.truncate(first_diagnostic);
+            self.used_exempt_coordinates.insert(coordinate);
+        }
+    }
+
+    /// Reports each entry of a limited allowlist that skipped no error, so the
+    /// allowlist shrinks as the errors behind it are fixed.
+    fn validate_exempt_coordinates_are_used(&mut self) {
+        let FeatureFlag::Limited { allowlist } = self.options.exempt_coordinates else {
+            return;
+        };
+        let diagnostics = allowlist
+            .iter()
+            .filter(|coordinate| !self.used_exempt_coordinates.contains(*coordinate))
+            .map(|coordinate| {
+                Diagnostic::error(
+                    SchemaValidationError::UnusedExemptCoordinate(*coordinate),
+                    self.exempt_coordinate_location(*coordinate),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.diagnostics.extend(diagnostics);
+    }
+
+    /// The definition of the field `coordinate` names, or of its type if the
+    /// type has no such field. Generated if the schema has no such type.
+    fn exempt_coordinate_location(&self, coordinate: StringKey) -> Location {
+        let (type_name, field_name) = match coordinate.lookup().split_once('.') {
+            Some((type_name, field_name)) => (type_name, Some(field_name.intern())),
+            None => (coordinate.lookup(), None),
+        };
+        let Some(type_) = self.schema.get_type(type_name.intern()) else {
+            return Location::generated();
+        };
+        let field_id = field_name.and_then(|field_name| match type_ {
+            Type::Object(id) => self.schema.object(id).named_field(field_name, self.schema),
+            Type::Interface(id) => self
+                .schema
+                .interface(id)
+                .named_field(field_name, self.schema),
+            _ => None,
+        });
+        match field_id {
+            Some(field_id) => self.schema.field(field_id).name.location,
+            None => self.get_type_definition_location(type_),
+        }
     }
 
     fn report_diagnostic(&mut self, diagnostic: Diagnostic) {
@@ -624,6 +741,14 @@ impl<'schema> ValidationContext<'schema> {
             Type::Union(id) => self.schema.union(id).name.location,
         }
     }
+}
+
+fn is_valid_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphabetic())
+        && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
 }
 
 fn is_named_type(type_: &Type) -> bool {
@@ -688,5 +813,141 @@ fn get_type_string<'schema>(type_: &SemanticTypeReference<'schema, Type>) -> Str
             }
         }
         SemanticTypeReference::SemanticNullable(inner, schema) => schema.get_type_string(inner),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn validate_schema_source(source: &str) -> DiagnosticsResult<()> {
+        let schema = schema::build_schema(source).expect("test schema should build");
+        validate(
+            &schema,
+            SchemaValidationOptions {
+                allow_introspection_names: false,
+                exempt_coordinates: &FeatureFlag::Disabled,
+                client_implementors_of_server_interfaces: &FeatureFlag::Disabled,
+            },
+        )
+    }
+
+    fn assert_mismatch_message_and_locations(source: &str, expected: &str) {
+        let schema = schema::build_schema(source).expect("test schema should build");
+        let errors = validate(
+            &schema,
+            SchemaValidationOptions {
+                allow_introspection_names: false,
+                exempt_coordinates: &FeatureFlag::Disabled,
+                client_implementors_of_server_interfaces: &FeatureFlag::Disabled,
+            },
+        )
+        .expect_err("O.value should not satisfy I.value");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].message().to_string(), expected);
+        let object_type = schema.get_type("O".intern()).expect("O should exist");
+        let interface_type = schema.get_type("I".intern()).expect("I should exist");
+        let object_field = schema
+            .named_field(object_type, "value".intern())
+            .expect("O.value should exist");
+        let interface_field = schema
+            .named_field(interface_type, "value".intern())
+            .expect("I.value should exist");
+        assert_eq!(
+            errors[0].location(),
+            schema.field(object_field).name.location
+        );
+        let related = errors[0].related_information();
+        assert_eq!(related.len(), 1);
+        assert_eq!(
+            related[0].location,
+            schema.field(interface_field).name.location
+        );
+        assert_eq!(
+            related[0].message.to_string(),
+            "The interface field is defined here:"
+        );
+    }
+
+    #[test]
+    fn compatible_interface_types_keep_success() {
+        assert!(
+            validate_schema_source(
+                "type Query { value: O }
+             interface I { value: String }
+             type O implements I { value: String }",
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn compatible_semantic_non_null_types_keep_success() {
+        assert!(
+            validate_schema_source(
+                "type Query { value: O }
+             interface I { value: String @semanticNonNull }
+             type O implements I { value: String! }",
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn ordinary_subtype_mismatch_keeps_rendered_types_and_locations() {
+        assert_mismatch_message_and_locations(
+            "type Query { value: O }
+             interface I { value: ID }
+             type O implements I { value: String }",
+            "Interface field 'I.value' expects type 'ID' but 'O.value' is of type 'String'.",
+        );
+    }
+
+    #[test]
+    fn exempt_semantic_mismatch_keeps_coordinate_accounting() {
+        let schema = schema::build_schema(
+            "type Query { value: O }
+             interface I { value: String @semanticNonNull }
+             type O implements I { value: String }",
+        )
+        .expect("test schema should build");
+        let exemptions = FeatureFlag::Limited {
+            allowlist: ["O.value".intern()].into_iter().collect(),
+        };
+        assert!(
+            validate(
+                &schema,
+                SchemaValidationOptions {
+                    allow_introspection_names: false,
+                    exempt_coordinates: &exemptions,
+                    client_implementors_of_server_interfaces: &FeatureFlag::Disabled,
+                },
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn duplicate_interface_and_semantic_mismatch_both_remain_errors() {
+        let errors = validate_schema_source(
+            "type Query { value: O }
+             interface I { value: String @semanticNonNull }
+             type O implements I & I { value: String }",
+        )
+        .expect_err("the semantic mismatch and duplicate interface should both remain");
+        assert_eq!(errors.len(), 2);
+        let classes = format!("{errors:?}");
+        assert!(classes.contains("NotASubType"));
+        assert!(classes.contains("DuplicateInterfaceImplementation"));
+    }
+
+    #[test]
+    fn semantic_non_null_mismatch_keeps_rendered_types_and_locations() {
+        assert_mismatch_message_and_locations(
+            "type Query { value: O }
+             interface I { value: String @semanticNonNull }
+             type O implements I { value: String }",
+            "Interface field 'I.value' expects type 'String @semanticNonNull' but 'O.value' is of type 'String'.",
+        );
     }
 }

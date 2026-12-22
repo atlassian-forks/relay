@@ -109,6 +109,15 @@ describe('useRefetchableFragmentNode with useTransition', () => {
     ) {
       assertYieldsWereCleared();
       Scheduler.unstable_flushAllWithoutAsserting();
+      expectYieldedFragmentResults(expectedYields);
+    }
+
+    function expectYieldedFragmentResults(
+      expectedYields: ReadonlyArray<{
+        data: $FlowFixMe,
+        isPending: boolean,
+      }>,
+    ) {
       const actualYields = Scheduler.unstable_clearLog();
       expect(actualYields.length).toEqual(expectedYields.length);
       expectedYields.forEach((expected, idx) =>
@@ -127,7 +136,6 @@ describe('useRefetchableFragmentNode with useTransition', () => {
       expected: any,
       requestEnvironment: RelayMockEnvironment = environment,
     ) {
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(requestEnvironment.executeWithSource).toBeCalledTimes(
         expected.requestCount,
       );
@@ -161,9 +169,7 @@ describe('useRefetchableFragmentNode with useTransition', () => {
 
       // Assert query is retained by loadQuery and
       // tentatively retained while component is suspended
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(2);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[0][0]).toEqual(
         expected.refetchQuery ?? refetchQuery,
       );
@@ -265,7 +271,6 @@ describe('useRefetchableFragmentNode with useTransition', () => {
             [ID_KEY]:
               owner.request.variables.id ?? owner.request.variables.nodeID,
             [FRAGMENTS_KEY]: {
-              // $FlowFixMe[invalid-computed-prop] Error found while enabling LTI on this file
               [fragment.name]: {},
             },
             [FRAGMENT_OWNER_KEY]: owner.request,
@@ -311,15 +316,19 @@ describe('useRefetchableFragmentNode with useTransition', () => {
         ...
       }): $FlowFixMe => {
         const {isConcurrent = true, ...props} = args ?? {};
-        return TestRenderer.create(
-          <React.Suspense fallback={<Fallback />}>
-            <ContextProvider>
-              <Container owner={query} {...props} />
-            </ContextProvider>
-          </React.Suspense>,
-          // $FlowFixMe[incompatible-type] - error revealed when flow-typing ReactTestRenderer
-          {unstable_isConcurrent: isConcurrent},
-        );
+        let renderer;
+        TestRenderer.act(() => {
+          renderer = TestRenderer.create(
+            <React.Suspense fallback={<Fallback />}>
+              <ContextProvider>
+                <Container owner={query} {...props} />
+              </ContextProvider>
+            </React.Suspense>,
+            // $FlowFixMe[incompatible-type] - error revealed when flow-typing ReactTestRenderer
+            {unstable_isConcurrent: isConcurrent},
+          );
+        });
+        return renderer;
       };
     });
 
@@ -338,7 +347,7 @@ describe('useRefetchableFragmentNode with useTransition', () => {
           profile_picture: null,
           ...createFragmentRef('1', query),
         };
-        expectFragmentResults([{data: initialUser, isPending: false}]);
+        expectYieldedFragmentResults([{data: initialUser, isPending: false}]);
 
         refetch({id: '4'});
 
@@ -387,9 +396,7 @@ describe('useRefetchableFragmentNode with useTransition', () => {
         expectFragmentResults([{data: refetchedUser, isPending: false}]);
 
         // Assert refetch query was retained by loadQuery and the component
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(refetchQuery);
       });
 
@@ -421,7 +428,7 @@ describe('useRefetchableFragmentNode with useTransition', () => {
             profile_picture: null,
             ...createFragmentRef('1', query),
           };
-          expectFragmentResults([{data: initialUser, isPending: false}]);
+          expectYieldedFragmentResults([{data: initialUser, isPending: false}]);
 
           refetch(
             {id: '2'},
@@ -447,7 +454,6 @@ describe('useRefetchableFragmentNode with useTransition', () => {
           });
 
           // Call refetch a second time
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           environment.executeWithSource.mockClear();
           const refetchVariables2 = {id: '4', scale: 16};
           const refetchQuery2 = createOperationDescriptor(
@@ -552,7 +558,7 @@ describe('useRefetchableFragmentNode with useTransition', () => {
             profile_picture: null,
             ...createFragmentRef('1', query),
           };
-          expectFragmentResults([{data: initialUser, isPending: false}]);
+          expectYieldedFragmentResults([{data: initialUser, isPending: false}]);
 
           refetch(
             {id: '2'},
@@ -578,7 +584,6 @@ describe('useRefetchableFragmentNode with useTransition', () => {
           });
 
           // Call refetch a second time
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           environment.executeWithSource.mockClear();
           const refetchVariables2 = {id: '4', scale: 16};
           const refetchQuery2 = createOperationDescriptor(
@@ -694,7 +699,7 @@ describe('useRefetchableFragmentNode with useTransition', () => {
             profile_picture: null,
             ...createFragmentRef('1', query),
           };
-          expectFragmentResults([{data: initialUser, isPending: false}]);
+          expectYieldedFragmentResults([{data: initialUser, isPending: false}]);
 
           refetch(
             {id: '2'},
@@ -720,7 +725,6 @@ describe('useRefetchableFragmentNode with useTransition', () => {
           });
 
           // Call refetch a second time
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           environment.executeWithSource.mockClear();
           const refetchVariables2 = {id: '4', scale: 16};
           const refetchQuery2 = createOperationDescriptor(
@@ -756,7 +760,6 @@ describe('useRefetchableFragmentNode with useTransition', () => {
 
           // Switch back to initial refetch, assert network
           // request doesn't fire again
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           environment.executeWithSource.mockClear();
           refetch(
             {id: '2'},

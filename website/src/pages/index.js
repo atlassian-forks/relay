@@ -45,25 +45,10 @@ function UseFragmentLink() {
   );
 }
 
-function HomeBanner() {
-  return (
-    <div className="homeBanner">
-      Support Ukraine 🇺🇦{' '}
-      <Link to="https://opensource.facebook.com/support-ukraine">
-        Help Provide Humanitarian Aid to Ukraine
-      </Link>
-      .
-    </div>
-  );
-}
-
 const HomeSplash = () => {
   const {siteConfig} = useDocusaurusContext();
   return (
     <div>
-      <div>
-        <HomeBanner />
-      </div>
       <div className="homeContainer">
         <div className="homeSplashFade">
           <div className="logo">
@@ -203,22 +188,20 @@ const Index = () => {
             <div className="radiusLeft">
               <div className="outerPre">
                 <CodeBlock>
-                  {`import React from "react";
-import { graphql, usePreloadedQuery, /* ... */ } from "react-relay";
+                  {`import React from 'react';
+import {graphql, usePreloadedQuery /* ... */} from 'react-relay';
 
 const artistsQuery = graphql\`
   query ArtistQuery($artistID: String!) {
     artist(id: $artistID) {
       name
-      ...ArtistDescription_artist
+      ...ArtistCard_artist
     }
   }
 \`;
-const artistsQueryReference = loadQuery(
-  environment,
-  artistsQuery,
-  {artistID: "1"}
-);
+const artistsQueryReference = loadQuery(environment, artistsQuery, {
+  artistID: '1',
+});
 
 export default function ArtistPage() {
   return (
@@ -227,7 +210,7 @@ export default function ArtistPage() {
         <ArtistView />
       </React.Suspense>
     </EnvironmentProvider>
-  )
+  );
 }
 
 function ArtistView() {
@@ -275,13 +258,13 @@ function ArtistView() {
             <div>
               <div className="outerPre">
                 <CodeBlock>
-                  {`import React from "react";
-import { graphql, useFragment} from "react-relay";
+                  {`import React from 'react';
+import {graphql, useFragment} from 'react-relay';
 
 export default function ArtistCard(props) {
   const {href, image, bio} = useFragment(
     graphql\`
-      fragment ArtistHeader_artist on Artist {
+      fragment ArtistCard_artist on Artist {
         href
         bio
         image {
@@ -289,7 +272,7 @@ export default function ArtistCard(props) {
         }
       }
     \`,
-    props.artist
+    props.artist,
   );
   const imageUrl = image && image.url;
 

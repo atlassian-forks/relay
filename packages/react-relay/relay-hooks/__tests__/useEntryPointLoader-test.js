@@ -41,8 +41,6 @@ let Container;
 let defaultEntryPoint: any;
 
 const loadEntryPoint = jest
-  /* $FlowFixMe[underconstrained-implicit-instantiation] error found when
-   * enabling Flow LTI mode */
   .fn<_, {dispose: JestMockFn<ReadonlyArray<unknown>, unknown>}>()
   .mockImplementation(() => {
     dispose = jest.fn();
@@ -74,24 +72,21 @@ beforeEach(() => {
     });
   };
 
-  Container = function ({
-    entryPoint,
-    environmentProvider,
-  }: Readonly<{
+  component TestContainer(
     entryPoint: any,
     environmentProvider: Readonly<{
       getEnvironment: (options: ?EnvironmentProviderOptions) => IEnvironment,
     }>,
-  }>) {
+  ) {
     renderCount = (renderCount || 0) + 1;
     [loadedEntryPoint, entryPointLoaderCallback, disposeEntryPoint] =
-      // $FlowFixMe[react-rule-hook]
       useEntryPointLoader<{...}, any, any, any, any, any, any>(
         environmentProvider,
         entryPoint,
       );
     return null;
-  };
+  }
+  Container = TestContainer;
   loadEntryPoint.mockClear();
 });
 

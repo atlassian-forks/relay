@@ -11,6 +11,7 @@
 #![deny(rust_2018_idioms)]
 #![deny(clippy::all)]
 
+pub mod compact;
 pub mod definitions;
 mod errors;
 mod field_descriptions;
@@ -21,7 +22,9 @@ mod schema;
 pub mod suggestion_list;
 use std::borrow::Cow;
 
+use common::Diagnostic;
 use common::DiagnosticsResult;
+use common::Location;
 use common::SourceLocationKey;
 use common::sync::IntoParallelIterator;
 use common::sync::ParallelIterator;
@@ -66,7 +69,7 @@ const BUILTINS: &str = include_str!("./builtins.graphql");
 pub use flatbuffer::serialize_as_flatbuffer;
 
 pub fn build_schema(sdl: &str) -> DiagnosticsResult<SDLSchema> {
-    build_schema_with_extensions::<_, &str>(&[(sdl, SourceLocationKey::generated())], &[])
+    build_schema_with_extensions_parallel::<_, &str>(&[(sdl, SourceLocationKey::generated())], &[])
 }
 
 pub struct SchemaDocuments {
@@ -74,7 +77,7 @@ pub struct SchemaDocuments {
     pub extensions: Vec<SchemaDocument>,
 }
 
-pub fn build_schema_with_extensions<
+pub fn build_schema_with_extensions_parallel<
     T: AsRef<str> + std::marker::Sync,
     U: AsRef<str> + std::marker::Sync,
 >(
@@ -82,11 +85,11 @@ pub fn build_schema_with_extensions<
     extension_sdls: &[(U, SourceLocationKey)],
 ) -> DiagnosticsResult<SDLSchema> {
     let SchemaDocuments { server, extensions } =
-        parse_schema_with_extensions(server_sdls, extension_sdls)?;
+        parse_schema_with_extensions_parallel(server_sdls, extension_sdls)?;
     SDLSchema::build(&server, &extensions)
 }
 
-pub fn parse_schema_with_extensions<
+pub fn parse_schema_with_extensions_parallel<
     T: AsRef<str> + std::marker::Sync,
     U: AsRef<str> + std::marker::Sync,
 >(
@@ -123,7 +126,16 @@ pub fn parse_schema_with_extensions<
                 }
             }
             if !buffer.is_empty() {
-                eprintln!("Incomplete schema document:  {buffer}")
+                let all_files = server_sdls
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, loc))| format!("  {}: {}", i + 1, loc.path()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Err(vec![Diagnostic::error(
+                    errors::SchemaError::IncompleteSchemaDocument { all_files },
+                    Location::generated(),
+                )]);
             }
             chunks
         }
@@ -158,7 +170,11 @@ pub fn parse_schema_with_extensions<
 }
 
 pub fn build_schema_with_flat_buffer(bytes: Vec<u8>) -> SDLSchema {
-    SDLSchema::FlatBuffer(SchemaWrapper::from_vec(bytes))
+    SDLSchema::FlatBuffer(Box::new(SchemaWrapper::from_vec(bytes)))
+}
+
+pub fn build_schema_with_flat_buffer_unchecked(bytes: Vec<u8>) -> SDLSchema {
+    SDLSchema::FlatBuffer(Box::new(SchemaWrapper::from_vec_unchecked(bytes)))
 }
 
 pub fn build_schema_from_flat_buffer(bytes: &[u8]) -> DiagnosticsResult<FlatBufferSchema<'_>> {
@@ -169,7 +185,9 @@ pub fn builtins() -> DiagnosticsResult<SchemaDocument> {
     graphql_syntax::parse_schema_document(BUILTINS, SourceLocationKey::generated())
 }
 
-fn ends_with_right_curly_brace<T: AsRef<str>>(text: T) -> bool {
+/// Whether `text` ends with `}` (ignoring trailing whitespace). A server schema
+/// split across files is parsed in chunks that end at such a file.
+pub fn ends_with_right_curly_brace<T: AsRef<str>>(text: T) -> bool {
     for char in text.as_ref().chars().rev() {
         if char == '}' {
             return true;

@@ -2,17 +2,18 @@
 
 [package]
 name = "relay"
-version = "20.1.1"
+version = "21.0.1"
 authors = ["Facebook"]
 edition = "2024"
 repository = "https://github.com/facebook/relay"
 license = "MIT"
 
 [dependencies]
-clap = { version = "4.5.42", features = ["derive", "env", "string", "unicode", "wrap_help"] }
+clap = { version = "4.6.2", features = ["derive", "env", "string", "unicode", "wrap_help"] }
 common = { path = "../common" }
+graphql-ir-diff = { path = "../graphql-ir-diff" }
 intern = { path = "../intern" }
-log = { version = "0.4.27", features = ["kv_unstable", "kv_unstable_std"] }
+log = { version = "0.4.35", features = ["kv_unstable", "kv_unstable_std"] }
 relay-codemod = { path = "../relay-codemod" }
 relay-compiler = { path = "../relay-compiler" }
 relay-codegen = { path = "../relay-codegen" }
@@ -24,8 +25,8 @@ persisted-mocks = { path = "../persisted-mocks" }
 schema = { path = "../schema" }
 schema-documentation = { path = "../schema-documentation" }
 simplelog = "0.12.2"
-thiserror = "2.0.12"
-tokio = { version = "1.47.1", features = ["full", "test-util", "tracing"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full", "test-util", "tracing"] }
 
 [dev-dependencies]
 graphql-test-helpers = { path = "../graphql-test-helpers" }

@@ -26,8 +26,10 @@ use graphql_syntax::*;
 use intern::Lookup;
 use intern::string_key::Intern;
 use intern::string_key::StringKey;
+use intern::string_key::StringKeyMap;
 use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
+use rayon::slice::ParallelSlice;
 
 use crate::definitions::Argument;
 use crate::definitions::Directive;
@@ -41,18 +43,15 @@ fn todo_add_location<T>(error: SchemaError) -> DiagnosticsResult<T> {
     Err(vec![Diagnostic::error(error, Location::generated())])
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InMemorySchema {
     query_type: Option<ObjectID>,
     mutation_type: Option<ObjectID>,
     subscription_type: Option<ObjectID>,
     type_map: TypeMap,
 
-    clientid_field: FieldID,
-    strongid_field: FieldID,
-    typename_field: FieldID,
-    fetch_token_field: FieldID,
-    is_fulfilled_field: FieldID,
+    // Fields that can be accessed on every type
+    meta_fields: StringKeyMap<FieldID>,
 
     clientid_field_name: StringKey,
     strongid_field_name: StringKey,
@@ -74,6 +73,12 @@ pub struct InMemorySchema {
     objects: Vec<Object>,
     scalars: Vec<Scalar>,
     unions: Vec<Union>,
+
+    /// Field-name lookup for the root operation types, built by
+    /// `finalize_root_field_lookup`. Roots without an entry use the linear
+    /// scan in `named_field`.
+    #[serde(skip)]
+    root_field_lookup: Option<HashMap<ObjectID, StringKeyMap<FieldID>>>,
 }
 
 impl Schema for InMemorySchema {
@@ -90,23 +95,23 @@ impl Schema for InMemorySchema {
     }
 
     fn clientid_field(&self) -> FieldID {
-        self.clientid_field
+        self.meta_fields[&self.clientid_field_name]
     }
 
     fn strongid_field(&self) -> FieldID {
-        self.strongid_field
+        self.meta_fields[&self.strongid_field_name]
     }
 
     fn typename_field(&self) -> FieldID {
-        self.typename_field
+        self.meta_fields[&self.typename_field_name]
     }
 
     fn fetch_token_field(&self) -> FieldID {
-        self.fetch_token_field
+        self.meta_fields[&self.fetch_token_field_name]
     }
 
     fn is_fulfilled_field(&self) -> FieldID {
-        self.is_fulfilled_field
+        self.meta_fields[&self.is_fulfilled_field_name]
     }
 
     fn get_type(&self, type_name: StringKey) -> Option<Type> {
@@ -176,34 +181,26 @@ impl Schema for InMemorySchema {
     }
 
     fn named_field(&self, parent_type: Type, name: StringKey) -> Option<FieldID> {
-        // Special case for __typename and __id fields, which should not be in the list of type fields
+        // Special case for __typename and __id and other meta fields, which should not be in the list of type fields
         // but should be fine to select.
         let can_have_typename = matches!(
             parent_type,
             Type::Object(_) | Type::Interface(_) | Type::Union(_)
         );
-        if can_have_typename {
-            if name == self.typename_field_name {
-                return Some(self.typename_field);
-            }
-            // TODO(inanc): Also check if the parent type is fetchable?
-            if name == self.fetch_token_field_name {
-                return Some(self.fetch_token_field);
-            }
-            if name == self.clientid_field_name {
-                return Some(self.clientid_field);
-            }
-            if name == self.strongid_field_name {
-                return Some(self.strongid_field);
-            }
-            if name == self.is_fulfilled_field_name {
-                return Some(self.is_fulfilled_field);
-            }
+        if can_have_typename && self.meta_fields.contains_key(&name) {
+            return Some(self.meta_fields[&name]);
         }
 
         let fields = match parent_type {
             Type::Object(id) => {
                 let object = &self.objects[id.as_usize()];
+                if let Some(root_fields) = self
+                    .root_field_lookup
+                    .as_ref()
+                    .and_then(|lookup| lookup.get(&id))
+                {
+                    return root_fields.get(&name).copied();
+                }
                 &object.fields
             }
             Type::Interface(id) => {
@@ -242,11 +239,7 @@ impl Schema for InMemorySchema {
             mutation_type,
             subscription_type,
             directives,
-            clientid_field: _clientid_field,
-            strongid_field: _strongid_field,
-            typename_field: _typename_field,
-            fetch_token_field: _fetch_token_field,
-            is_fulfilled_field: _is_fulfilled_field,
+            meta_fields: _meta_fields,
             clientid_field_name: _clientid_field_name,
             strongid_field_name: _strongid_field_name,
             typename_field_name: _typename_field_name,
@@ -263,6 +256,7 @@ impl Schema for InMemorySchema {
             objects,
             scalars,
             unions,
+            root_field_lookup: _root_field_lookup,
         } = self;
         let ordered_type_map: BTreeMap<_, _> = type_map.iter().collect();
 
@@ -373,6 +367,34 @@ impl InMemorySchema {
         self.type_map.contains_key(&type_name)
     }
 
+    /// Builds a field-name lookup for the query, mutation and subscription
+    /// types so `named_field` avoids scanning their (often very long) field
+    /// lists. Call once the schema is complete; later mutations that can
+    /// change root membership or field names drop the lookup.
+    pub fn finalize_root_field_lookup(&mut self) {
+        let lookup = [self.query_type, self.mutation_type, self.subscription_type]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| Some((id, self.build_root_fields(id)?)))
+            .collect();
+        self.root_field_lookup = Some(lookup);
+    }
+
+    /// Maps each field name of the object to its first field ID, or returns
+    /// `None` if the object or one of its field IDs is out of range, leaving
+    /// that object to the linear scan.
+    fn build_root_fields(&self, id: ObjectID) -> Option<StringKeyMap<FieldID>> {
+        let object = self.objects.get(id.as_usize())?;
+        object
+            .fields
+            .iter()
+            .try_fold(StringKeyMap::default(), |mut fields, field_id| {
+                let field = self.fields.get(field_id.as_usize())?;
+                fields.entry(field.name.item).or_insert(*field_id);
+                Some(fields)
+            })
+    }
+
     pub fn add_directive(&mut self, directive: Directive) -> DiagnosticsResult<()> {
         if self.directives.contains_key(&directive.name.item) {
             return todo_add_location(SchemaError::DuplicateDirectiveDefinition(
@@ -394,6 +416,17 @@ impl InMemorySchema {
 
     pub fn add_field(&mut self, field: Field) -> DiagnosticsResult<FieldID> {
         Ok(self.build_field(field))
+    }
+
+    pub fn add_meta_field(&mut self, field: Field) -> DiagnosticsResult<FieldID> {
+        let field_name = field.name.item;
+        let field_id = self.build_field(field);
+        self.set_meta_field(field_name, field_id);
+        Ok(field_id)
+    }
+
+    fn set_meta_field(&mut self, name: StringKey, field: FieldID) {
+        self.meta_fields.insert(name, field);
     }
 
     pub fn add_enum(&mut self, enum_: Enum) -> DiagnosticsResult<EnumID> {
@@ -486,6 +519,7 @@ impl InMemorySchema {
         obj_id: ObjectID,
         field_id: FieldID,
     ) -> DiagnosticsResult<ObjectID> {
+        self.root_field_lookup = None;
         let object = self.objects.get_mut(obj_id.as_usize()).unwrap();
         object.fields.push(field_id);
         Ok(obj_id)
@@ -582,6 +616,7 @@ impl InMemorySchema {
     /// Replaces the definition of object type, but keeps the same id.
     /// Existing references to the old type now reference the replacement.
     pub fn replace_object(&mut self, id: ObjectID, object: Object) -> DiagnosticsResult<()> {
+        self.root_field_lookup = None;
         if id.as_usize() >= self.objects.len() {
             return todo_add_location(SchemaError::UnknownTypeID(
                 id.as_usize(),
@@ -648,6 +683,7 @@ impl InMemorySchema {
     /// Replaces the definition of field, but keeps the same id.
     /// Existing references to the old field now reference the replacement.
     pub fn replace_field(&mut self, id: FieldID, field: Field) -> DiagnosticsResult<()> {
+        self.root_field_lookup = None;
         let id = id.as_usize();
         if id >= self.fields.len() {
             return Err(vec![Diagnostic::error(
@@ -659,25 +695,102 @@ impl InMemorySchema {
         Ok(())
     }
 
+    /// Construct an InMemorySchema from pre-built vectors and maps.
+    /// Used to convert a FlatBuffer-backed schema into Vec-based storage
+    /// for O(1) indexed access instead of DashMap lookups.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_raw_parts(
+        query_type: Option<ObjectID>,
+        mutation_type: Option<ObjectID>,
+        subscription_type: Option<ObjectID>,
+        type_map: TypeMap,
+        directives: HashMap<DirectiveName, Directive>,
+        enums: Vec<Enum>,
+        fields: Vec<Field>,
+        input_objects: Vec<InputObject>,
+        interfaces: Vec<Interface>,
+        objects: Vec<Object>,
+        scalars: Vec<Scalar>,
+        unions: Vec<Union>,
+    ) -> Self {
+        let string_type = type_map
+            .get(&"String".intern())
+            .and_then(|t| t.get_scalar_id());
+        let id_type = type_map.get(&"ID".intern()).and_then(|t| t.get_scalar_id());
+        let unchecked_argument_type_sentinel = type_map
+            .get(&"Boolean".intern())
+            .map(|t| TypeReference::Named(*t));
+
+        let clientid_field_name = "__id".intern();
+        let strongid_field_name = "strong_id__".intern();
+        let typename_field_name = "__typename".intern();
+        let fetch_token_field_name = "__token".intern();
+        let is_fulfilled_field_name = "is_fulfilled__".intern();
+
+        let meta_fields = StringKeyMap::from_iter([
+            (clientid_field_name, FieldID(0)),
+            (strongid_field_name, FieldID(0)),
+            (typename_field_name, FieldID(0)),
+            (fetch_token_field_name, FieldID(0)),
+            (is_fulfilled_field_name, FieldID(0)),
+        ]);
+
+        let mut schema = InMemorySchema {
+            query_type,
+            mutation_type,
+            subscription_type,
+            type_map,
+            meta_fields,
+            clientid_field_name,
+            strongid_field_name,
+            typename_field_name,
+            fetch_token_field_name,
+            is_fulfilled_field_name,
+            string_type,
+            id_type,
+            unchecked_argument_type_sentinel,
+            directives,
+            enums,
+            fields,
+            input_objects,
+            interfaces,
+            objects,
+            scalars,
+            unions,
+            root_field_lookup: None,
+        };
+        schema.load_defaults();
+        schema
+    }
+
     /// Creates an uninitialized, invalid schema which can then be added to using the add_*
     /// methods. Note that we still bake in some assumptions about the clientid and typename
     /// fields, but in practice this is not an issue.
     pub fn create_uninitialized() -> InMemorySchema {
+        let clientid_field_name = "__id".intern();
+        let strongid_field_name = "strong_id__".intern();
+        let typename_field_name = "__typename".intern();
+        let fetch_token_field_name = "__token".intern();
+        let is_fulfilled_field_name = "is_fulfilled__".intern();
+
+        let meta_fields = StringKeyMap::from_iter([
+            (clientid_field_name, FieldID(0)),
+            (strongid_field_name, FieldID(0)),
+            (typename_field_name, FieldID(0)),
+            (fetch_token_field_name, FieldID(0)),
+            (is_fulfilled_field_name, FieldID(0)),
+        ]);
         InMemorySchema {
             query_type: None,
             mutation_type: None,
             subscription_type: None,
             type_map: HashMap::new(),
-            clientid_field: FieldID(0),
-            strongid_field: FieldID(0),
-            typename_field: FieldID(0),
-            fetch_token_field: FieldID(0),
-            is_fulfilled_field: FieldID(0),
-            clientid_field_name: "__id".intern(),
-            strongid_field_name: "strong_id__".intern(),
-            typename_field_name: "__typename".intern(),
-            fetch_token_field_name: "__token".intern(),
-            is_fulfilled_field_name: "is_fulfilled__".intern(),
+            meta_fields,
+            clientid_field_name,
+            strongid_field_name,
+            typename_field_name,
+            fetch_token_field_name,
+            is_fulfilled_field_name,
             string_type: None,
             id_type: None,
             unchecked_argument_type_sentinel: None,
@@ -689,6 +802,7 @@ impl InMemorySchema {
             objects: Vec::new(),
             scalars: Vec::new(),
             unions: Vec::new(),
+            root_field_lookup: None,
         }
     }
 
@@ -777,7 +891,7 @@ impl InMemorySchema {
                     ..
                 }) => {
                     insert_into_type_map(name.value, Type::Object(ObjectID(next_object_id)));
-                    field_count += len_of_option_list(fields);
+                    field_count += len_of_option_list(fields.as_ref());
                     next_object_id += 1;
                 }
                 TypeSystemDefinition::InterfaceTypeDefinition(InterfaceTypeDefinition {
@@ -789,7 +903,7 @@ impl InMemorySchema {
                         name.value,
                         Type::Interface(InterfaceID(next_interface_id)),
                     );
-                    field_count += len_of_option_list(fields);
+                    field_count += len_of_option_list(fields.as_ref());
                     next_interface_id += 1;
                 }
                 TypeSystemDefinition::UnionTypeDefinition(UnionTypeDefinition { name, .. }) => {
@@ -817,19 +931,16 @@ impl InMemorySchema {
                     type_map.insert(name.value, Type::Scalar(ScalarID(next_scalar_id)));
                     next_scalar_id += 1;
                 }
+                // Type extensions don't introduce new entries into the type_map;
+                // they are resolved against existing definitions in `add_definition`.
                 TypeSystemDefinition::ObjectTypeExtension { .. } => {}
                 TypeSystemDefinition::InterfaceTypeExtension { .. } => {}
                 TypeSystemDefinition::EnumTypeExtension { .. } => {}
-                TypeSystemDefinition::SchemaExtension { .. } => {
-                    todo!("SchemaExtension not implemented: {}", definition)
-                }
+                TypeSystemDefinition::SchemaExtension { .. } => {}
                 TypeSystemDefinition::UnionTypeExtension { .. } => {}
-                TypeSystemDefinition::InputObjectTypeExtension { .. } => {
-                    todo!("InputObjectTypeExtension not implemented: {}", definition)
-                }
-                TypeSystemDefinition::ScalarTypeExtension { .. } => {
-                    todo!("ScalarTypeExtension not implemented: {}", definition)
-                }
+                TypeSystemDefinition::InputObjectTypeExtension { .. } => {}
+                TypeSystemDefinition::ScalarTypeExtension { .. } => {}
+                TypeSystemDefinition::DirectiveDefinitionExtension { .. } => {}
             }
         }
 
@@ -851,21 +962,30 @@ impl InMemorySchema {
                 .expect("Missing Boolean type"),
         ));
 
+        let clientid_field_name = "__id".intern();
+        let strongid_field_name = "strong_id__".intern();
+        let typename_field_name = "__typename".intern();
+        let fetch_token_field_name = "__token".intern();
+        let is_fulfilled_field_name = "is_fulfilled__".intern();
+
+        let meta_fields = StringKeyMap::from_iter([
+            (clientid_field_name, FieldID(0)), // dummy value, overwritten later
+            (strongid_field_name, FieldID(0)), // dummy value, overwritten later
+            (typename_field_name, FieldID(0)), // dummy value, overwritten later
+            (fetch_token_field_name, FieldID(0)), // dummy value, overwritten later
+            (is_fulfilled_field_name, FieldID(0)), // dummy value, overwritten later
+        ]);
         let mut schema = InMemorySchema {
             query_type: None,
             mutation_type: None,
             subscription_type: None,
             type_map,
-            clientid_field: FieldID(0), // dummy value, overwritten later
-            strongid_field: FieldID(0), // dummy value, overwritten later
-            typename_field: FieldID(0), // dummy value, overwritten later
-            fetch_token_field: FieldID(0), // dummy value, overwritten later
-            is_fulfilled_field: FieldID(0), // dummy value, overwritten later
-            clientid_field_name: "__id".intern(),
-            strongid_field_name: "strong_id__".intern(),
-            typename_field_name: "__typename".intern(),
-            fetch_token_field_name: "__token".intern(),
-            is_fulfilled_field_name: "is_fulfilled__".intern(),
+            meta_fields,
+            clientid_field_name,
+            strongid_field_name,
+            typename_field_name,
+            fetch_token_field_name,
+            is_fulfilled_field_name,
             string_type: Some(string_type),
             id_type: Some(id_type),
             unchecked_argument_type_sentinel,
@@ -877,18 +997,64 @@ impl InMemorySchema {
             objects: Vec::with_capacity(next_object_id.try_into().unwrap()),
             scalars: Vec::with_capacity(next_scalar_id.try_into().unwrap()),
             unions: Vec::with_capacity(next_union_id.try_into().unwrap()),
+            root_field_lookup: None,
         };
 
-        for document in schema_documents.iter() {
-            for definition in document.0.iter() {
-                schema.add_definition(definition, &document.1.source_location(), false)?;
+        // Converting each server type definition is independent of the others,
+        // so it runs in parallel; adding them, which assigns field IDs, runs in
+        // document order with the rest, exactly as `add_definition` would.
+        let prebuilt: Vec<Option<DiagnosticsResult<PrebuiltDefinition>>> = schema_definitions
+            .par_iter()
+            .map(|(definition, location)| {
+                schema.prebuild_definition(definition, location.source_location())
+            })
+            .collect();
+        let mut extended_field_names = ExtendedFieldNames::new();
+        for ((definition, location), prebuilt) in schema_definitions.iter().zip(prebuilt) {
+            match prebuilt {
+                Some(prebuilt) => schema.add_prebuilt_definition(prebuilt?),
+                None => schema.add_definition_with_field_names(
+                    definition,
+                    &location.source_location(),
+                    false,
+                    &mut extended_field_names,
+                )?,
             }
         }
 
+        // Within the client documents, extensions are applied only after every
+        // client type definition, so an extension may forward-reference a type
+        // defined later in the batch. Unlike a hand-written schema file, the
+        // order of the client documents is not author-controlled: the compiler
+        // concatenates hand-written client schema extensions with the generated
+        // Relay Resolver model types, appending the latter. Without this, an
+        // `extend type <ResolverModel>` could never resolve. Server documents
+        // keep the stricter spec ordering, where the extended type must already
+        // be defined.
+        let mut deferred_client_extensions = Vec::new();
+
         for document in client_schema_documents.iter() {
             for definition in document.0.iter() {
-                schema.add_definition(definition, &document.1.source_location(), true)?;
+                if is_type_system_extension(definition) {
+                    deferred_client_extensions.push((*definition, document.1.source_location()));
+                } else {
+                    schema.add_definition_with_field_names(
+                        definition,
+                        &document.1.source_location(),
+                        true,
+                        &mut extended_field_names,
+                    )?;
+                }
             }
+        }
+
+        for (definition, source_location) in deferred_client_extensions {
+            schema.add_definition_with_field_names(
+                definition,
+                &source_location,
+                true,
+                &mut extended_field_names,
+            )?;
         }
 
         if !duplicate_definitions.is_empty() {
@@ -955,9 +1121,178 @@ impl InMemorySchema {
                 }
             }
         }
+        let diagnostics = schema.validate_non_repeatable_directives();
+        if !diagnostics.is_empty() {
+            return Err(diagnostics);
+        }
+
         schema.load_defaults();
 
         Ok(schema)
+    }
+
+    /// Validates that no non-repeatable directive is applied more than once at
+    /// the same location. The check runs after the whole schema is built so that
+    /// every `DirectiveDefinition` is available (a usage may be parsed before the
+    /// directive it references is defined) and so that base + extension directive
+    /// applications, which are merged into a single list per entity, are all
+    /// considered together.
+    ///
+    /// Undefined directives are skipped: without a definition we cannot know
+    /// whether they are repeatable, and the IR build pass validates those.
+    fn validate_non_repeatable_directives(&self) -> Vec<Diagnostic> {
+        let mut diagnostics = Vec::new();
+
+        for directive in self.directives.values() {
+            self.check_repeated_directives(
+                &directive.directives,
+                directive.name.location,
+                &mut diagnostics,
+            );
+            for argument in directive.arguments.iter() {
+                self.check_repeated_directives(
+                    &argument.directives,
+                    argument.name.location,
+                    &mut diagnostics,
+                );
+            }
+        }
+
+        diagnostics.extend(
+            self.objects
+                .par_chunks(DIRECTIVE_VALIDATION_CHUNK_SIZE)
+                .map(|objects| {
+                    let mut diagnostics = Vec::new();
+                    for object in objects {
+                        self.check_repeated_directives(
+                            &object.directives,
+                            object.name.location,
+                            &mut diagnostics,
+                        );
+                    }
+                    diagnostics
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .flatten(),
+        );
+
+        for interface in &self.interfaces {
+            self.check_repeated_directives(
+                &interface.directives,
+                interface.name.location,
+                &mut diagnostics,
+            );
+        }
+
+        for union in &self.unions {
+            self.check_repeated_directives(
+                &union.directives,
+                union.name.location,
+                &mut diagnostics,
+            );
+        }
+
+        for enum_ in &self.enums {
+            self.check_repeated_directives(
+                &enum_.directives,
+                enum_.name.location,
+                &mut diagnostics,
+            );
+            // `EnumValue` carries no span, so fall back to the enum's location.
+            for value in &enum_.values {
+                self.check_repeated_directives(
+                    &value.directives,
+                    enum_.name.location,
+                    &mut diagnostics,
+                );
+            }
+        }
+
+        for scalar in &self.scalars {
+            self.check_repeated_directives(
+                &scalar.directives,
+                scalar.name.location,
+                &mut diagnostics,
+            );
+        }
+
+        for input_object in &self.input_objects {
+            self.check_repeated_directives(
+                &input_object.directives,
+                input_object.name.location,
+                &mut diagnostics,
+            );
+            for field in input_object.fields.iter() {
+                self.check_repeated_directives(
+                    &field.directives,
+                    field.name.location,
+                    &mut diagnostics,
+                );
+            }
+        }
+
+        diagnostics.extend(
+            self.fields
+                .par_chunks(DIRECTIVE_VALIDATION_CHUNK_SIZE)
+                .map(|fields| {
+                    let mut diagnostics = Vec::new();
+                    for field in fields {
+                        self.check_repeated_directives(
+                            &field.directives,
+                            field.name.location,
+                            &mut diagnostics,
+                        );
+                        for argument in field.arguments.iter() {
+                            self.check_repeated_directives(
+                                &argument.directives,
+                                argument.name.location,
+                                &mut diagnostics,
+                            );
+                        }
+                    }
+                    diagnostics
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .flatten(),
+        );
+
+        diagnostics
+    }
+
+    /// Pushes a `RepeatedNonRepeatableDirective` diagnostic for every applied
+    /// directive in `directives` that is defined, non-repeatable, and seen
+    /// more than once at the same location.
+    fn check_repeated_directives(
+        &self,
+        directives: &[DirectiveValue],
+        location: Location,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        if directives.len() < 2 {
+            return;
+        }
+        // Keep repeated directives in name-sorted order
+        let mut seen: BTreeMap<DirectiveName, usize> = BTreeMap::new();
+        for directive_value in directives {
+            if let Some(directive) = self.get_directive(directive_value.name)
+                && !directive.repeatable
+            {
+                let name = directive_value.name;
+                let seen_count = seen.entry(name).or_insert(0);
+                *seen_count += 1;
+            }
+        }
+
+        for (name, count) in seen {
+            if count > 1 {
+                diagnostics.push(Diagnostic::error(
+                    SchemaError::RepeatedNonRepeatableDirective(name.0, count),
+                    location,
+                ));
+            }
+        }
     }
 
     fn load_defaults(&mut self) {
@@ -975,6 +1310,7 @@ impl InMemorySchema {
     // This is not standard GraphQL behavior, and we might want to remove
     // this at some point.
     fn load_default_root_types(&mut self) {
+        self.root_field_lookup = None;
         if self.query_type.is_none()
             && let Some(Type::Object(id)) = self.type_map.get(&"Query".intern())
         {
@@ -998,7 +1334,10 @@ impl InMemorySchema {
             .get(&"String".intern())
             .expect("Missing String type");
         let typename_field_id = self.fields.len();
-        self.typename_field = FieldID(typename_field_id.try_into().unwrap());
+        self.set_meta_field(
+            self.typename_field_name,
+            FieldID(typename_field_id.try_into().unwrap()),
+        );
         self.fields.push(Field {
             name: WithLocation::generated(self.typename_field_name),
             is_extension: false,
@@ -1014,7 +1353,10 @@ impl InMemorySchema {
     fn load_default_fetch_token_field(&mut self) {
         let id_type = *self.type_map.get(&"ID".intern()).expect("Missing ID type");
         let fetch_token_field_id = self.fields.len();
-        self.fetch_token_field = FieldID(fetch_token_field_id.try_into().unwrap());
+        self.set_meta_field(
+            self.fetch_token_field_name,
+            FieldID(fetch_token_field_id.try_into().unwrap()),
+        );
         self.fields.push(Field {
             name: WithLocation::generated(self.fetch_token_field_name),
             is_extension: false,
@@ -1030,7 +1372,10 @@ impl InMemorySchema {
     fn load_default_clientid_field(&mut self) {
         let id_type = *self.type_map.get(&"ID".intern()).expect("Missing ID type");
         let clientid_field_id = self.fields.len();
-        self.clientid_field = FieldID(clientid_field_id.try_into().unwrap());
+        self.set_meta_field(
+            self.clientid_field_name,
+            FieldID(clientid_field_id.try_into().unwrap()),
+        );
         self.fields.push(Field {
             name: WithLocation::generated(self.clientid_field_name),
             is_extension: true,
@@ -1046,7 +1391,10 @@ impl InMemorySchema {
     fn load_default_strongid_field(&mut self) {
         let id_type = *self.type_map.get(&"ID".intern()).expect("Missing ID type");
         let strongid_field_id = self.fields.len();
-        self.strongid_field = FieldID(strongid_field_id.try_into().unwrap());
+        self.set_meta_field(
+            self.strongid_field_name,
+            FieldID(strongid_field_id.try_into().unwrap()),
+        );
         self.fields.push(Field {
             name: WithLocation::generated(self.strongid_field_name),
             is_extension: true,
@@ -1064,8 +1412,15 @@ impl InMemorySchema {
             .type_map
             .get(&"String".intern())
             .expect("Missing String type");
+        let boolean_type = *self
+            .type_map
+            .get(&"Boolean".intern())
+            .expect("Missing Boolean type");
         let is_fulfilled_field_id = self.fields.len();
-        self.is_fulfilled_field = FieldID(is_fulfilled_field_id.try_into().unwrap());
+        self.set_meta_field(
+            self.is_fulfilled_field_name,
+            FieldID(is_fulfilled_field_id.try_into().unwrap()),
+        );
         self.fields.push(Field {
             name: WithLocation::generated(self.is_fulfilled_field_name),
             is_extension: true,
@@ -1076,7 +1431,7 @@ impl InMemorySchema {
                 description: None,
                 directives: Default::default(),
             }]),
-            type_: TypeReference::NonNull(Box::new(TypeReference::Named(string_type))),
+            type_: TypeReference::NonNull(Box::new(TypeReference::Named(boolean_type))),
             directives: Vec::new(),
             parent_type: None,
             description: None,
@@ -1188,75 +1543,267 @@ impl InMemorySchema {
         Ok(())
     }
 
+    /// The type a server type definition adds, built without touching the
+    /// schema; `None` for definitions `add_definition` must handle in order
+    /// (schema and directive definitions, and extensions).
+    fn prebuild_definition(
+        &self,
+        definition: &TypeSystemDefinition,
+        location_key: SourceLocationKey,
+    ) -> Option<DiagnosticsResult<PrebuiltDefinition>> {
+        let named = |name: &Identifier| Location::new(location_key, name.span);
+        Some(match definition {
+            TypeSystemDefinition::ObjectTypeDefinition(ObjectTypeDefinition {
+                name,
+                interfaces,
+                fields,
+                directives,
+                ..
+            }) => {
+                let interfaces = self.prebuild_interface_ids(interfaces)?;
+                self.prebuild_fields(fields.as_ref(), location_key)
+                    .map(|fields| {
+                        PrebuiltDefinition::Object(
+                            Object {
+                                name: WithLocation::new(named(name), ObjectName(name.value)),
+                                fields: Vec::new(),
+                                is_extension: false,
+                                interfaces,
+                                directives: self.build_directive_values(directives),
+                                description: None,
+                                hack_source: None,
+                            },
+                            fields,
+                        )
+                    })
+            }
+            TypeSystemDefinition::InterfaceTypeDefinition(InterfaceTypeDefinition {
+                name,
+                interfaces,
+                directives,
+                fields,
+                ..
+            }) => {
+                let interfaces = self.prebuild_interface_ids(interfaces)?;
+                self.prebuild_fields(fields.as_ref(), location_key)
+                    .map(|fields| {
+                        PrebuiltDefinition::Interface(
+                            Interface {
+                                name: WithLocation::new(named(name), InterfaceName(name.value)),
+                                implementing_interfaces: vec![],
+                                implementing_objects: vec![],
+                                is_extension: false,
+                                fields: Vec::new(),
+                                directives: self.build_directive_values(directives),
+                                interfaces,
+                                description: None,
+                                hack_source: None,
+                            },
+                            fields,
+                        )
+                    })
+            }
+            TypeSystemDefinition::UnionTypeDefinition(UnionTypeDefinition {
+                name,
+                directives,
+                members,
+                ..
+            }) => members
+                .iter()
+                .map(|name| self.build_object_id(name.value))
+                .collect::<DiagnosticsResult<Vec<_>>>()
+                .map(|members| {
+                    PrebuiltDefinition::Union(Union {
+                        name: WithLocation::new(named(name), UnionName(name.value)),
+                        is_extension: false,
+                        members,
+                        directives: self.build_directive_values(directives),
+                        description: None,
+                        hack_source: None,
+                    })
+                }),
+            TypeSystemDefinition::InputObjectTypeDefinition(InputObjectTypeDefinition {
+                name,
+                fields,
+                directives,
+                ..
+            }) => self
+                .build_arguments(fields.as_ref(), location_key)
+                .map(|fields| {
+                    PrebuiltDefinition::InputObject(InputObject {
+                        name: WithLocation::new(named(name), InputObjectName(name.value)),
+                        fields,
+                        directives: self.build_directive_values(directives),
+                        description: None,
+                        hack_source: None,
+                    })
+                }),
+            TypeSystemDefinition::EnumTypeDefinition(EnumTypeDefinition {
+                name,
+                directives,
+                values,
+                ..
+            }) => Ok(PrebuiltDefinition::Enum(Enum {
+                name: WithLocation::new(named(name), EnumName(name.value)),
+                is_extension: false,
+                values: values.as_ref().map_or_else(Vec::new, |values| {
+                    values
+                        .items
+                        .iter()
+                        .map(|enum_def| EnumValue {
+                            value: enum_def.name.value,
+                            directives: self.build_directive_values(&enum_def.directives),
+                            description: enum_def.description.as_ref().map(|d| d.value),
+                        })
+                        .collect()
+                }),
+                directives: self.build_directive_values(directives),
+                description: None,
+                hack_source: None,
+            })),
+            TypeSystemDefinition::ScalarTypeDefinition(ScalarTypeDefinition {
+                name,
+                directives,
+                ..
+            }) => Ok(PrebuiltDefinition::Scalar(Scalar {
+                name: WithLocation::new(named(name), ScalarName(name.value)),
+                is_extension: false,
+                directives: self.build_directive_values(directives),
+                description: None,
+                hack_source: None,
+            })),
+            _ => return None,
+        })
+    }
+
+    /// The interface IDs of `names`, or `None` if one isn't an interface: its
+    /// error points at the other type's location, which isn't known until the
+    /// types are added, so `add_definition` reports it.
+    fn prebuild_interface_ids(&self, names: &[Identifier]) -> Option<Vec<InterfaceID>> {
+        names
+            .iter()
+            .map(|name| match self.type_map.get(&name.value) {
+                Some(Type::Interface(id)) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `build_fields` without adding the fields, whose parent is set when
+    /// they are added.
+    fn prebuild_fields(
+        &self,
+        field_defs: Option<&List<FieldDefinition>>,
+        field_location_key: SourceLocationKey,
+    ) -> DiagnosticsResult<Vec<Field>> {
+        let Some(field_defs) = field_defs else {
+            return Ok(Vec::new());
+        };
+        let prebuild_field = |field_def: &FieldDefinition| {
+            Ok(Field {
+                name: WithLocation::new(
+                    Location::new(field_location_key, field_def.name.span),
+                    field_def.name.value,
+                ),
+                is_extension: false,
+                arguments: self
+                    .build_arguments(field_def.arguments.as_ref(), field_location_key)?,
+                type_: self.build_type_reference(&field_def.type_, field_location_key)?,
+                directives: self.build_directive_values(&field_def.directives),
+                parent_type: None,
+                description: field_def.description.as_ref().map(|desc| desc.value),
+                hack_source: field_def
+                    .hack_source
+                    .as_ref()
+                    .map(|hack_source| hack_source.value),
+            })
+        };
+        if field_defs.items.len() < PARALLEL_PREBUILD_MIN_FIELDS {
+            return field_defs.items.iter().map(prebuild_field).collect();
+        }
+        // Root types can have 100k+ fields. Collecting the results before the
+        // `Result` keeps the first error in field order.
+        field_defs
+            .items
+            .par_iter()
+            .map(prebuild_field)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    fn add_prebuilt_definition(&mut self, prebuilt: PrebuiltDefinition) {
+        match prebuilt {
+            PrebuiltDefinition::Object(mut object, fields) => {
+                let parent_type = Some(Type::Object(ObjectID(self.objects.len() as u32)));
+                object.fields = self.add_prebuilt_fields(fields, parent_type);
+                self.objects.push(object);
+            }
+            PrebuiltDefinition::Interface(mut interface, fields) => {
+                let parent_type = Some(Type::Interface(InterfaceID(self.interfaces.len() as u32)));
+                interface.fields = self.add_prebuilt_fields(fields, parent_type);
+                self.interfaces.push(interface);
+            }
+            PrebuiltDefinition::Union(union) => self.unions.push(union),
+            PrebuiltDefinition::InputObject(input_object) => self.input_objects.push(input_object),
+            PrebuiltDefinition::Enum(enum_) => self.enums.push(enum_),
+            PrebuiltDefinition::Scalar(scalar) => self.scalars.push(scalar),
+        }
+    }
+
+    fn add_prebuilt_fields(
+        &mut self,
+        fields: Vec<Field>,
+        parent_type: Option<Type>,
+    ) -> Vec<FieldID> {
+        fields
+            .into_iter()
+            .map(|field| {
+                self.build_field(Field {
+                    parent_type,
+                    ..field
+                })
+            })
+            .collect()
+    }
+
     fn add_definition(
         &mut self,
         definition: &TypeSystemDefinition,
         location_key: &SourceLocationKey,
         is_extension: bool,
     ) -> DiagnosticsResult<()> {
+        self.add_definition_with_field_names(
+            definition,
+            location_key,
+            is_extension,
+            &mut ExtendedFieldNames::new(),
+        )
+    }
+
+    /// `add_definition`, reusing the field names of types that earlier
+    /// definitions extended. Root types can have 100k+ fields and many
+    /// extensions, so collecting their names for every extension is costly.
+    fn add_definition_with_field_names(
+        &mut self,
+        definition: &TypeSystemDefinition,
+        location_key: &SourceLocationKey,
+        is_extension: bool,
+        extended_field_names: &mut ExtendedFieldNames,
+    ) -> DiagnosticsResult<()> {
+        self.root_field_lookup = None;
         match definition {
             TypeSystemDefinition::SchemaDefinition(SchemaDefinition {
                 operation_types, ..
             }) => {
-                for OperationTypeDefinition {
-                    operation, type_, ..
-                } in &operation_types.items
-                {
-                    let operation_id = self.build_object_id(type_.value)?;
-                    match operation {
-                        OperationType::Query => {
-                            if let Some(prev_query_type) = self.query_type {
-                                return Err(vec![Diagnostic::error(
-                                    SchemaError::DuplicateOperationDefinition(
-                                        operation.to_string(),
-                                        type_.value,
-                                        expect_object_type_name(&self.type_map, prev_query_type),
-                                    ),
-                                    Location::new(*location_key, type_.span),
-                                )]);
-                            } else {
-                                self.query_type = Some(operation_id);
-                            }
-                        }
-                        OperationType::Mutation => {
-                            if let Some(prev_mutation_type) = self.mutation_type {
-                                return Err(vec![Diagnostic::error(
-                                    SchemaError::DuplicateOperationDefinition(
-                                        operation.to_string(),
-                                        type_.value,
-                                        expect_object_type_name(&self.type_map, prev_mutation_type),
-                                    ),
-                                    Location::new(*location_key, type_.span),
-                                )]);
-                            } else {
-                                self.mutation_type = Some(operation_id);
-                            }
-                        }
-                        OperationType::Subscription => {
-                            if let Some(prev_subscription_type) = self.subscription_type {
-                                return Err(vec![Diagnostic::error(
-                                    SchemaError::DuplicateOperationDefinition(
-                                        operation.to_string(),
-                                        type_.value,
-                                        expect_object_type_name(
-                                            &self.type_map,
-                                            prev_subscription_type,
-                                        ),
-                                    ),
-                                    Location::new(*location_key, type_.span),
-                                )]);
-                            } else {
-                                self.subscription_type = Some(operation_id);
-                            }
-                        }
-                    }
-                }
+                self.add_operation_types(&operation_types.items, location_key)?;
             }
             TypeSystemDefinition::DirectiveDefinition(DirectiveDefinition {
                 name,
                 arguments,
                 repeatable,
                 locations,
+                directives,
                 description,
                 hack_source,
                 ..
@@ -1271,7 +1818,11 @@ impl InMemorySchema {
                         )]);
                     }
                 }
-                let arguments = self.build_arguments(arguments, *location_key)?;
+                let arguments = self.build_arguments(arguments.as_ref(), *location_key)?;
+                // Retain every applied directive (including duplicates) so the
+                // post-build validation pass can detect a non-repeatable
+                // directive applied more than once.
+                let directive_values = self.build_directive_values(directives);
                 self.directives.insert(
                     DirectiveName(name.value),
                     Directive {
@@ -1283,10 +1834,32 @@ impl InMemorySchema {
                         locations: locations.clone(),
                         repeatable: *repeatable,
                         is_extension,
+                        directives: directive_values,
                         description: description.as_ref().map(|node| node.value),
                         hack_source: hack_source.as_ref().map(|node| node.value),
                     },
                 );
+            }
+            TypeSystemDefinition::DirectiveDefinitionExtension(DirectiveDefinitionExtension {
+                name,
+                directives,
+                ..
+            }) => {
+                let directive_values = self.build_directive_values(directives);
+                match self.directives.get_mut(&DirectiveName(name.value)) {
+                    Some(directive) => {
+                        // Retain duplicates so the post-build validation pass can
+                        // detect a non-repeatable directive re-applied by an
+                        // extension.
+                        directive.directives.extend(directive_values);
+                    }
+                    None => {
+                        return Err(vec![Diagnostic::error(
+                            SchemaError::ExtendUndefinedDirective(name.value),
+                            Location::new(*location_key, name.span),
+                        )]);
+                    }
+                }
             }
             TypeSystemDefinition::ObjectTypeDefinition(ObjectTypeDefinition {
                 name,
@@ -1298,13 +1871,13 @@ impl InMemorySchema {
                 let parent_id = Type::Object(ObjectID(self.objects.len() as u32));
                 let fields = if is_extension {
                     self.build_extend_fields(
-                        fields,
-                        &mut HashMap::with_capacity(len_of_option_list(fields)),
+                        fields.as_ref(),
+                        &mut HashMap::with_capacity(len_of_option_list(fields.as_ref())),
                         *location_key,
                         Some(parent_id),
                     )?
                 } else {
-                    self.build_fields(fields, *location_key, Some(parent_id))?
+                    self.build_fields(fields.as_ref(), *location_key, Some(parent_id))?
                 };
                 let interfaces = interfaces
                     .iter()
@@ -1334,13 +1907,13 @@ impl InMemorySchema {
                 let parent_id = Type::Interface(InterfaceID(self.interfaces.len() as u32));
                 let fields = if is_extension {
                     self.build_extend_fields(
-                        fields,
-                        &mut HashMap::with_capacity(len_of_option_list(fields)),
+                        fields.as_ref(),
+                        &mut HashMap::with_capacity(len_of_option_list(fields.as_ref())),
                         *location_key,
                         Some(parent_id),
                     )?
                 } else {
-                    self.build_fields(fields, *location_key, Some(parent_id))?
+                    self.build_fields(fields.as_ref(), *location_key, Some(parent_id))?
                 };
                 let interfaces = interfaces
                     .iter()
@@ -1391,7 +1964,7 @@ impl InMemorySchema {
                 directives,
                 ..
             }) => {
-                let fields = self.build_arguments(fields, *location_key)?;
+                let fields = self.build_arguments(fields.as_ref(), *location_key)?;
                 let directives = self.build_directive_values(directives);
                 self.input_objects.push(InputObject {
                     name: WithLocation::new(
@@ -1470,16 +2043,18 @@ impl InMemorySchema {
                         )]
                     })?;
 
-                    let field_ids = &obj.fields;
-                    let mut existing_fields =
-                        HashMap::with_capacity(field_ids.len() + len_of_option_list(fields));
-                    for field_id in field_ids {
-                        let field_name = self.fields[field_id.as_usize()].name;
-                        existing_fields.insert(field_name.item, field_name.location);
-                    }
+                    let existing_fields = extended_field_names
+                        .entry(Type::Object(id))
+                        .or_insert_with(|| {
+                            field_names(
+                                &self.fields,
+                                &obj.fields,
+                                len_of_option_list(fields.as_ref()),
+                            )
+                        });
                     let client_fields = self.build_extend_fields(
-                        fields,
-                        &mut existing_fields,
+                        fields.as_ref(),
+                        existing_fields,
                         *location_key,
                         Some(Type::Object(id)),
                     )?;
@@ -1504,10 +2079,7 @@ impl InMemorySchema {
                     );
 
                     let built_directives = self.build_directive_values(directives);
-                    extend_without_duplicates(
-                        &mut self.objects[index].directives,
-                        built_directives,
-                    );
+                    self.objects[index].directives.extend(built_directives);
                 }
                 _ => {
                     return Err(vec![Diagnostic::error(
@@ -1531,16 +2103,18 @@ impl InMemorySchema {
                             Location::new(*location_key, name.span),
                         )]
                     })?;
-                    let field_ids = &interface.fields;
-                    let mut existing_fields =
-                        HashMap::with_capacity(field_ids.len() + len_of_option_list(fields));
-                    for field_id in field_ids {
-                        let field_name = self.fields[field_id.as_usize()].name;
-                        existing_fields.insert(field_name.item, field_name.location);
-                    }
+                    let existing_fields = extended_field_names
+                        .entry(Type::Interface(id))
+                        .or_insert_with(|| {
+                            field_names(
+                                &self.fields,
+                                &interface.fields,
+                                len_of_option_list(fields.as_ref()),
+                            )
+                        });
                     let client_fields = self.build_extend_fields(
-                        fields,
-                        &mut existing_fields,
+                        fields.as_ref(),
+                        existing_fields,
                         *location_key,
                         Some(Type::Interface(id)),
                     )?;
@@ -1556,10 +2130,7 @@ impl InMemorySchema {
                     );
 
                     let built_directives = self.build_directive_values(directives);
-                    extend_without_duplicates(
-                        &mut self.interfaces[index].directives,
-                        built_directives,
-                    );
+                    self.interfaces[index].directives.extend(built_directives);
                 }
                 _ => {
                     return Err(vec![Diagnostic::error(
@@ -1601,10 +2172,7 @@ impl InMemorySchema {
                             );
                         }
                         let built_directives = self.build_directive_values(directives);
-                        extend_without_duplicates(
-                            &mut self.enums[index].directives,
-                            built_directives,
-                        );
+                        self.enums[index].directives.extend(built_directives);
                     }
                     _ => {
                         return Err(vec![Diagnostic::error(
@@ -1614,7 +2182,15 @@ impl InMemorySchema {
                     }
                 }
             }
-            TypeSystemDefinition::SchemaExtension { .. } => todo!("SchemaExtension"),
+            TypeSystemDefinition::SchemaExtension(SchemaExtension {
+                operation_types, ..
+            }) => {
+                // Schema-level directives have no storage in `InMemorySchema`
+                // (mirroring `SchemaDefinition`), so only operation types are applied.
+                if let Some(operation_types) = operation_types {
+                    self.add_operation_types(&operation_types.items, location_key)?;
+                }
+            }
 
             TypeSystemDefinition::UnionTypeExtension(UnionTypeExtension {
                 name,
@@ -1637,7 +2213,7 @@ impl InMemorySchema {
                     extend_without_duplicates(&mut self.unions[index].members, client_members);
 
                     let built_directives = self.build_directive_values(directives);
-                    extend_without_duplicates(&mut self.unions[index].directives, built_directives);
+                    self.unions[index].directives.extend(built_directives);
                 }
                 _ => {
                     return Err(vec![Diagnostic::error(
@@ -1646,15 +2222,141 @@ impl InMemorySchema {
                     )]);
                 }
             },
-            TypeSystemDefinition::InputObjectTypeExtension { .. } => {
-                todo!("InputObjectTypeExtension")
-            }
-            TypeSystemDefinition::ScalarTypeExtension { .. } => todo!("ScalarTypeExtension"),
+            TypeSystemDefinition::InputObjectTypeExtension(InputObjectTypeExtension {
+                name,
+                fields,
+                directives,
+                ..
+            }) => match self.type_map.get(&name.value).cloned() {
+                Some(Type::InputObject(id)) => {
+                    let index = id.as_usize();
+                    let input_object = self.input_objects.get(index).ok_or_else(|| {
+                        vec![Diagnostic::error(
+                            SchemaError::ExtendUndefinedType(name.value),
+                            Location::new(*location_key, name.span),
+                        )]
+                    })?;
+                    let mut existing_fields: HashMap<StringKey, Location> = input_object
+                        .fields
+                        .iter()
+                        .map(|field| (field.name.item.0, field.name.location))
+                        .collect();
+                    let client_fields = self.build_arguments(fields.as_ref(), *location_key)?;
+                    for field in client_fields.iter() {
+                        let field_name = field.name.item.0;
+                        if let Some(prev_location) =
+                            existing_fields.insert(field_name, field.name.location)
+                        {
+                            return Err(vec![
+                                Diagnostic::error(
+                                    SchemaError::DuplicateField(field_name),
+                                    field.name.location,
+                                )
+                                .annotate("previously defined here", prev_location),
+                            ]);
+                        }
+                    }
+                    self.input_objects[index].fields.0.extend(client_fields);
+
+                    let built_directives = self.build_directive_values(directives);
+                    self.input_objects[index]
+                        .directives
+                        .extend(built_directives);
+                }
+                _ => {
+                    return Err(vec![Diagnostic::error(
+                        SchemaError::ExtendUndefinedType(name.value),
+                        Location::new(*location_key, name.span),
+                    )]);
+                }
+            },
+            TypeSystemDefinition::ScalarTypeExtension(ScalarTypeExtension {
+                name,
+                directives,
+                ..
+            }) => match self.type_map.get(&name.value).cloned() {
+                Some(Type::Scalar(id)) => {
+                    let index = id.as_usize();
+                    self.scalars.get(index).ok_or_else(|| {
+                        vec![Diagnostic::error(
+                            SchemaError::ExtendUndefinedType(name.value),
+                            Location::new(*location_key, name.span),
+                        )]
+                    })?;
+                    let built_directives = self.build_directive_values(directives);
+                    self.scalars[index].directives.extend(built_directives);
+                }
+                _ => {
+                    return Err(vec![Diagnostic::error(
+                        SchemaError::ExtendUndefinedType(name.value),
+                        Location::new(*location_key, name.span),
+                    )]);
+                }
+            },
         }
         Ok(())
     }
 
-    fn build_object_id(&mut self, name: StringKey) -> DiagnosticsResult<ObjectID> {
+    fn add_operation_types(
+        &mut self,
+        operation_types: &[OperationTypeDefinition],
+        location_key: &SourceLocationKey,
+    ) -> DiagnosticsResult<()> {
+        self.root_field_lookup = None;
+        for OperationTypeDefinition {
+            operation, type_, ..
+        } in operation_types
+        {
+            let operation_id = self.build_object_id(type_.value)?;
+            match operation {
+                OperationType::Query => {
+                    if let Some(prev_query_type) = self.query_type {
+                        return Err(vec![Diagnostic::error(
+                            SchemaError::DuplicateOperationDefinition(
+                                operation.to_string(),
+                                type_.value,
+                                expect_object_type_name(&self.type_map, prev_query_type),
+                            ),
+                            Location::new(*location_key, type_.span),
+                        )]);
+                    } else {
+                        self.query_type = Some(operation_id);
+                    }
+                }
+                OperationType::Mutation => {
+                    if let Some(prev_mutation_type) = self.mutation_type {
+                        return Err(vec![Diagnostic::error(
+                            SchemaError::DuplicateOperationDefinition(
+                                operation.to_string(),
+                                type_.value,
+                                expect_object_type_name(&self.type_map, prev_mutation_type),
+                            ),
+                            Location::new(*location_key, type_.span),
+                        )]);
+                    } else {
+                        self.mutation_type = Some(operation_id);
+                    }
+                }
+                OperationType::Subscription => {
+                    if let Some(prev_subscription_type) = self.subscription_type {
+                        return Err(vec![Diagnostic::error(
+                            SchemaError::DuplicateOperationDefinition(
+                                operation.to_string(),
+                                type_.value,
+                                expect_object_type_name(&self.type_map, prev_subscription_type),
+                            ),
+                            Location::new(*location_key, type_.span),
+                        )]);
+                    } else {
+                        self.subscription_type = Some(operation_id);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn build_object_id(&self, name: StringKey) -> DiagnosticsResult<ObjectID> {
         match self.type_map.get(&name) {
             Some(Type::Object(id)) => Ok(*id),
             Some(non_object_type) => todo_add_location(SchemaError::ExpectedObjectReference(
@@ -1666,7 +2368,7 @@ impl InMemorySchema {
     }
 
     fn build_interface_id(
-        &mut self,
+        &self,
         name: &Identifier,
         location_key: &SourceLocationKey,
     ) -> DiagnosticsResult<InterfaceID> {
@@ -1700,7 +2402,7 @@ impl InMemorySchema {
 
     fn build_fields(
         &mut self,
-        field_defs: &Option<List<FieldDefinition>>,
+        field_defs: Option<&List<FieldDefinition>>,
         field_location_key: SourceLocationKey,
         parent_type: Option<Type>,
     ) -> DiagnosticsResult<Vec<FieldID>> {
@@ -1710,7 +2412,7 @@ impl InMemorySchema {
                 .iter()
                 .map(|field_def| {
                     let arguments =
-                        self.build_arguments(&field_def.arguments, field_location_key)?;
+                        self.build_arguments(field_def.arguments.as_ref(), field_location_key)?;
                     let type_ = self.build_type_reference(&field_def.type_, field_location_key)?;
                     let directives = self.build_directive_values(&field_def.directives);
                     let description = field_def.description.as_ref().map(|desc| desc.value);
@@ -1740,7 +2442,7 @@ impl InMemorySchema {
 
     fn build_extend_fields(
         &mut self,
-        field_defs: &Option<List<FieldDefinition>>,
+        field_defs: Option<&List<FieldDefinition>>,
         existing_fields: &mut HashMap<StringKey, Location>,
         source_location_key: SourceLocationKey,
         parent_type: Option<Type>,
@@ -1756,7 +2458,8 @@ impl InMemorySchema {
                             .annotate("previously defined here", prev_location),
                     ]);
                 }
-                let arguments = self.build_arguments(&field_def.arguments, source_location_key)?;
+                let arguments =
+                    self.build_arguments(field_def.arguments.as_ref(), source_location_key)?;
                 let directives = self.build_directive_values(&field_def.directives);
                 let type_ = self.build_type_reference(&field_def.type_, source_location_key)?;
                 let description = field_def.description.as_ref().map(|desc| desc.value);
@@ -1782,8 +2485,8 @@ impl InMemorySchema {
     }
 
     fn build_arguments(
-        &mut self,
-        arg_defs: &Option<List<InputValueDefinition>>,
+        &self,
+        arg_defs: Option<&List<InputValueDefinition>>,
         source_location_key: SourceLocationKey,
     ) -> DiagnosticsResult<ArgumentDefinitions> {
         if let Some(arg_defs) = arg_defs {
@@ -1815,7 +2518,7 @@ impl InMemorySchema {
     }
 
     fn build_input_object_reference(
-        &mut self,
+        &self,
         ast_type: &TypeAnnotation,
     ) -> DiagnosticsResult<TypeReference<Type>> {
         Ok(match ast_type {
@@ -1845,7 +2548,7 @@ impl InMemorySchema {
     }
 
     fn build_type_reference(
-        &mut self,
+        &self,
         ast_type: &TypeAnnotation,
         source_location: SourceLocationKey,
     ) -> DiagnosticsResult<TypeReference<Type>> {
@@ -1867,7 +2570,7 @@ impl InMemorySchema {
         })
     }
 
-    fn build_directive_values(&mut self, directives: &[ConstantDirective]) -> Vec<DirectiveValue> {
+    fn build_directive_values(&self, directives: &[ConstantDirective]) -> Vec<DirectiveValue> {
         directives
             .iter()
             .map(|directive| {
@@ -1916,8 +2619,33 @@ fn extend_without_duplicates<T: PartialEq>(
     }
 }
 
-fn len_of_option_list<T>(option_list: &Option<List<T>>) -> usize {
-    option_list.as_ref().map_or(0, |list| list.items.len())
+/// `InMemorySchema::build_impl` applies every *client* type definition before any
+/// client type extension, so an extension may forward-reference a type defined
+/// later in the batch. Exhaustive on purpose: a new `TypeSystemDefinition` variant
+/// must be classified here rather than silently defaulting to "definition".
+fn is_type_system_extension(definition: &TypeSystemDefinition) -> bool {
+    match definition {
+        TypeSystemDefinition::SchemaExtension(_)
+        | TypeSystemDefinition::EnumTypeExtension(_)
+        | TypeSystemDefinition::InterfaceTypeExtension(_)
+        | TypeSystemDefinition::ObjectTypeExtension(_)
+        | TypeSystemDefinition::UnionTypeExtension(_)
+        | TypeSystemDefinition::InputObjectTypeExtension(_)
+        | TypeSystemDefinition::ScalarTypeExtension(_)
+        | TypeSystemDefinition::DirectiveDefinitionExtension(_) => true,
+        TypeSystemDefinition::SchemaDefinition(_)
+        | TypeSystemDefinition::EnumTypeDefinition(_)
+        | TypeSystemDefinition::InterfaceTypeDefinition(_)
+        | TypeSystemDefinition::ObjectTypeDefinition(_)
+        | TypeSystemDefinition::UnionTypeDefinition(_)
+        | TypeSystemDefinition::InputObjectTypeDefinition(_)
+        | TypeSystemDefinition::ScalarTypeDefinition(_)
+        | TypeSystemDefinition::DirectiveDefinition(_) => false,
+    }
+}
+
+fn len_of_option_list<T>(option_list: Option<&List<T>>) -> usize {
+    option_list.map_or(0, |list| list.items.len())
 }
 
 fn expect_object_type_name(type_map: &TypeMap, object_id: ObjectID) -> StringKey {
@@ -1929,6 +2657,40 @@ fn expect_object_type_name(type_map: &TypeMap, object_id: ObjectID) -> StringKey
         })
         .expect("Missing object in type_map")
         .0
+}
+
+/// Field lists at least this long are prebuilt in parallel.
+const PARALLEL_PREBUILD_MIN_FIELDS: usize = 1024;
+
+/// Objects and fields are checked for repeated directives in parallel chunks
+/// of this size. Diagnostics are collected per chunk and kept in schema order.
+const DIRECTIVE_VALIDATION_CHUNK_SIZE: usize = 4096;
+
+/// The names and locations of the fields of each type extended so far.
+type ExtendedFieldNames = HashMap<Type, HashMap<StringKey, Location>>;
+
+fn field_names(
+    fields: &[Field],
+    field_ids: &[FieldID],
+    additional: usize,
+) -> HashMap<StringKey, Location> {
+    let mut names = HashMap::with_capacity(field_ids.len() + additional);
+    for field_id in field_ids {
+        let field_name = fields[field_id.as_usize()].name;
+        names.insert(field_name.item, field_name.location);
+    }
+    names
+}
+
+/// A server type definition built by `InMemorySchema::prebuild_definition`,
+/// with an object's or interface's fields not yet added.
+enum PrebuiltDefinition {
+    Object(Object, Vec<Field>),
+    Interface(Interface, Vec<Field>),
+    Union(Union),
+    InputObject(InputObject),
+    Enum(Enum),
+    Scalar(Scalar),
 }
 
 #[cfg(test)]
@@ -2054,5 +2816,636 @@ mod tests {
             interface.implementing_objects.len() == 1,
             "ITunes should have an implementing object"
         );
+    }
+
+    /// The `is_fulfilled__` meta-field must be typed as
+    /// `is_fulfilled__(name: String!): Boolean!`. This has to stay in sync with
+    /// the FlatBuffer backend (`IS_FULFILLED_FIELD_ID` in
+    /// `flatbuffer/wrapper.rs`); if the two backends disagree, consumers that
+    /// switch schema input format (e.g. flatbuffer client schema vs
+    /// `--schema-targets-file` target_nodes) get a divergent runtime schema for
+    /// this field, which breaks nullable/abstract type-spread fulfillment.
+    #[test]
+    fn test_is_fulfilled_field_returns_boolean() {
+        let sdl = "
+            type Query { me: Query }
+            scalar Boolean
+            scalar String
+            scalar ID
+        ";
+        let schema = InMemorySchema::build(
+            &[graphql_syntax::parse_schema_document(sdl, SourceLocationKey::generated()).unwrap()],
+            &[],
+        )
+        .expect("schema should build");
+
+        let field = schema.field(schema.is_fulfilled_field());
+
+        // Return type must be Boolean! (NonNull Boolean).
+        let return_named = field.type_.inner();
+        assert_eq!(
+            schema.get_type_name(return_named).lookup(),
+            "Boolean",
+            "is_fulfilled__ must return Boolean!, not String! (must match FlatBuffer backend)"
+        );
+        assert!(
+            matches!(field.type_, TypeReference::NonNull(_)),
+            "is_fulfilled__ return type must be NonNull"
+        );
+
+        // The `name` argument stays String!.
+        let name_arg = field
+            .arguments
+            .named(ArgumentName("name".intern()))
+            .expect("is_fulfilled__ should have a `name` argument");
+        assert_eq!(
+            schema.get_type_name(name_arg.type_.inner()).lookup(),
+            "String",
+            "is_fulfilled__ `name` argument must be String!"
+        );
+    }
+
+    fn build_test_schema(sdl: &str) -> InMemorySchema {
+        let sdl = format!("{sdl}\nscalar Boolean\nscalar ID\nscalar String");
+        InMemorySchema::build(
+            &[
+                graphql_syntax::parse_schema_document(&sdl, SourceLocationKey::generated())
+                    .unwrap(),
+            ],
+            &[],
+        )
+        .expect("schema should build")
+    }
+
+    fn object_id(schema: &InMemorySchema, name: &str) -> ObjectID {
+        match schema.get_type(name.intern()) {
+            Some(Type::Object(id)) => id,
+            other => panic!("expected object type {name}, got {other:?}"),
+        }
+    }
+
+    fn renamed_field(schema: &InMemorySchema, id: FieldID, name: &str) -> Field {
+        Field {
+            name: WithLocation::generated(name.intern()),
+            ..schema.field(id).clone()
+        }
+    }
+
+    /// Every object/interface field name, plus an absent name and a meta
+    /// field, resolves the same with and without the root lookup.
+    fn assert_lookup_matches_linear_scan(finalized: &InMemorySchema, linear: &InMemorySchema) {
+        let parents =
+            linear
+                .objects
+                .iter()
+                .enumerate()
+                .map(|(i, object)| (Type::Object(ObjectID(i as u32)), &object.fields))
+                .chain(linear.interfaces.iter().enumerate().map(|(i, interface)| {
+                    (Type::Interface(InterfaceID(i as u32)), &interface.fields)
+                }));
+        for (parent, field_ids) in parents {
+            let names = field_ids
+                .iter()
+                .map(|id| linear.field(*id).name.item)
+                .chain(["absent".intern(), "__typename".intern()]);
+            for name in names {
+                assert_eq!(
+                    finalized.named_field(parent, name),
+                    linear.named_field(parent, name),
+                    "lookup of {name} on {parent:?} should match the linear scan"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_root_field_lookup_matches_linear_scan() {
+        let linear = build_test_schema(
+            "
+            schema { query: RootQuery mutation: RootMutation }
+            type RootQuery { a: String b: Other }
+            type RootMutation { c: String }
+            type Other implements Node { id: ID a: String }
+            interface Node { id: ID }
+            ",
+        );
+        let mut finalized = linear.clone();
+        finalized.finalize_root_field_lookup();
+
+        let lookup = finalized
+            .root_field_lookup
+            .as_ref()
+            .expect("lookup should be built");
+        assert_eq!(
+            lookup.len(),
+            2,
+            "only the query and mutation roots should be indexed"
+        );
+        assert_lookup_matches_linear_scan(&finalized, &linear);
+    }
+
+    #[test]
+    fn test_root_field_lookup_shared_root_is_indexed_once() {
+        let mut schema = build_test_schema(
+            "
+            schema { query: Root mutation: Root }
+            type Root { a: String }
+            ",
+        );
+        schema.finalize_root_field_lookup();
+
+        let root = object_id(&schema, "Root");
+        let lookup = schema
+            .root_field_lookup
+            .as_ref()
+            .expect("lookup should be built");
+        assert_eq!(lookup.len(), 1, "a shared root should have one entry");
+        assert!(lookup.contains_key(&root));
+    }
+
+    #[test]
+    fn test_root_field_lookup_keeps_first_duplicate_and_shared_fields() {
+        let mut schema = build_test_schema(
+            "
+            type Query { a: String }
+            type Other { shared: String }
+            ",
+        );
+        let query = object_id(&schema, "Query");
+        let other = object_id(&schema, "Other");
+        let first_a = schema
+            .named_field(Type::Object(query), "a".intern())
+            .unwrap();
+        let second_a = schema
+            .add_field(renamed_field(&schema, first_a, "a"))
+            .unwrap();
+        schema.add_field_to_object(query, second_a).unwrap();
+        let shared = schema
+            .named_field(Type::Object(other), "shared".intern())
+            .unwrap();
+        schema.add_field_to_object(query, shared).unwrap();
+        let linear = schema.clone();
+
+        schema.finalize_root_field_lookup();
+
+        assert_eq!(
+            schema.named_field(Type::Object(query), "a".intern()),
+            Some(first_a),
+            "the first field with a duplicate name should win"
+        );
+        assert_eq!(
+            schema.named_field(Type::Object(query), "shared".intern()),
+            Some(shared)
+        );
+        assert_lookup_matches_linear_scan(&schema, &linear);
+    }
+
+    #[test]
+    fn test_root_field_lookup_covered_empty_root() {
+        let mut schema = build_test_schema(
+            "
+            type Query { a: String }
+            ",
+        );
+        let query = object_id(&schema, "Query");
+        let empty_query = Object {
+            fields: vec![],
+            ..schema.object(query).clone()
+        };
+        schema.replace_object(query, empty_query).unwrap();
+        schema.finalize_root_field_lookup();
+
+        let lookup = schema.root_field_lookup.as_ref().unwrap();
+        assert!(
+            lookup.get(&query).is_some_and(|fields| fields.is_empty()),
+            "an empty root should be covered by an empty map"
+        );
+        assert_eq!(schema.named_field(Type::Object(query), "a".intern()), None);
+        assert_eq!(
+            schema.named_field(Type::Object(query), "__typename".intern()),
+            Some(schema.typename_field()),
+            "meta fields should resolve before the root lookup"
+        );
+    }
+
+    #[test]
+    fn test_root_field_lookup_skips_root_with_invalid_field_id() {
+        let mut schema = build_test_schema(
+            "
+            type Query { a: String }
+            ",
+        );
+        let query = object_id(&schema, "Query");
+        let a = schema
+            .named_field(Type::Object(query), "a".intern())
+            .unwrap();
+        let malformed_query = Object {
+            fields: vec![a, FieldID(u32::MAX)],
+            ..schema.object(query).clone()
+        };
+        schema.replace_object(query, malformed_query).unwrap();
+        schema.finalize_root_field_lookup();
+
+        assert!(
+            !schema
+                .root_field_lookup
+                .as_ref()
+                .unwrap()
+                .contains_key(&query),
+            "a root with an invalid field ID should stay on the linear scan"
+        );
+        assert_eq!(
+            schema.named_field(Type::Object(query), "a".intern()),
+            Some(a),
+            "the linear scan should still find fields before the invalid ID"
+        );
+    }
+
+    #[test]
+    fn test_root_field_lookup_dropped_by_mutations() {
+        let mut schema = build_test_schema(
+            "
+            type Query { a: String }
+            ",
+        );
+        let query = object_id(&schema, "Query");
+        let a = schema
+            .named_field(Type::Object(query), "a".intern())
+            .unwrap();
+
+        schema.finalize_root_field_lookup();
+        schema
+            .replace_field(a, renamed_field(&schema, a, "renamed"))
+            .unwrap();
+        assert!(schema.root_field_lookup.is_none());
+        assert_eq!(schema.named_field(Type::Object(query), "a".intern()), None);
+        assert_eq!(
+            schema.named_field(Type::Object(query), "renamed".intern()),
+            Some(a)
+        );
+
+        schema.finalize_root_field_lookup();
+        let added = schema
+            .add_field(renamed_field(&schema, a, "added"))
+            .unwrap();
+        schema.add_field_to_object(query, added).unwrap();
+        assert!(schema.root_field_lookup.is_none());
+        assert_eq!(
+            schema.named_field(Type::Object(query), "added".intern()),
+            Some(added)
+        );
+
+        schema.finalize_root_field_lookup();
+        let extension = graphql_syntax::parse_schema_document(
+            "extend type Query { extended: String }",
+            SourceLocationKey::generated(),
+        )
+        .unwrap();
+        let Some(TypeSystemDefinition::ObjectTypeExtension(extension)) =
+            extension.definitions.into_iter().next()
+        else {
+            panic!("expected an object type extension");
+        };
+        schema
+            .add_object_type_extension(extension, SourceLocationKey::generated())
+            .unwrap();
+        assert!(schema.root_field_lookup.is_none());
+        assert!(
+            schema
+                .named_field(Type::Object(query), "extended".intern())
+                .is_some()
+        );
+
+        schema.finalize_root_field_lookup();
+        let unknown_object = ObjectID(schema.objects.len() as u32);
+        let replacement = schema.object(query).clone();
+        assert!(schema.replace_object(unknown_object, replacement).is_err());
+        assert!(
+            schema.root_field_lookup.is_none(),
+            "a failed mutation should still drop the lookup"
+        );
+    }
+
+    #[test]
+    fn test_root_field_lookup_dropped_when_root_type_changes() {
+        let mut schema = build_test_schema(
+            "
+            type Query { a: String }
+            type OtherQuery { b: String }
+            ",
+        );
+        schema.finalize_root_field_lookup();
+
+        let document = graphql_syntax::parse_schema_document(
+            "schema { query: OtherQuery }",
+            SourceLocationKey::generated(),
+        )
+        .unwrap();
+        let result = schema.add_definition(
+            &document.definitions[0],
+            &SourceLocationKey::generated(),
+            false,
+        );
+        assert!(
+            schema.root_field_lookup.is_none(),
+            "redefining a root type should drop the lookup (result: {result:?})"
+        );
+    }
+
+    #[test]
+    fn test_root_field_lookup_dropped_when_extension_fails_after_append() {
+        let extension = || {
+            let document = graphql_syntax::parse_schema_document(
+                "extend type Query implements Missing { appended: String }",
+                SourceLocationKey::generated(),
+            )
+            .unwrap();
+            let Some(TypeSystemDefinition::ObjectTypeExtension(extension)) =
+                document.definitions.into_iter().next()
+            else {
+                panic!("expected an object type extension");
+            };
+            extension
+        };
+        let mut linear = build_test_schema(
+            "
+            type Query { a: String }
+            ",
+        );
+        let mut finalized = linear.clone();
+        finalized.finalize_root_field_lookup();
+        let query = object_id(&linear, "Query");
+
+        let linear_result =
+            linear.add_object_type_extension(extension(), SourceLocationKey::generated());
+        let finalized_result =
+            finalized.add_object_type_extension(extension(), SourceLocationKey::generated());
+
+        assert!(
+            finalized_result.is_err(),
+            "extending with an unknown interface should fail"
+        );
+        assert_eq!(
+            format!("{finalized_result:?}"),
+            format!("{linear_result:?}")
+        );
+        assert!(finalized.root_field_lookup.is_none());
+        assert!(
+            finalized
+                .named_field(Type::Object(query), "appended".intern())
+                .is_some(),
+            "the field appended before the failure should be visible"
+        );
+        assert_lookup_matches_linear_scan(&finalized, &linear);
+    }
+
+    #[test]
+    fn test_root_field_lookup_not_serialized() {
+        let unfinalized = build_test_schema(
+            "
+            type Query { a: String }
+            ",
+        );
+        let mut finalized = unfinalized.clone();
+        finalized.finalize_root_field_lookup();
+
+        let bytes = rmp_serde::to_vec(&finalized).unwrap();
+        assert_eq!(
+            bytes,
+            rmp_serde::to_vec(&unfinalized).unwrap(),
+            "the lookup should not change the serialized schema"
+        );
+        let deserialized: InMemorySchema = rmp_serde::from_slice(&bytes).unwrap();
+        assert!(deserialized.root_field_lookup.is_none());
+        assert_lookup_matches_linear_scan(&deserialized, &unfinalized);
+    }
+
+    #[test]
+    fn test_root_field_lookup_clone_is_independent() {
+        let mut original = build_test_schema(
+            "
+            type Query { a: String }
+            ",
+        );
+        original.finalize_root_field_lookup();
+        let query = object_id(&original, "Query");
+        let a = original
+            .named_field(Type::Object(query), "a".intern())
+            .unwrap();
+
+        let mut copy = original.clone();
+        copy.replace_field(a, renamed_field(&copy, a, "renamed"))
+            .unwrap();
+
+        assert_eq!(
+            original.named_field(Type::Object(query), "a".intern()),
+            Some(a)
+        );
+        assert_eq!(copy.named_field(Type::Object(query), "a".intern()), None);
+        assert_eq!(
+            copy.named_field(Type::Object(query), "renamed".intern()),
+            Some(a)
+        );
+    }
+
+    fn large_root_type_sdl(field_types: impl Fn(usize) -> &'static str) -> String {
+        let fields: String = (0..3000)
+            .map(|i| format!("  f{i}: {}\n", field_types(i)))
+            .collect();
+        format!("type Query {{\n{fields}}}\n")
+    }
+
+    #[test]
+    fn test_large_field_list_keeps_field_order() {
+        let schema = crate::build_schema(&large_root_type_sdl(|_| "String")).unwrap();
+        let query = schema.get_type("Query".intern()).unwrap();
+        let object = schema.object(query.get_object_id().unwrap());
+        let names: Vec<String> = object
+            .fields
+            .iter()
+            .map(|id| schema.field(*id).name.item.to_string())
+            .collect();
+        let expected: Vec<String> = (0..3000).map(|i| format!("f{i}")).collect();
+        assert_eq!(names, expected, "fields keep their SDL order");
+        assert!(
+            object
+                .fields
+                .iter()
+                .all(|id| schema.field(*id).parent_type == Some(query)),
+            "every field points at its parent"
+        );
+    }
+
+    #[test]
+    fn test_large_field_list_reports_first_error() {
+        let sdl = large_root_type_sdl(|i| match i {
+            1500 => "MissingFirst",
+            2900 => "MissingLater",
+            _ => "String",
+        });
+        let errors = crate::build_schema(&sdl).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert!(
+            errors[0].message().to_string().contains("MissingFirst"),
+            "the first error in field order wins, got: {}",
+            errors[0].message()
+        );
+    }
+
+    fn located_text<'a>(texts: &[(SourceLocationKey, &'a str)], location: Location) -> &'a str {
+        let (_, text) = texts
+            .iter()
+            .find(|(key, _)| *key == location.source_location())
+            .unwrap();
+        let span = location.span();
+        &text[span.start as usize..span.end as usize]
+    }
+
+    #[test]
+    fn test_repeated_directives_are_reported_in_schema_order() {
+        // More objects and fields than one validation chunk holds.
+        let mut text = String::from(
+            "directive @once on OBJECT | INTERFACE | FIELD_DEFINITION | ARGUMENT_DEFINITION\n\
+             scalar String\nscalar ID\nscalar Boolean\ntype Query {\n",
+        );
+        for index in 0..9000 {
+            let directives = if [1, 4095, 4096, 8191, 8192].contains(&index) {
+                " @once @once"
+            } else {
+                ""
+            };
+            text.push_str(&format!("  q{index}: String{directives}\n"));
+        }
+        text.push_str("  qa(a: String @once @once): String\n}\n");
+        for index in 0..5000 {
+            let directives = match index {
+                0 | 4095 | 4096 | 4999 => " @once @once",
+                2 => " @once",
+                _ => "",
+            };
+            text.push_str(&format!("type O{index}{directives} {{ f: String }}\n"));
+        }
+        text.push_str("interface I @once @once { i: String @once @once }\n");
+        text.push_str("extend type O1 @once @once\nextend type O2 @once\n");
+        let key = SourceLocationKey::standalone("schema.graphql");
+        let document = parse_schema_document(&text, key).unwrap();
+
+        let diagnostics = match InMemorySchema::build(&[document], &[]) {
+            Ok(_) => panic!("Expected repeated directive errors"),
+            Err(diagnostics) => diagnostics,
+        };
+
+        let texts = [(key, text.as_str())];
+        let located: Vec<&str> = diagnostics
+            .iter()
+            .map(|diagnostic| located_text(&texts, diagnostic.location()))
+            .collect();
+        assert_eq!(
+            located,
+            [
+                "O0", "O1", "O2", "O4095", "O4096", "O4999", "I", "q1", "q4095", "q4096", "q8191",
+                "q8192", "a", "i",
+            ]
+        );
+        let expected_message =
+            SchemaError::RepeatedNonRepeatableDirective("once".intern(), 2).to_string();
+        for diagnostic in &diagnostics {
+            assert_eq!(diagnostic.message().to_string(), expected_message);
+        }
+    }
+
+    const EXTENDED_SERVER_SCHEMA: &str = "scalar String\nscalar ID\nscalar Boolean\n\
+        type Query { a: String }\ninterface Node { id: ID }\n";
+
+    fn build_extended(client_text: &str) -> DiagnosticsResult<InMemorySchema> {
+        let server = parse_schema_document(
+            EXTENDED_SERVER_SCHEMA,
+            SourceLocationKey::standalone("server.graphql"),
+        )
+        .unwrap();
+        let client =
+            parse_schema_document(client_text, SourceLocationKey::standalone("client.graphql"))
+                .unwrap();
+        InMemorySchema::build(&[server], &[client])
+    }
+
+    #[test]
+    fn test_repeated_extensions_add_fields_in_order() {
+        let schema = build_extended(
+            "extend type Query { b: String }\nextend interface Node { n: String }\n\
+             extend type Query { c: String }\nextend interface Node { m: String }\n",
+        )
+        .unwrap();
+
+        let query = schema.get_type("Query".intern()).unwrap();
+        let query_fields = &schema.object(query.get_object_id().unwrap()).fields;
+        let node = schema.get_type("Node".intern()).unwrap();
+        let node_fields = &schema.interface(node.get_interface_id().unwrap()).fields;
+        for (fields, parent, names) in [
+            (query_fields, query, ["a", "b", "c"]),
+            (node_fields, node, ["id", "n", "m"]),
+        ] {
+            let built: Vec<(&str, Option<Type>)> = fields
+                .iter()
+                .map(|id| {
+                    let field = schema.field(*id);
+                    (field.name.item.lookup(), field.parent_type)
+                })
+                .collect();
+            assert_eq!(built, names.map(|name| (name, Some(parent))));
+            assert!(fields.windows(2).all(|ids| ids[0].0 < ids[1].0));
+        }
+    }
+
+    #[test]
+    fn test_repeated_extensions_report_duplicate_fields() {
+        for (client_text, field, previous) in [
+            (
+                "extend type Query { b: String }\nextend type Query { b: Int }\n",
+                "b",
+                ("client.graphql", 20),
+            ),
+            (
+                "extend type Query { b: String }\nextend type Query { a: Int }\n",
+                "a",
+                ("server.graphql", 52),
+            ),
+            (
+                "extend interface Node { n: String }\nextend interface Node { n: Int }\n",
+                "n",
+                ("client.graphql", 24),
+            ),
+        ] {
+            let diagnostics = match build_extended(client_text) {
+                Ok(_) => panic!("Expected a duplicate field error"),
+                Err(diagnostics) => diagnostics,
+            };
+            assert_eq!(diagnostics.len(), 1);
+            let diagnostic = &diagnostics[0];
+            assert_eq!(
+                diagnostic.message().to_string(),
+                SchemaError::DuplicateField(field.intern()).to_string()
+            );
+            let texts = [
+                (
+                    SourceLocationKey::standalone("server.graphql"),
+                    EXTENDED_SERVER_SCHEMA,
+                ),
+                (SourceLocationKey::standalone("client.graphql"), client_text),
+            ];
+            let location = diagnostic.location();
+            assert_eq!(located_text(&texts, location), field);
+            assert_eq!(
+                location.source_location(),
+                SourceLocationKey::standalone("client.graphql")
+            );
+            assert!(location.span().start as usize > client_text.find('\n').unwrap());
+            let related = &diagnostic.related_information()[0].location;
+            assert_eq!(located_text(&texts, *related), field);
+            assert_eq!(
+                (related.source_location(), related.span().start),
+                (SourceLocationKey::standalone(previous.0), previous.1)
+            );
+        }
     }
 }

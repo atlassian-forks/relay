@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use ::intern::Lookup;
 use ::intern::intern;
@@ -22,7 +23,6 @@ use common::SourceLocationKey;
 use common::WithLocation;
 use errors::par_try_map;
 use errors::try3;
-use lazy_static::lazy_static;
 use schema::SDLSchema;
 use schema::Schema;
 use schema::Type;
@@ -48,14 +48,12 @@ use crate::ir::FragmentDefinitionNameMap;
 use crate::ir::VariableDefinition;
 use crate::ir::alias_arg_as;
 
-lazy_static! {
-    static ref TYPE: StringKey = "type".intern();
-    static ref DEFAULT_VALUE: StringKey = "defaultValue".intern();
-    static ref PROVIDER: StringKey = "provider".intern();
-    pub static ref UNUSED_LOCAL_VARIABLE_DEPRECATED: DirectiveName =
-        DirectiveName("unusedLocalVariable_DEPRECATED".intern());
-    static ref DIRECTIVES: StringKey = "directives".intern();
-}
+static TYPE: LazyLock<StringKey> = LazyLock::new(|| "type".intern());
+static DEFAULT_VALUE: LazyLock<StringKey> = LazyLock::new(|| "defaultValue".intern());
+static PROVIDER: LazyLock<StringKey> = LazyLock::new(|| "provider".intern());
+pub static UNUSED_LOCAL_VARIABLE_DEPRECATED: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("unusedLocalVariable_DEPRECATED".intern()));
+static DIRECTIVES: LazyLock<StringKey> = LazyLock::new(|| "directives".intern());
 
 pub type FragmentSignatures = FragmentDefinitionNameMap<FragmentSignature>;
 
@@ -67,6 +65,20 @@ pub struct ProvidedVariableMetadata {
 }
 
 impl ProvidedVariableMetadata {
+    /// A provided variable the compiler declares itself, read from
+    /// `module_name` by the document at `source_location`.
+    pub fn new(
+        module_name: StringKey,
+        original_variable_name: VariableName,
+        source_location: SourceLocationKey,
+    ) -> Self {
+        Self {
+            module_name,
+            original_variable_name,
+            fragment_source_location: source_location,
+        }
+    }
+
     /// Returns true if the provider module's path is a bare identifier (i.e.
     /// doesn't start with './' nor '../' nor '/'), otherwise false.
     pub fn is_bare(&self) -> bool {
@@ -228,7 +240,12 @@ fn build_fragment_signature(
         .variable_definitions
         .as_ref()
         .map(|variable_definitions| {
-            build_variable_definitions(schema, &variable_definitions.items, fragment.location)
+            build_variable_definitions(
+                schema,
+                &variable_definitions.items,
+                fragment.location,
+                graphql_syntax::DirectiveLocation::FragmentVariableDefinition,
+            )
         })
         .or_else(|| {
             argument_definition_directives
@@ -401,7 +418,7 @@ fn build_fragment_variable_definitions(
                                     let directive = build_directive(
                                         schema,
                                         &ast_directive,
-                                        graphql_syntax::DirectiveLocation::VariableDefinition,
+                                        graphql_syntax::DirectiveLocation::FragmentVariableDefinition,
                                         // We currently don't have the ability to pass offset locations
                                         // to the parser call, so we first use a generated location and
                                         // later override it with an approximation.

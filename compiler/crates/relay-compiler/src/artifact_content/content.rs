@@ -14,18 +14,24 @@ use common::NamedItem;
 use graphql_ir::FragmentDefinition;
 use graphql_ir::FragmentDefinitionName;
 use graphql_ir::OperationDefinition;
+use intern::string_key::StringKey;
+use relay_codegen::EXEC_TIME_RESOLVERS;
+use relay_codegen::EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT;
 use relay_codegen::Printer;
 use relay_codegen::QueryID;
 use relay_codegen::build_request_params;
 use relay_transforms::ASSIGNABLE_DIRECTIVE;
+use relay_transforms::ClientEdgeGeneratedQueryMetadataDirective;
 use relay_transforms::RelayDataDrivenDependencyMetadata;
 use relay_transforms::is_operation_preloadable;
 use relay_typegen::FragmentLocations;
+use relay_typegen::RscResolverSignatureTypeAssertionParams;
 use relay_typegen::TypegenConfig;
 use relay_typegen::TypegenLanguage;
 use relay_typegen::generate_fragment_type_exports_section;
 use relay_typegen::generate_named_validator_export;
 use relay_typegen::generate_operation_type_exports_section;
+use relay_typegen::generate_rsc_resolver_signature_type_assertion_section;
 use relay_typegen::generate_split_operation_type_exports_section;
 use schema::SDLSchema;
 use signedsource::SIGNING_TOKEN;
@@ -45,17 +51,19 @@ pub fn generate_preloadable_query_parameters(
     printer: &mut Printer<'_>,
     schema: &SDLSchema,
     normalization_operation: &OperationDefinition,
-    query_id: &QueryID,
+    query_id: Option<&QueryID>,
+    server_variables: Option<&[StringKey]>,
 ) -> Result<Vec<u8>, FmtError> {
     let mut request_parameters = build_request_params(normalization_operation);
-    let cloned_query_id = Some(query_id.clone());
-    request_parameters.id = &cloned_query_id;
+    let query_id = query_id.cloned();
+    request_parameters.id = query_id.as_ref();
+    request_parameters.server_variables = server_variables;
 
     let mut content_sections = ContentSections::default();
 
     // -- Begin Docblock Section --
-    let extra_annotations = match query_id {
-        QueryID::Persisted { text_hash, .. } => vec![format!("@relayHash {}", text_hash)],
+    let extra_annotations = match &query_id {
+        Some(QueryID::Persisted { text_hash, .. }) => vec![format!("@relayHash {}", text_hash)],
         _ => vec![],
     };
     content_sections.push(ContentSection::Docblock(generate_docblock_section(
@@ -157,6 +165,51 @@ pub fn generate_preloadable_query_parameters(
     content_sections.into_signed_bytes()
 }
 
+pub fn generate_module_providers(
+    config: &Config,
+    project_config: &ProjectConfig,
+    exports: &[(String, String)],
+    imports_js_resource: bool,
+) -> Result<Vec<u8>, FmtError> {
+    let mut content_sections = ContentSections::default();
+    content_sections.push(ContentSection::Docblock(generate_docblock_section(
+        config,
+        project_config,
+        vec![],
+    )?));
+    content_sections.push(ContentSection::Generic(generate_disable_lint_section(
+        &project_config.typegen_config.language,
+    )?));
+    let mut section = GenericSection::default();
+    writeln!(section, "'use client';")?;
+    content_sections.push(ContentSection::Generic(section));
+    let mut section = GenericSection::default();
+    let typegen_config = &project_config.typegen_config;
+    if typegen_config.eager_es_modules || typegen_config.language == TypegenLanguage::TypeScript {
+        if imports_js_resource {
+            writeln!(section, "import JSResource from 'JSResource';")?;
+        }
+        for (name, expression) in exports {
+            writeln!(section, "export const {name} = {expression};")?;
+        }
+    } else {
+        if imports_js_resource {
+            writeln!(section, "const JSResource = require('JSResource');")?;
+        }
+        writeln!(
+            section,
+            "var providers/*: {{readonly [name: string]: unknown}}*/ = {{"
+        )?;
+        for (name, expression) in exports {
+            writeln!(section, "  {name}: {expression},")?;
+        }
+        writeln!(section, "}};")?;
+        writeln!(section, "module.exports = providers;")?;
+    }
+    content_sections.push(ContentSection::Generic(section));
+    content_sections.into_signed_bytes()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn generate_updatable_query(
     config: &Config,
@@ -248,7 +301,7 @@ pub fn generate_updatable_query(
         &project_config.typegen_config.language,
         &mut section,
         "node",
-        generated_types.ast_type,
+        &generated_types.ast_type,
         &request,
     )?;
     content_sections.push(ContentSection::Generic(section));
@@ -289,12 +342,14 @@ pub fn generate_operation(
     reader_operation: &OperationDefinition,
     typegen_operation: &OperationDefinition,
     source_hash: String,
-    text: &Option<String>,
-    id_and_text_hash: &Option<QueryID>,
+    text: Option<&str>,
+    id_and_text_hash: Option<&QueryID>,
+    server_variables: Option<&[StringKey]>,
     skip_types: bool,
     fragment_locations: &FragmentLocations,
 ) -> Result<Vec<u8>, FmtError> {
     let mut request_parameters = build_request_params(normalization_operation);
+    request_parameters.server_variables = server_variables;
 
     if id_and_text_hash.is_some() {
         request_parameters.id = id_and_text_hash;
@@ -303,10 +358,10 @@ pub fn generate_operation(
             .as_ref()
             .is_some_and(|config| config.include_query_text())
         {
-            request_parameters.text.clone_from(text);
+            request_parameters.text = text.map(str::to_owned);
         }
     } else {
-        request_parameters.text.clone_from(text);
+        request_parameters.text = text.map(str::to_owned);
     }
 
     let operation_fragment = FragmentDefinition {
@@ -425,7 +480,7 @@ pub fn generate_operation(
 
     // -- Begin Top Level Statements Section --
     let mut section: GenericSection = GenericSection::default();
-    write!(section, "{}", &top_level_statements)?;
+    write!(section, "{}", top_level_statements)?;
     content_sections.push(ContentSection::Generic(section));
     // -- End Top Level Statements Section --
 
@@ -434,7 +489,7 @@ pub fn generate_operation(
         &project_config.typegen_config.language,
         &mut section,
         "node",
-        generated_types.ast_type,
+        &generated_types.ast_type,
         &request,
     )?;
     content_sections.push(ContentSection::Generic(section));
@@ -451,44 +506,82 @@ pub fn generate_operation(
     content_sections.push(ContentSection::Generic(section));
     // -- End Query Node Hash Section --
 
+    // -- Begin Exec Time Resolvers Section --
+    let mut section = GenericSection::default();
+    if let Some(exec_time_resolvers_directive) = normalization_operation
+        .directives
+        .named(*EXEC_TIME_RESOLVERS)
+        && ClientEdgeGeneratedQueryMetadataDirective::find(&normalization_operation.directives)
+            .is_none()
+    {
+        // Routing an exec-time query happens at the network layer, which is handed only
+        // `params` and never the operation AST. Assigning at module scope keeps this a
+        // self-reference, so it costs no duplicated AST in the artifact.
+        // Provider-gated queries expose it only when the provider selects exec-time mode.
+        let has_enabled_provider = exec_time_resolvers_directive
+            .arguments
+            .named(*EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT)
+            .is_some();
+        if has_enabled_provider {
+            writeln!(
+                section,
+                "if (node.operation.exec_time_resolvers_enabled_provider?.get() === true) {{"
+            )?;
+        }
+        let indentation = if has_enabled_provider { "  " } else { "" };
+        match project_config.typegen_config.language {
+            TypegenLanguage::Flow => writeln!(
+                section,
+                "{indentation}(node.params.metadata/*:: as any*/).operation = node.operation;"
+            )?,
+            TypegenLanguage::JavaScript => writeln!(
+                section,
+                "{indentation}node.params.metadata.operation = node.operation;"
+            )?,
+            TypegenLanguage::TypeScript => writeln!(
+                section,
+                "{indentation}(node.params.metadata as any).operation = node.operation;"
+            )?,
+        }
+        if has_enabled_provider {
+            writeln!(section, "}}")?;
+        }
+    }
+    content_sections.push(ContentSection::Generic(section));
+    // -- End Exec Time Resolvers Section --
+
     // -- Begin PreloadableQueryRegistry Section --
     let mut section = GenericSection::default();
-    if is_operation_preloadable(normalization_operation) && id_and_text_hash.is_some() {
-        match project_config.typegen_config.language {
-            TypegenLanguage::Flow => {
-                if project_config.typegen_config.eager_es_modules {
-                    writeln!(
-                        section,
-                        "import {{ PreloadableQueryRegistry }} from 'relay-runtime';",
-                    )?;
-                    writeln!(
-                        section,
-                        "PreloadableQueryRegistry.set((node.params/*: any*/).id, node);",
-                    )?;
-                } else {
-                    writeln!(
-                        section,
-                        "require('relay-runtime').PreloadableQueryRegistry.set((node.params/*: any*/).id, node);",
-                    )?;
-                }
-            }
-            TypegenLanguage::JavaScript | TypegenLanguage::TypeScript => {
-                if project_config.typegen_config.eager_es_modules {
-                    writeln!(
-                        section,
-                        "import {{ PreloadableQueryRegistry }} from 'relay-runtime';",
-                    )?;
-                    writeln!(
-                        section,
-                        "PreloadableQueryRegistry.set(node.params.id, node);",
-                    )?;
-                } else {
-                    writeln!(
-                        section,
-                        "require('relay-runtime').PreloadableQueryRegistry.set(node.params.id, node);",
-                    )?;
-                }
-            }
+    let registry_key = match (id_and_text_hash, text) {
+        (Some(_), _) if project_config.typegen_config.language == TypegenLanguage::Flow => {
+            Some("(node.params/*:: as any*/).id")
+        }
+        (Some(_), _) => Some("node.params.id"),
+        // Client-only operations have no persisted ID or server text, but
+        // their request parameters contain a stable cache ID.
+        (None, None) => Some("node.params.cacheID"),
+        // Unpersisted server operations have no registry key;
+        // `generate_preloadable_query_parameters_artifact` reports the missing
+        // `persistConfig`.
+        (None, Some(_)) => None,
+    };
+    if is_operation_preloadable(normalization_operation)
+        && let Some(registry_key) = registry_key
+    {
+        if project_config.typegen_config.eager_es_modules {
+            writeln!(
+                section,
+                "import {{ PreloadableQueryRegistry }} from 'relay-runtime';",
+            )?;
+            writeln!(
+                section,
+                "PreloadableQueryRegistry.set({registry_key}, node);",
+            )?;
+        } else {
+            writeln!(
+                section,
+                "require('relay-runtime').PreloadableQueryRegistry.set({registry_key}, node);",
+            )?;
         }
     }
     content_sections.push(ContentSection::Generic(section));
@@ -515,8 +608,8 @@ pub fn generate_split_operation(
     printer: &mut Printer<'_>,
     schema: &SDLSchema,
     normalization_operation: &OperationDefinition,
-    typegen_operation: &Option<Arc<OperationDefinition>>,
-    source_hash: Option<&String>,
+    typegen_operation: Option<&Arc<OperationDefinition>>,
+    source_hash: Option<&str>,
     fragment_locations: &FragmentLocations,
     no_optional_fields_in_raw_response_type: bool,
 ) -> Result<Vec<u8>, FmtError> {
@@ -582,7 +675,7 @@ pub fn generate_split_operation(
     let operation =
         printer.print_operation(schema, normalization_operation, &mut top_level_statements);
 
-    write!(section, "{}", &top_level_statements)?;
+    write!(section, "{}", top_level_statements)?;
     content_sections.push(ContentSection::Generic(section));
     // -- End Top Level Statements Section --
 
@@ -628,7 +721,7 @@ pub fn generate_fragment(
     schema: &SDLSchema,
     reader_fragment: &FragmentDefinition,
     typegen_fragment: &FragmentDefinition,
-    source_hash: Option<&String>,
+    source_hash: Option<&str>,
     skip_types: bool,
     fragment_locations: &FragmentLocations,
 ) -> Result<Vec<u8>, FmtError> {
@@ -668,7 +761,7 @@ fn generate_read_only_fragment(
     schema: &SDLSchema,
     reader_fragment: &FragmentDefinition,
     typegen_fragment: &FragmentDefinition,
-    source_hash: Option<&String>,
+    source_hash: Option<&str>,
     skip_types: bool,
     fragment_locations: &FragmentLocations,
 ) -> Result<Vec<u8>, FmtError> {
@@ -747,7 +840,7 @@ fn generate_read_only_fragment(
     let mut top_level_statements = Default::default();
     let fragment = printer.print_fragment(schema, reader_fragment, &mut top_level_statements);
 
-    write!(section, "{}", &top_level_statements)?;
+    write!(section, "{}", top_level_statements)?;
     content_sections.push(ContentSection::Generic(section));
     // -- End Top Level Statements Section --
 
@@ -757,7 +850,7 @@ fn generate_read_only_fragment(
         &project_config.typegen_config.language,
         &mut section,
         "node",
-        generated_types.ast_type,
+        &generated_types.ast_type,
         &fragment,
     )?;
     content_sections.push(ContentSection::Generic(section));
@@ -795,7 +888,7 @@ fn generate_assignable_fragment(
     project_config: &ProjectConfig,
     schema: &SDLSchema,
     typegen_fragment: &FragmentDefinition,
-    source_hash: Option<&String>,
+    source_hash: Option<&str>,
     fragment_locations: &FragmentLocations,
 ) -> Result<Vec<u8>, FmtError> {
     let mut content_sections = ContentSections::default();
@@ -976,7 +1069,7 @@ pub fn write_export_generated_node(
             variable_node.to_string()
         }
         (TypegenLanguage::Flow, Some(forced_type)) => {
-            format!("(({variable_node}/*: any*/)/*: {forced_type}*/)")
+            format!("(({variable_node}/*:: as any*/)/*:: as {forced_type}*/)")
         }
     };
     if typegen_config.eager_es_modules || typegen_config.language == TypegenLanguage::TypeScript {
@@ -1006,7 +1099,6 @@ pub fn generate_docblock_section(
         writeln!(section, "@flow")?;
     }
     writeln!(section, "@lightSyntaxTransform")?;
-    writeln!(section, "@nogrep")?;
 
     if let Some(codegen_command) = &project_config
         .codegen_command
@@ -1028,7 +1120,7 @@ fn write_source_hash(
         writeln!(section, "if ({is_dev_variable_name}) {{")?;
         match language {
             TypegenLanguage::Flow => {
-                writeln!(section, "  (node/*: any*/).hash = \"{source_hash}\";")?
+                writeln!(section, "  (node/*:: as any*/).hash = \"{source_hash}\";")?
             }
             TypegenLanguage::JavaScript => writeln!(section, "  node.hash = \"{source_hash}\";")?,
             TypegenLanguage::TypeScript => {
@@ -1039,7 +1131,7 @@ fn write_source_hash(
     } else {
         match language {
             TypegenLanguage::Flow => {
-                writeln!(section, "(node/*: any*/).hash = \"{source_hash}\";")?
+                writeln!(section, "(node/*:: as any*/).hash = \"{source_hash}\";")?
             }
             TypegenLanguage::JavaScript => writeln!(section, "node.hash = \"{source_hash}\";")?,
             TypegenLanguage::TypeScript => {
@@ -1128,7 +1220,7 @@ pub fn generate_resolvers_schema_module_content(
 
     // -- Begin Top Level Statements Section --
     let mut section: GenericSection = GenericSection::default();
-    write!(section, "{}", &top_level_statements)?;
+    write!(section, "{}", top_level_statements)?;
     content_sections.push(ContentSection::Generic(section));
     // -- End Top Level Statements Section --
 
@@ -1155,5 +1247,32 @@ pub fn generate_resolvers_schema_module_content(
     content_sections.push(ContentSection::Generic(section));
     // -- End Exports Section --
 
+    content_sections.into_signed_bytes()
+}
+
+/// Generates a typecheck-only artifact for a Resolver-authored RSC component.
+pub fn generate_rsc_resolver_signature_content(
+    config: &Config,
+    params: RscResolverSignatureTypeAssertionParams<'_>,
+) -> Result<Vec<u8>, FmtError> {
+    let mut content_sections = ContentSections::default();
+    content_sections.push(ContentSection::Docblock(generate_docblock_section(
+        config,
+        params.project_config,
+        vec!["@relayRscResolverSignature".to_string()],
+    )?));
+
+    // This artifact exists only so Flow or TypeScript checks its erased types.
+    // `@ts-nocheck` would make the assertion a no-op, so do not use the shared
+    // generated-artifact lint preamble here.
+    let mut section = GenericSection::default();
+    writeln!(section, "/* eslint-disable */")?;
+    writeln!(section)?;
+    write!(
+        section,
+        "{}",
+        generate_rsc_resolver_signature_type_assertion_section(params)
+    )?;
+    content_sections.push(ContentSection::Generic(section));
     content_sections.into_signed_bytes()
 }

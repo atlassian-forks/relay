@@ -61,6 +61,7 @@ const {stableCopy} = require('../util/stableCopy');
 const withStartAndDuration = require('../util/withStartAndDuration');
 const {generateClientID, generateUniqueClientID} = require('./ClientID');
 const {getLocalVariables} = require('./RelayConcreteVariables');
+const RelayIncrementalDeliveryConverter = require('./RelayIncrementalDeliveryConverter');
 const RelayModernRecord = require('./RelayModernRecord');
 const {
   createNormalizationSelector,
@@ -71,26 +72,35 @@ const {ROOT_TYPE, TYPENAME_KEY, getStorageKey} = require('./RelayStoreUtils');
 const invariant = require('invariant');
 const warning = require('warning');
 
-export type ExecuteConfig<TMutation: MutationParameters> = {
-  +actorIdentifier: ActorIdentifier,
-  +getDataID: GetDataID,
-  +getPublishQueue: (actorIdentifier: ActorIdentifier) => PublishQueue,
-  +getStore: (actorIdentifier: ActorIdentifier) => Store,
-  +normalizeResponse: NormalizeResponseFunction,
-  +isClientPayload?: boolean,
-  +operation: OperationDescriptor,
-  +operationExecutions: Map<string, ActiveState>,
-  +operationLoader: ?OperationLoader,
-  +operationTracker: OperationTracker,
-  +optimisticConfig: ?OptimisticResponseConfig<TMutation>,
-  +scheduler?: ?TaskScheduler,
-  +shouldProcessClientComponents?: ?boolean,
-  +sink: Sink<GraphQLResponse>,
-  +source: RelayObservable<GraphQLResponse>,
-  +treatMissingFieldsAsNull: boolean,
-  +deferDeduplicatedFields: boolean,
-  +updater?: ?SelectorStoreUpdater<TMutation['response']>,
-  +log: LogFunction,
+// A network response, a pre-normalized payload from the network layer, or
+// pre-normalized payloads published together, optionally followed by the
+// network response that completes them. RelayObservable<+T> is covariant, so
+// Observable<GraphQLResponse> is assignable to Observable<NetworkResponse>
+// automatically.
+type NetworkResponse =
+  | GraphQLResponse
+  | RelayResponsePayload
+  | ReadonlyArray<RelayResponsePayload | GraphQLSingularResponse>;
+
+export type ExecuteConfig<TMutation extends MutationParameters> = {
+  readonly actorIdentifier: ActorIdentifier,
+  readonly getDataID: GetDataID,
+  readonly getPublishQueue: (actorIdentifier: ActorIdentifier) => PublishQueue,
+  readonly getStore: (actorIdentifier: ActorIdentifier) => Store,
+  readonly normalizeResponse: NormalizeResponseFunction,
+  readonly isClientPayload?: boolean,
+  readonly operation: OperationDescriptor,
+  readonly operationExecutions: Map<string, ActiveState>,
+  readonly operationLoader: ?OperationLoader,
+  readonly operationTracker: OperationTracker,
+  readonly optimisticConfig: ?OptimisticResponseConfig<TMutation>,
+  readonly scheduler?: ?TaskScheduler,
+  readonly sink: Sink<GraphQLResponse>,
+  readonly source: RelayObservable<NetworkResponse>,
+  readonly treatMissingFieldsAsNull: boolean,
+  readonly deferDeduplicatedFields: boolean,
+  readonly updater?: ?SelectorStoreUpdater<TMutation['response']>,
+  readonly log: LogFunction,
 };
 
 export type ActiveState = 'active' | 'inactive';
@@ -99,12 +109,12 @@ type Label = string;
 type PathKey = string;
 type IncrementalResults =
   | {
-      +kind: 'placeholder',
-      +placeholder: IncrementalDataPlaceholder,
+      readonly kind: 'placeholder',
+      readonly placeholder: IncrementalDataPlaceholder,
     }
   | {
-      +kind: 'response',
-      +responses: Array<IncrementalGraphQLResponse>,
+      readonly kind: 'response',
+      readonly responses: Array<IncrementalGraphQLResponse>,
     };
 
 type IncrementalGraphQLResponse = {
@@ -113,7 +123,7 @@ type IncrementalGraphQLResponse = {
   response: GraphQLResponseWithData,
 };
 
-function execute<TMutation: MutationParameters>(
+function execute<TMutation extends MutationParameters>(
   config: ExecuteConfig<TMutation>,
 ): Executor<TMutation> {
   return new Executor(config);
@@ -124,7 +134,7 @@ function execute<TMutation: MutationParameters>(
  * including optimistic payloads, standard payloads, resolution of match
  * dependencies, etc.
  */
-class Executor<TMutation: MutationParameters> {
+class Executor<TMutation extends MutationParameters> {
   _actorIdentifier: ActorIdentifier;
   _getDataID: GetDataID;
   _treatMissingFieldsAsNull: boolean;
@@ -142,24 +152,29 @@ class Executor<TMutation: MutationParameters> {
   _optimisticUpdates: null | Array<OptimisticUpdate<TMutation>>;
   _useExecTimeResolvers: boolean;
   _pendingModulePayloadsCount: number;
-  +_getPublishQueue: (actorIdentifier: ActorIdentifier) => PublishQueue;
-  _shouldProcessClientComponents: ?boolean;
+  readonly _getPublishQueue: (actorIdentifier: ActorIdentifier) => PublishQueue;
   _scheduler: ?TaskScheduler;
   _sink: Sink<GraphQLResponse>;
+  // Reads responses in GraphQL's incremental delivery format (graphql-js 17)
+  // as label/path payloads.
+  _incrementalDelivery: RelayIncrementalDeliveryConverter;
   _source: Map<
     string,
-    {+record: Record, +fieldPayloads: Array<HandleFieldPayload>},
+    {
+      readonly record: Record,
+      readonly fieldPayloads: Array<HandleFieldPayload>,
+    },
   >;
   _state: 'started' | 'loading_incremental' | 'loading_final' | 'completed';
-  +_getStore: (actorIdentifier: ActorIdentifier) => Store;
+  readonly _getStore: (actorIdentifier: ActorIdentifier) => Store;
   _subscriptions: Map<number, Subscription>;
   _updater: ?SelectorStoreUpdater<TMutation['response']>;
   _asyncStoreUpdateDisposable: ?Disposable;
   _completeFns: Array<() => void>;
-  +_retainDisposables: Map<ActorIdentifier, Disposable>;
-  +_isClientPayload: boolean;
-  +_isSubscriptionOperation: boolean;
-  +_seenActors: Set<ActorIdentifier>;
+  readonly _retainDisposables: Map<ActorIdentifier, Disposable>;
+  readonly _isClientPayload: boolean;
+  readonly _isSubscriptionOperation: boolean;
+  readonly _seenActors: Set<ActorIdentifier>;
   _normalizeResponse: NormalizeResponseFunction;
   _execTimeResolverResponseComplete: boolean;
   _isClientQuery: boolean;
@@ -176,7 +191,6 @@ class Executor<TMutation: MutationParameters> {
     operationTracker,
     optimisticConfig,
     scheduler,
-    shouldProcessClientComponents,
     sink,
     source,
     treatMissingFieldsAsNull,
@@ -211,6 +225,7 @@ class Executor<TMutation: MutationParameters> {
     this._scheduler = scheduler;
     this._sink = sink;
     this._source = new Map();
+    this._incrementalDelivery = new RelayIncrementalDeliveryConverter();
     this._state = 'started';
     this._getStore = getStore;
     this._subscriptions = new Map();
@@ -218,7 +233,6 @@ class Executor<TMutation: MutationParameters> {
     this._isClientPayload = isClientPayload === true;
     this._isSubscriptionOperation =
       this._operation.request.node.params.operationKind === 'subscription';
-    this._shouldProcessClientComponents = shouldProcessClientComponents;
     this._retainDisposables = new Map();
     this._seenActors = new Set();
     this._completeFns = [];
@@ -399,25 +413,46 @@ class Executor<TMutation: MutationParameters> {
     this._updateActiveState();
   }
 
-  // Handle a raw GraphQL response.
-  _next(_id: number, response: GraphQLResponse): void {
+  // Handle a raw GraphQL response or a pre-normalized payload from the
+  // network layer. Pre-normalized payloads bypass the normal GraphQL pipeline.
+  _next(_id: number, response: NetworkResponse): void {
     const priority = this._state === 'loading_incremental' ? 'low' : 'default';
     this._schedule(() => {
-      this._log({
-        executeId: this._executeId,
-        name: 'execute.next.start',
-        operation: this._operation,
-        response,
-      });
-      this._handleNext(response);
-      this._maybeCompleteSubscriptionOperationTracking();
-      this._log({
-        executeId: this._executeId,
-        name: 'execute.next.end',
-        operation: this._operation,
-        response,
-      });
+      // Pre-normalized payloads from the network layer have isPreNormalized
+      // set by NormalizationEngine. Route them to a dedicated handler that
+      // commits directly to the store, bypassing normalizeResponse(). An
+      // array of them is published together.
+      const first = Array.isArray(response) ? response[0] : response;
+      if (first != null && first.isPreNormalized === true) {
+        this._handlePreNormalizedPayloads(
+          Array.isArray(response) ? response : [response],
+        );
+        return;
+      }
+      // After the pre-normalized early return, response is a standard
+      // GraphQLResponse (Flow cannot narrow this automatically because
+      // isPreNormalized is optional, so we cast once here at the boundary).
+      // $FlowFixMe[incompatible-type] narrowed by isPreNormalized check above
+      const graphQLResponse: GraphQLResponse = response;
+      this._handleNetworkResponse(graphQLResponse);
     }, priority);
+  }
+
+  _handleNetworkResponse(response: GraphQLResponse): void {
+    this._log({
+      executeId: this._executeId,
+      name: 'execute.next.start',
+      operation: this._operation,
+      response,
+    });
+    this._handleNext(response);
+    this._maybeCompleteSubscriptionOperationTracking();
+    this._log({
+      executeId: this._executeId,
+      name: 'execute.next.end',
+      operation: this._operation,
+      response,
+    });
   }
 
   _handleErrorResponse(
@@ -508,13 +543,96 @@ class Executor<TMutation: MutationParameters> {
     return false;
   }
 
+  _handlePreNormalizedPayloads(
+    payloads: ReadonlyArray<RelayResponsePayload | GraphQLSingularResponse>,
+  ): void {
+    // NOTE: This path intentionally skips _maybeCompleteSubscriptionOperationTracking
+    // and the execute.next.start/end log events. Pre-normalized payloads come from
+    // the network-normalization path (NormalizationEngine via executeWithNetwork),
+    // which is used only for live exec-time-resolver queries. Those queries never
+    // complete from the consumer's perspective — exec-time resolvers re-emit on
+    // updates indefinitely — so completion tracking would never fire and is not
+    // needed.
+    if (this._state === 'completed') {
+      return;
+    }
+    this._seenActors.clear();
+    if (this._optimisticUpdates !== null) {
+      this._optimisticUpdates.forEach(update =>
+        this._getPublishQueueAndSaveActor().revertUpdate(update),
+      );
+      this._optimisticUpdates = null;
+    }
+    // Committed in order and published by one run of the queue: one store
+    // notification for all of them, each payload's updater seeing the store
+    // as the payloads before it leave it.
+    const publishQueue = this._getPublishQueueAndSaveActor();
+    let isFinal = false;
+    let response: ?GraphQLSingularResponse = null;
+    for (let i = 0; i < payloads.length; i++) {
+      const payload = payloads[i];
+      if (!('source' in payload)) {
+        // The network response that completes them, sent last.
+        response = payload;
+        continue;
+      }
+      publishQueue.commitPayload(
+        this._operation,
+        payload,
+        payload.storeUpdater ?? this._updater,
+      );
+      isFinal = isFinal || payload.isFinal;
+    }
+    if (isFinal) {
+      this._state = 'loading_final';
+    } else if (this._state === 'started') {
+      this._state = 'loading_incremental';
+    }
+    if (response != null && response.data != null) {
+      // Handled as any network response, whose one run of the queue also
+      // publishes the payloads committed above.
+      this._handleNetworkResponse(response);
+      return;
+    }
+    // Both reads are confined to this method on purpose. Detecting the
+    // transition inside `_updateActiveState` would be tidier, but that runs on
+    // every payload of every operation in the app, and only this path — which
+    // no non-exec-time query can reach — needs the answer. Keep it free for
+    // everyone else.
+    const identifier = this._operation.request.identifier;
+    const wasActive = this._operationExecutions.get(identifier) === 'active';
+    const updatedOwners = this._runPublishQueue(this._operation);
+    this._updateActiveState();
+    this._updateOperationTracker(updatedOwners);
+    // Announce the end of the request on the operation sink.
+    //
+    // `commitPayload` + `_runPublishQueue` above reach consumers that are
+    // already mounted and subscribed to the store. A consumer *suspended* on
+    // this operation is not one of them: it is parked on
+    // `getPromiseForActiveRequest`, which re-reads `isRequestActive` only when
+    // a response lands on the sink. Ending the request without emitting leaves
+    // that consumer waiting on a state change it can never observe.
+    //
+    // It carries no data — `commitPayload` already normalized the payloads into
+    // the store — so this is a liveness signal, not a second delivery.
+    if (wasActive && this._operationExecutions.get(identifier) === 'inactive') {
+      this._sink.next({data: null, extensions: {is_final: true}});
+    }
+    if (response != null) {
+      // Carries no data: it only updates the request's state.
+      this._handleNetworkResponse(response);
+    }
+  }
+
   _handleNext(response: GraphQLResponse): void {
     if (this._state === 'completed') {
       return;
     }
     this._seenActors.clear();
 
-    const responses = Array.isArray(response) ? response : [response];
+    const responses = (Array.isArray(response) ? response : [response]).flatMap(
+      singular => this._incrementalDelivery.convert(singular),
+    );
     const responsesWithData = this._handleErrorResponse(responses);
 
     if (responsesWithData.length === 0) {
@@ -626,17 +744,25 @@ class Executor<TMutation: MutationParameters> {
         );
         payloadFollowups.push(payload);
         this._execTimeResolverResponseComplete = isFinal;
-        if (isFinal) {
-          // Need to update the active state to mark the query as inactive,
-          // incase server payloads have completed
-          if (this._isClientQuery) {
-            // If it is a client query, there is no server response to set the
-            // final state, so we need to set it here
-            this._state = 'loading_final';
-          }
-          this._updateActiveState();
+        if (isFinal && this._isClientQuery) {
+          // If it is a client query, there is no server response to set the
+          // final state, so we need to set it here
+          this._state = 'loading_final';
         }
       }
+      // Refresh the request-active cache after each batch of normalized
+      // payloads. Without this, when an @exec_time_resolvers query has
+      // already settled (is_final: true) and a @live resolver later
+      // re-publishes with is_final: false, _execTimeResolverResponseComplete
+      // flips back to false but _operationExecutions stays stuck on
+      // 'inactive' → isRequestActive returns false → late-mount useFragment
+      // with @throwOnFieldError throws on transiently-missing fields.
+      //
+      // One call per batch (rather than per iteration) is sufficient because
+      // _state and _execTimeResolverResponseComplete are last-write-wins
+      // across iterations, commitPayload only queues to the publish queue,
+      // and no consumer reads the cache between iterations.
+      this._updateActiveState();
     }
 
     if (incrementalResponses.length > 0) {
@@ -703,7 +829,6 @@ class Executor<TMutation: MutationParameters> {
           getDataID: this._getDataID,
           log: this._log,
           path: [],
-          shouldProcessClientComponents: this._shouldProcessClientComponents,
           treatMissingFieldsAsNull,
         },
         this._useExecTimeResolvers,
@@ -822,7 +947,6 @@ class Executor<TMutation: MutationParameters> {
         getDataID: this._getDataID,
         log: this._log,
         path: followupPayload.path,
-        shouldProcessClientComponents: this._shouldProcessClientComponents,
         treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
       },
       this._useExecTimeResolvers,
@@ -907,7 +1031,6 @@ class Executor<TMutation: MutationParameters> {
           getDataID: this._getDataID,
           log: this._log,
           path: [],
-          shouldProcessClientComponents: this._shouldProcessClientComponents,
           treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
         },
         this._useExecTimeResolvers,
@@ -1273,11 +1396,20 @@ class Executor<TMutation: MutationParameters> {
       record: nextParentRecord,
     });
 
+    // A deferred fragment graphql-js left out is applied whole, which places
+    // the fragments deferred inside it.
+    const unannounced =
+      placeholder.kind === 'defer'
+        ? this._incrementalDelivery.unannouncedFragment(label, path)
+        : null;
     // If there were any queued responses, process them now that placeholders
     // are in place
-    if (pendingResponses != null) {
-      const payloadFollowups =
-        this._processIncrementalResponses(pendingResponses);
+    const responses: ?ReadonlyArray<IncrementalGraphQLResponse> =
+      unannounced != null
+        ? [{label, path, response: unannounced}, ...(pendingResponses ?? [])]
+        : pendingResponses;
+    if (responses != null) {
+      const payloadFollowups = this._processIncrementalResponses(responses);
       this._processPayloadFollowups(payloadFollowups);
     }
   }
@@ -1374,7 +1506,6 @@ class Executor<TMutation: MutationParameters> {
         getDataID: this._getDataID,
         log: this._log,
         path: placeholder.path,
-        shouldProcessClientComponents: this._shouldProcessClientComponents,
         treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
       },
       this._useExecTimeResolvers,
@@ -1555,7 +1686,7 @@ class Executor<TMutation: MutationParameters> {
 
     // Determine the index in the field of the new item
     const finalPathEntry = path[path.length - 1];
-    const itemIndex = parseInt(finalPathEntry, 10);
+    const itemIndex = parseInt(String(finalPathEntry), 10);
     invariant(
       itemIndex === finalPathEntry && itemIndex >= 0,
       'OperationExecutor: Expected path for @stream to end in a ' +
@@ -1608,7 +1739,6 @@ class Executor<TMutation: MutationParameters> {
         getDataID: this._getDataID,
         log: this._log,
         path: [...normalizationPath, responseKey, String(itemIndex)],
-        shouldProcessClientComponents: this._shouldProcessClientComponents,
         treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
       },
       this._useExecTimeResolvers,
@@ -1624,7 +1754,7 @@ class Executor<TMutation: MutationParameters> {
   }
 
   _scheduleAsyncStoreUpdate(
-    scheduleFn: (() => void) => Disposable,
+    scheduleFn: (v: () => void) => Disposable,
     completeFn: () => void,
   ): void {
     this._completeFns.push(completeFn);

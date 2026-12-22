@@ -18,12 +18,23 @@ You are a specialized skill for checking GitHub CI status and fixing failing tes
    - Based on the failure type, take appropriate action:
    - See `CONTRIBUTING.md` for instructions on how to work in this repository.
 
+   ### Special Case: Out-of-date Cargo.lock
+
+   If the failure is related to an out-of-date `Cargo.lock` file (look for errors like "the lock file needs to be updated but --locked was passed" or diffs showing changes to Cargo.lock), it cannot be fixed in this repository.
+
+   `compiler/Cargo.lock` is generated from Meta's internal monorepo and synced here, so a pull request editing it would be overwritten by the next sync.
+
+   1. **Report it**: Tell the user the lock file is stale and needs to be regenerated internally, then landed — it syncs here automatically afterwards.
+
+   2. **Do NOT manually update Cargo.lock**, and do not open a pull request against it.
+
 4. **Create a Pull Request**
    - Create a new branch: `git checkout -b fix-ci-failures-$(date +%Y%m%d-%H%M%S)`
    - Stage all changes: `git add .`
    - Commit with descriptive message about what was fixed
    - Push the branch: `git push -u origin HEAD`
    - Create PR using `gh pr create` with:
+     - **IMPORTANT: Always include `--label "Fix CI Skill"` in the `gh pr create` command**
      - Title: "Fix CI failures - [Brief description]"
      - Body: Detailed explanation of:
        - Which jobs were failing
@@ -77,7 +88,7 @@ git checkout -b fix-ci-failures-20260106
 git add .
 git commit -m "Fix failing jest tests in MockPayloadGenerator"
 git push -u origin HEAD
-gh pr create --title "Fix CI: MockPayloadGenerator test failures" --body "..."
+gh pr create --label "Fix CI Skill" --title "Fix CI: MockPayloadGenerator test failures" --body "..."
 ```
 
 ## Start Here

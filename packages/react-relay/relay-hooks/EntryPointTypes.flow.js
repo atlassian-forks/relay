@@ -14,7 +14,7 @@
 /* eslint-disable no-unused-vars */
 
 import type {JSResourceReference} from 'JSResourceReference';
-import type {ComponentType, ElementConfig} from 'react';
+import type {ComponentProps} from 'react';
 import type {
   CacheConfig,
   FetchPolicy,
@@ -22,97 +22,86 @@ import type {
   IEnvironment,
   Observable,
   OperationType,
-  RequestParameters,
+  PreloadableConcreteRequest,
   VariablesOf as _VariablesOf,
 } from 'relay-runtime';
 
-export type VariablesOf<T> = _VariablesOf<T>;
+export type {PreloadableConcreteRequest};
+
+export type VariablesOf<T extends OperationType> = _VariablesOf<T>;
 
 export type PreloadFetchPolicy =
-  | 'store-or-network'
-  | 'store-and-network'
-  | 'network-only';
+  'store-or-network' | 'store-and-network' | 'network-only';
 
 export type PreloadOptions = {
-  +fetchKey?: string | number,
-  +fetchPolicy?: ?PreloadFetchPolicy,
-  +includeIf?: ?boolean,
-  +enableForOfflineCacheJob?: ?boolean,
-  +prefetchExpiryInHours?: ?number,
-  +networkCacheConfig?: ?CacheConfig,
+  readonly fetchKey?: string | number,
+  readonly fetchPolicy?: ?PreloadFetchPolicy,
+  readonly includeIf?: ?boolean,
+  readonly enableForOfflineCacheJob?: ?boolean,
+  readonly prefetchExpiryInHours?: ?number,
+  readonly networkCacheConfig?: ?CacheConfig,
 };
 
 export type LoadQueryOptions = {
-  +fetchPolicy?: ?FetchPolicy,
-  +networkCacheConfig?: ?CacheConfig,
-  +__nameForWarning?: ?string,
+  readonly fetchPolicy?: ?FetchPolicy,
+  readonly networkCacheConfig?: ?CacheConfig,
+  readonly __nameForWarning?: ?string,
 };
 
-export type PreloadableConcreteRequest<+TQuery: OperationType> = {
-  kind: 'PreloadableConcreteRequest',
-  params: RequestParameters,
-  // Note: the phantom type parameter here helps ensures that the
-  // $Parameters.js value matches the type param provided to preloadQuery.
-  // We also need to add usage of this generic here,
-  // becuase not using the generic in the definition makes it
-  // unconstrained in the call to a function that accepts PreloadableConcreteRequest<T>
-  +__phantom__?: ?TQuery,
-};
-
-export type EnvironmentProviderOptions = {+[string]: unknown, ...};
+export type EnvironmentProviderOptions = {readonly [key: string]: unknown, ...};
 
 export type PreloadedQuery<
-  +TQuery: OperationType,
+  out TQuery extends OperationType,
   TEnvironmentProviderOptions = EnvironmentProviderOptions,
 > =
   | PreloadedQueryInner_DEPRECATED<TQuery, TEnvironmentProviderOptions>
   | PreloadedQueryInner<TQuery, TEnvironmentProviderOptions>;
 
 export type PreloadedQueryInner_DEPRECATED<
-  +TQuery: OperationType,
+  out TQuery extends OperationType,
   TEnvironmentProviderOptions = EnvironmentProviderOptions,
 > = {
-  +kind: 'PreloadedQuery_DEPRECATED',
-  +environment: IEnvironment,
-  +environmentProviderOptions: ?TEnvironmentProviderOptions,
-  +fetchKey: ?string | ?number,
-  +fetchPolicy: FetchPolicy,
-  +networkCacheConfig?: ?CacheConfig,
-  +id: ?string,
-  +name: string,
-  +source: ?Observable<GraphQLResponse>,
-  +variables: TQuery['variables'],
-  +status: PreloadQueryStatus,
+  readonly kind: 'PreloadedQuery_DEPRECATED',
+  readonly environment: IEnvironment,
+  readonly environmentProviderOptions: ?TEnvironmentProviderOptions,
+  readonly fetchKey: ?string | ?number,
+  readonly fetchPolicy: FetchPolicy,
+  readonly networkCacheConfig?: ?CacheConfig,
+  readonly id: ?string,
+  readonly name: string,
+  readonly source: ?Observable<GraphQLResponse>,
+  readonly variables: TQuery['variables'],
+  readonly status: PreloadQueryStatus,
 };
 
 export type PreloadedQueryInner<
-  +TQuery: OperationType,
+  out TQuery extends OperationType,
   TEnvironmentProviderOptions = EnvironmentProviderOptions,
 > = {
   // Releases query data and cancels network request if still in flight
-  +dispose: () => void,
+  readonly dispose: () => void,
   // Releases query data
-  +releaseQuery: () => void,
+  readonly releaseQuery: () => void,
   // Cancels network request if still in flight
-  +cancelNetworkRequest: () => void,
-  +environment: IEnvironment,
-  +environmentProviderOptions: ?TEnvironmentProviderOptions,
-  +fetchKey: string | number,
-  +fetchPolicy: FetchPolicy,
-  +id: ?string,
-  +isDisposed: boolean,
-  +networkError: ?Error,
-  +name: string,
-  +networkCacheConfig: ?CacheConfig,
-  +source: ?Observable<GraphQLResponse>,
-  +kind: 'PreloadedQuery',
-  +variables: TQuery['variables'],
+  readonly cancelNetworkRequest: () => void,
+  readonly environment: IEnvironment,
+  readonly environmentProviderOptions: ?TEnvironmentProviderOptions,
+  readonly fetchKey: string | number,
+  readonly fetchPolicy: FetchPolicy,
+  readonly id: ?string,
+  readonly isDisposed: boolean,
+  readonly networkError: ?Error,
+  readonly name: string,
+  readonly networkCacheConfig: ?CacheConfig,
+  readonly source: ?Observable<GraphQLResponse>,
+  readonly kind: 'PreloadedQuery',
+  readonly variables: TQuery['variables'],
 };
 
 export type PreloadQueryStatus = {
-  +cacheConfig: ?CacheConfig,
-  +source: 'cache' | 'network',
-  +fetchTime: ?number,
+  readonly cacheConfig: ?CacheConfig,
+  readonly source: 'cache' | 'network',
+  readonly fetchTime: ?number,
 };
 
 /**
@@ -129,16 +118,16 @@ the preloaders (routeParams, query variables)
 TEntryPointComponent -  the root components
 */
 export type EntryPoint<
-  -TEntryPointParams,
+  in TEntryPointParams,
   // $FlowExpectedError[unclear-type] accepts any root component
-  +TEntryPointComponent: EntryPointComponent<any, any, any, any, any>,
+  out TEntryPointComponent extends EntryPointComponent<any, any, any, any, any>,
 > = Readonly<{
   getPreloadProps: (
     entryPointParams: TEntryPointParams,
   ) => PreloadProps<
-    ElementConfig<TEntryPointComponent>['queries'],
-    ElementConfig<TEntryPointComponent>['entryPoints'],
-    ElementConfig<TEntryPointComponent>['extraProps'],
+    ComponentProps<TEntryPointComponent>['queries'],
+    ComponentProps<TEntryPointComponent>['entryPoints'],
+    ComponentProps<TEntryPointComponent>['extraProps'],
   >,
   root: JSResourceReference<TEntryPointComponent>,
 }>;
@@ -178,7 +167,7 @@ export type EntryPointComponent<
   TPreloadedEntryPoints = {},
   TRuntimeProps = {},
   TExtraProps = null,
-  +TRenders: React.Node = React.Node,
+  out TRenders extends React.Node = React.Node,
 > = component(
   ...EntryPointProps<
     TPreloadedQueries,
@@ -191,31 +180,33 @@ export type EntryPointComponent<
 // Return type of the `getPreloadProps(...)` of the entry point
 export type PreloadProps<
   // $FlowExpectedError[unclear-type] Need any to make it supertype of all PreloadedQuery
-  TPreloadedQueries: {+[string]: ?PreloadedQuery<any>},
-  TPreloadedEntryPoints: {...},
+  TPreloadedQueries extends {readonly [key: string]: ?PreloadedQuery<any>},
+  TPreloadedEntryPoints extends {...},
   TExtraProps = null,
   TEnvironmentProviderOptions = EnvironmentProviderOptions,
 > = Readonly<{
   entryPoints?: {
-    +[K in keyof TPreloadedEntryPoints]?: ?ThinNestedEntryPointParams,
+    readonly [K in keyof TPreloadedEntryPoints]?: ?ThinNestedEntryPointParams,
   },
   extraProps?: TExtraProps,
   queries?: ExtractQueryTypes<TEnvironmentProviderOptions, TPreloadedQueries>,
 }>;
 
 // Return type of `loadEntryPoint(...)`
-export type PreloadedEntryPoint<TEntryPointComponent> = Readonly<{
+export type PreloadedEntryPoint<
+  TEntryPointComponent extends component(...empty),
+> = Readonly<{
   dispose: () => void,
-  entryPoints: ElementConfig<TEntryPointComponent>['entryPoints'],
-  extraProps: ElementConfig<TEntryPointComponent>['extraProps'],
+  entryPoints: ComponentProps<TEntryPointComponent>['entryPoints'],
+  extraProps: ComponentProps<TEntryPointComponent>['extraProps'],
   getComponent: () => TEntryPointComponent,
   isDisposed: boolean,
-  queries: ElementConfig<TEntryPointComponent>['queries'],
+  queries: ComponentProps<TEntryPointComponent>['queries'],
   rootModuleID: string,
 }>;
 
 export type EntryPointElementConfig<
-  +TEntryPoint: EntryPoint<
+  out TEntryPoint extends EntryPoint<
     // $FlowExpectedError[unclear-type] Need any to make it supertype of all InternalEntryPointRepresentation
     any,
     // $FlowExpectedError[unclear-type] Need any to make it supertype of all InternalEntryPointRepresentation
@@ -224,19 +215,23 @@ export type EntryPointElementConfig<
 > =
   TEntryPoint extends EntryPoint<
     infer _EntryPointParams,
-    infer EntryPointComponent,
+    infer EntryPointComponent extends EntryPointComponent<
+      empty,
+      empty,
+      empty,
+      empty,
+    >,
   >
-    ? ElementConfig<EntryPointComponent>['props']
+    ? ComponentProps<EntryPointComponent>['props']
     : empty;
 
 export type ThinQueryParams<
-  +TQuery: OperationType,
+  out TQuery extends OperationType,
   TEnvironmentProviderOptions,
 > = Readonly<{
   environmentProviderOptions?: ?TEnvironmentProviderOptions,
   options?: ?PreloadOptions,
   parameters: PreloadableConcreteRequest<TQuery>,
-  // $FlowFixMe[incompatible-use]
   variables: TQuery['variables'],
 }>;
 
@@ -247,32 +242,37 @@ export type ThinQueryParams<
  */
 declare export opaque type ThinNestedEntryPointParams;
 
-export type ExtractQueryTypeHelper<TEnvironmentProviderOptions> = <TQuery>(
-  PreloadedQuery<TQuery>,
+export type ExtractQueryTypeHelper<TEnvironmentProviderOptions> = <
+  TQuery extends OperationType,
+>(
+  v: PreloadedQuery<TQuery>,
 ) => ThinQueryParams<TQuery, TEnvironmentProviderOptions>;
 
 // We need to match both cases without using distributive conditional types,
 // because PreloadedQuery's TQuery parameter is almost phantom, and breaking
 // up the union type would cause us to lose track of TQuery.
-type ExtractThinQueryParams<T, TEnvironmentProviderOptions> = [+t: T] extends [
-  // $FlowFixMe[incompatible-type]
-  +t: PreloadedQuery<infer TQuery extends OperationType>,
-]
+type ExtractThinQueryParams<T, TEnvironmentProviderOptions> = [
+  readonly t: T,
+] extends [readonly t: PreloadedQuery<infer TQuery extends OperationType>]
   ? ThinQueryParams<TQuery, TEnvironmentProviderOptions>
-  : [+t: T] extends [
-        +t: PreloadedQuery<infer TQuery extends OperationType> | void,
+  : [readonly t: T] extends [
+        readonly t: PreloadedQuery<infer TQuery extends OperationType> | void,
       ]
-    ? ThinQueryParams<TQuery, TEnvironmentProviderOptions> | void
-    : [+t: T] extends [
-          +t: PreloadedQuery<infer TQuery extends OperationType> | null | void,
+    ? ThinQueryParams<TQuery, TEnvironmentProviderOptions> | undefined
+    : [readonly t: T] extends [
+          readonly t: PreloadedQuery<
+            infer TQuery extends OperationType,
+          > | null | void,
         ]
-      ? ThinQueryParams<TQuery, TEnvironmentProviderOptions> | null | void
+      ? ThinQueryParams<TQuery, TEnvironmentProviderOptions> | null | undefined
       : empty;
 
 export type ExtractQueryTypes<
   TEnvironmentProviderOptions,
-  // $FlowExpectedError[unclear-type] Need any to make it supertype of all PreloadedQuery
-  PreloadedQueries: {+[string]: ?PreloadedQuery<any>} | void,
+  PreloadedQueries extends {
+    // $FlowExpectedError[unclear-type] Need any to make it supertype of all PreloadedQuery
+    readonly [key: string]: ?PreloadedQuery<any>,
+  } | void,
 > = {
   [K in keyof PreloadedQueries]: ExtractThinQueryParams<
     PreloadedQueries[K],
@@ -281,11 +281,16 @@ export type ExtractQueryTypes<
 };
 
 // $FlowFixMe[unclear-type]: we don't care about the props
-export type RootComponentRenders<+C: component(...any)> =
+export type RootComponentRenders<out C extends component(...any)> =
   // $FlowFixMe[unclear-type]: we don't care about the props
   C extends component(...any) renders infer R extends React.Node ? R : empty;
 
-export type PreloadParamsOf<T> = Parameters<T['getPreloadProps']>[0];
+export type PreloadParamsOf<
+  T extends {
+    readonly getPreloadProps: (...args: ReadonlyArray<empty>) => unknown,
+    ...
+  },
+> = Parameters<T['getPreloadProps']>[0];
 
 export type IEnvironmentProvider<TOptions> = Readonly<{
   getEnvironment: (options: ?TOptions) => IEnvironment,

@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use common::DiagnosticsResult;
 use common::NamedItem;
 use graphql_ir::ConstantValue;
 use graphql_ir::FragmentDefinition;
@@ -79,7 +80,10 @@ impl<'a> UsedSchemaIRCollector<'a> {
         }
     }
 
-    pub fn add_used_type_definitions(&mut self, type_definitions_doc: SchemaDocument) {
+    pub fn add_used_type_definitions(
+        &mut self,
+        type_definitions_doc: SchemaDocument,
+    ) -> DiagnosticsResult<()> {
         for type_def in type_definitions_doc.definitions.iter() {
             // When encountering *extensions* of potentially unused-by-the-library type,
             // make sure we mark the original type as a server schema type, not an extension.
@@ -120,14 +124,14 @@ impl<'a> UsedSchemaIRCollector<'a> {
         }
 
         self.used_schema
-            .merge_sdl_document(&type_definitions_doc, true);
+            .merge_sdl_document(&type_definitions_doc, true)
     }
 
     // Visitors that need extra information passed from above
     fn visit_field_arguments(
         &mut self,
         parent_field_id: FieldID,
-        arguments: &Vec<graphql_ir::Argument>,
+        arguments: &[graphql_ir::Argument],
     ) {
         let parent_field_def = self.schema.field(parent_field_id);
         for argument in arguments {
@@ -156,7 +160,7 @@ impl<'a> UsedSchemaIRCollector<'a> {
     fn visit_directive_arguments(
         &mut self,
         schema_directive: &schema::Directive,
-        arguments: &Vec<graphql_ir::Argument>,
+        arguments: &[graphql_ir::Argument],
     ) {
         for argument in arguments {
             self.used_schema.touch_directive_argument(
@@ -199,6 +203,9 @@ impl<'a> UsedSchemaIRCollector<'a> {
                 if let &Type::InputObject(id) = argument_type {
                     self.used_schema
                         .touch_input_object(self.schema, &id, &self.options);
+                    // Expand all fields recursively if include_implicit_input_fields_and_enum_values is set
+                    self.used_schema
+                        .touch_variable_type(self.schema, argument_type, &self.options);
                     let input_object_def = self.schema.input_object(id);
                     for input_field in arg_val.iter() {
                         let input_field_type = input_object_def
@@ -252,6 +259,9 @@ impl<'a> UsedSchemaIRCollector<'a> {
                 if let &Type::InputObject(id) = argument_type {
                     self.used_schema
                         .touch_input_object(self.schema, &id, &self.options);
+                    // Expand all fields recursively if include_implicit_input_fields_and_enum_values is set
+                    self.used_schema
+                        .touch_variable_type(self.schema, argument_type, &self.options);
                     let input_object_def = self.schema.input_object(id);
                     for input_field in object_val.iter() {
                         let input_field_type = input_object_def

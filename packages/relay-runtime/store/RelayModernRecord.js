@@ -16,6 +16,7 @@ import type {DataID} from '../util/RelayRuntimeTypes';
 import type {TRelayFieldError} from './RelayErrorTrie';
 
 const deepFreeze = require('../util/deepFreeze');
+const RelayFeatureFlags = require('../util/RelayFeatureFlags');
 const {generateClientObjectClientID, isClientID} = require('./ClientID');
 const {
   isSuspenseSentinel,
@@ -37,7 +38,7 @@ const warning = require('warning');
 
 export type StorageKey = Exclude<string, typeof ERRORS_KEY>;
 
-type RelayFieldErrors = {[StorageKey]: ReadonlyArray<TRelayFieldError>};
+type RelayFieldErrors = {[key: StorageKey]: ReadonlyArray<TRelayFieldError>};
 
 export type RecordJSON = {
   /**
@@ -45,7 +46,7 @@ export type RecordJSON = {
    * not support types with multiple indexers.
    */
   __errors?: RelayFieldErrors,
-  [StorageKey]: unknown,
+  [key: StorageKey]: unknown,
   ...
 };
 
@@ -132,6 +133,19 @@ function copyFields(source: Record, sink: Record): void {
 /**
  * @public
  *
+ * Copies one field, and its errors, if `source` has it.
+ */
+function copyField(source: Record, sink: Record, storageKey: StorageKey): void {
+  if (!source.hasOwnProperty(storageKey)) {
+    return;
+  }
+  sink[storageKey] = source[storageKey];
+  setErrors(sink, storageKey, getErrors(source, storageKey));
+}
+
+/**
+ * @public
+ *
  * Create a new record.
  */
 function create(dataID: DataID, typeName: string): Record {
@@ -147,7 +161,7 @@ function create(dataID: DataID, typeName: string): Record {
  *
  * Convert the JSON representation of a record into a record.
  */
-function fromObject<TMaybe: ?empty = empty>(
+function fromObject<TMaybe extends ?empty = empty>(
   json: RecordJSON | TMaybe,
 ): Record | TMaybe {
   return json;
@@ -191,7 +205,7 @@ function getType(record: Record): string {
 function getErrors(
   record: Record,
   storageKey: StorageKey,
-): ReadonlyArray<TRelayFieldError> | void {
+): ReadonlyArray<TRelayFieldError> | undefined {
   return record[ERRORS_KEY]?.[storageKey];
 }
 
@@ -344,6 +358,9 @@ function getInvalidationEpoch(record: ?Record): ?number {
  * if any fields have changed.
  */
 function update(prevRecord: Record, nextRecord: Record): Record {
+  if (RelayFeatureFlags.ENABLE_PERF_PUBLISH) {
+    return updatePerf(prevRecord, nextRecord);
+  }
   if (__DEV__) {
     const prevID = getDataID(prevRecord);
     const nextID = getDataID(nextRecord);
@@ -570,7 +587,7 @@ function setLinkedRecordID(
   linkedID: DataID,
 ): void {
   // See perf note above for why we aren't using computed property access.
-  const link: {[string]: DataID} = {};
+  const link: {[key: string]: DataID} = {};
   link[REF_KEY] = linkedID;
   record[storageKey] = link;
 }
@@ -586,7 +603,7 @@ function setLinkedRecordIDs(
   linkedIDs: Array<?DataID>,
 ): void {
   // See perf note above for why we aren't using computed property access.
-  const links: {[string]: Array<?DataID>} = {};
+  const links: {[key: string]: Array<?DataID>} = {};
   links[REFS_KEY] = linkedIDs;
   record[storageKey] = links;
 }
@@ -603,7 +620,7 @@ function setActorLinkedRecordID(
   linkedID: DataID,
 ): void {
   // See perf note above for why we aren't using computed property access.
-  const link: {[string]: ActorIdentifier | DataID} = {};
+  const link: {[key: string]: ActorIdentifier | DataID} = {};
   link[REF_KEY] = linkedID;
   link[ACTOR_IDENTIFIER_KEY] = actorIdentifier;
   record[storageKey] = link;
@@ -689,16 +706,222 @@ function getResolverLinkedRecordIDs(
 /**
  * @public
  *
+ * Returns true if the value of a field differs between two records.
+ * Unlike getValue(), this works for all field types (scalar, linked, plural linked).
+ */
+function hasFieldChanged(
+  prevRecord: Record,
+  nextRecord: Record,
+  storageKey: StorageKey,
+): boolean {
+  if (RelayFeatureFlags.ENABLE_PERF_PUBLISH) {
+    return hasFieldChangedPerf(prevRecord, nextRecord, storageKey);
+  }
+  if (!areEqual(prevRecord[storageKey], nextRecord[storageKey])) {
+    return true;
+  }
+  const prevErrors = prevRecord[ERRORS_KEY]?.[storageKey];
+  const nextErrors = nextRecord[ERRORS_KEY]?.[storageKey];
+  return !areEqual(prevErrors, nextErrors);
+}
+
+/**
+ * @public
+ *
  * Convert a record to JSON.
  */
-function toJSON<TMaybe: ?empty = empty>(
+function toJSON<TMaybe extends ?empty = empty>(
   record: Record | TMaybe,
 ): RecordJSON | TMaybe {
   return record;
 }
 
+// ----------------------------------------------------------------------
+// Optimized variants (`*Perf`) of the functions above.
+// Used only when ENABLE_PERF_PUBLISH is on; with it off the code above runs
+// unchanged.
+
+// Same result as `areEqual`, without its bookkeeping for the common case: most
+// record fields hold scalars, which are equal only when identical (`areEqual`
+// treats +0 and -0 as different). Only two objects need the deep comparison.
+function areFieldValuesEqual(prevValue: unknown, nextValue: unknown): boolean {
+  if (prevValue === nextValue) {
+    return (
+      typeof prevValue !== 'number' ||
+      prevValue !== 0 ||
+      Object.is(prevValue, nextValue)
+    );
+  }
+  if (
+    prevValue == null ||
+    nextValue == null ||
+    typeof prevValue !== 'object' ||
+    typeof nextValue !== 'object'
+  ) {
+    return false;
+  }
+  // Same result as areEqual() for the links setLinkedRecordID(s) write,
+  // `{[REF_KEY]: id}` and `{[REFS_KEY]: ids}`, without its generic deep walk.
+  const prevID = prevValue[REF_KEY];
+  if (typeof prevID === 'string') {
+    if (nextValue[REF_KEY] !== prevID) {
+      return false;
+    }
+    if (hasOnlyKey(prevValue, REF_KEY) && hasOnlyKey(nextValue, REF_KEY)) {
+      return true;
+    }
+  } else {
+    const prevIDs = prevValue[REFS_KEY];
+    const nextIDs = nextValue[REFS_KEY];
+    if (
+      Array.isArray(prevIDs) &&
+      Array.isArray(nextIDs) &&
+      hasOnlyKey(prevValue, REFS_KEY) &&
+      hasOnlyKey(nextValue, REFS_KEY)
+    ) {
+      return areLinkedIDsEqual(prevIDs, nextIDs);
+    }
+  }
+  return areEqual(prevValue, nextValue);
+}
+
+// Whether `object`'s only enumerable property is `key`.
+function hasOnlyKey(
+  object: {readonly [key: string]: unknown},
+  key: string,
+): boolean {
+  for (const k in object) {
+    if (k !== key) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areLinkedIDsEqual(
+  prevIDs: ReadonlyArray<unknown>,
+  nextIDs: ReadonlyArray<unknown>,
+): boolean {
+  if (prevIDs === nextIDs) {
+    return true;
+  }
+  if (prevIDs.length !== nextIDs.length) {
+    return false;
+  }
+  // From the end, as areEqual() compares arrays: a list that only changed at
+  // its end is told apart at once.
+  for (let ii = prevIDs.length - 1; ii >= 0; ii--) {
+    const prevID = prevIDs[ii];
+    const nextID = nextIDs[ii];
+    if (prevID !== nextID) {
+      // IDs are strings or null; compare anything else like areEqual().
+      return (
+        typeof prevID === 'object' &&
+        typeof nextID === 'object' &&
+        areEqual(prevIDs, nextIDs)
+      );
+    }
+  }
+  return true;
+}
+
+/**
+ * @public
+ *
+ * Compares the fields of a previous and new record, returning either the
+ * previous record if all fields are equal or a new record (with merged fields)
+ * if any fields have changed.
+ */
+function updatePerf(prevRecord: Record, nextRecord: Record): Record {
+  if (__DEV__) {
+    const prevID = getDataID(prevRecord);
+    const nextID = getDataID(nextRecord);
+    warning(
+      prevID === nextID,
+      'RelayModernRecord: Invalid record update, expected both versions of ' +
+        'the record to have the same id, got `%s` and `%s`.',
+      prevID,
+      nextID,
+    );
+    // note: coalesce null/undefined to null
+    const prevType = getType(prevRecord) ?? null;
+    const nextType = getType(nextRecord) ?? null;
+    warning(
+      (isClientID(nextID) && nextID !== ROOT_ID) || prevType === nextType,
+      'RelayModernRecord: Invalid record update, expected both versions of ' +
+        'record `%s` to have the same `%s` but got conflicting types `%s` ' +
+        'and `%s`. The GraphQL server likely violated the globally unique ' +
+        'id requirement by returning the same id for different objects.',
+      prevID,
+      TYPENAME_KEY,
+      prevType,
+      nextType,
+    );
+  }
+  const prevErrorsByKey = prevRecord[ERRORS_KEY];
+  const nextErrorsByKey = nextRecord[ERRORS_KEY];
+  let updated: Record | null = null;
+  if (prevErrorsByKey == null && nextErrorsByKey == null) {
+    for (const storageKey in nextRecord) {
+      if (
+        updated ||
+        !areFieldValuesEqual(prevRecord[storageKey], nextRecord[storageKey])
+      ) {
+        updated = updated !== null ? updated : {...prevRecord};
+        updated[storageKey] = nextRecord[storageKey];
+      }
+    }
+    return updated ?? prevRecord;
+  }
+  for (const storageKey in nextRecord) {
+    if (storageKey === ERRORS_KEY) {
+      continue;
+    }
+    const nextValue = nextRecord[storageKey];
+    const nextErrors = nextErrorsByKey?.[storageKey];
+    if (updated == null) {
+      const prevValue = prevRecord[storageKey];
+      const prevErrors = prevErrorsByKey?.[storageKey];
+      if (
+        areFieldValuesEqual(prevValue, nextValue) &&
+        areFieldValuesEqual(prevErrors, nextErrors)
+      ) {
+        continue;
+      }
+      updated = {...prevRecord};
+      if (prevErrorsByKey != null) {
+        // Make a copy of prevErrorsByKey so that our changes don't affect prevRecord
+        updated[ERRORS_KEY] = {...prevErrorsByKey};
+      }
+    }
+    setValue(updated, storageKey, nextValue);
+    setErrors(updated, storageKey, nextErrors);
+  }
+  return updated ?? prevRecord;
+}
+
+/**
+ * @public
+ *
+ * Returns true if the value of a field differs between two records.
+ * Unlike getValue(), this works for all field types (scalar, linked, plural linked).
+ */
+function hasFieldChangedPerf(
+  prevRecord: Record,
+  nextRecord: Record,
+  storageKey: StorageKey,
+): boolean {
+  if (!areFieldValuesEqual(prevRecord[storageKey], nextRecord[storageKey])) {
+    return true;
+  }
+  const prevErrors = prevRecord[ERRORS_KEY]?.[storageKey];
+  const nextErrors = nextRecord[ERRORS_KEY]?.[storageKey];
+  return !areFieldValuesEqual(prevErrors, nextErrors);
+}
+
 module.exports = {
   clone,
+  copyField,
   copyFields,
   create,
   freeze,
@@ -714,6 +937,7 @@ module.exports = {
   getResolverLinkedRecordIDs,
   getType,
   getValue,
+  hasFieldChanged,
   hasLinkedRecordID,
   hasLinkedRecordIDs,
   hasValue,

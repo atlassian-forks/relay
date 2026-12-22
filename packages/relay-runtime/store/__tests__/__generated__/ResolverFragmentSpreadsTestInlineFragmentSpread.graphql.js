@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<59bc3815cfe8c597ea2f36b736f3dcad>>
+ * @generated SignedSource<<18ac32e00b705ac43709efdf63dc0245>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,16 +19,16 @@
 import type { InlineFragment, ReaderInlineDataFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type ResolverFragmentSpreadsTestInlineFragmentSpread$fragmentType: FragmentType;
-export type ResolverFragmentSpreadsTestInlineFragmentSpread$data = {|
-  +address: ?{|
-    +city: ?string,
-    +street: ?string,
-  |},
-  +$fragmentType: ResolverFragmentSpreadsTestInlineFragmentSpread$fragmentType,
-|};
+export type ResolverFragmentSpreadsTestInlineFragmentSpread$data = {
+  readonly address: ?{
+    readonly city: ?string,
+    readonly street: ?string,
+  },
+  readonly $fragmentType: ResolverFragmentSpreadsTestInlineFragmentSpread$fragmentType,
+};
 export type ResolverFragmentSpreadsTestInlineFragmentSpread$key = {
-  +$data?: ResolverFragmentSpreadsTestInlineFragmentSpread$data,
-  +$fragmentSpreads: ResolverFragmentSpreadsTestInlineFragmentSpread$fragmentType,
+  readonly $data?: ResolverFragmentSpreadsTestInlineFragmentSpread$data,
+  readonly $fragmentSpreads: ResolverFragmentSpreadsTestInlineFragmentSpread$fragmentType,
   ...
 };
 */
@@ -40,10 +39,10 @@ var node/*: ReaderInlineDataFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "d8dfd10ed770cdd5bd29d80c707ed387";
+  (node/*:: as any*/).hash = "d8dfd10ed770cdd5bd29d80c707ed387";
 }
 
-module.exports = ((node/*: any*/)/*: InlineFragment<
+module.exports = ((node/*:: as any*/)/*:: as InlineFragment<
   ResolverFragmentSpreadsTestInlineFragmentSpread$fragmentType,
   ResolverFragmentSpreadsTestInlineFragmentSpread$data,
 >*/);

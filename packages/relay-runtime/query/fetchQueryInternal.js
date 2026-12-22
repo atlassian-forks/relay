@@ -25,10 +25,10 @@ const RelayReplaySubject = require('../util/RelayReplaySubject');
 const invariant = require('invariant');
 
 type RequestCacheEntry = {
-  +identifier: RequestIdentifier,
-  +subject: RelayReplaySubject<GraphQLResponse>,
-  +subjectForInFlightStatus: RelayReplaySubject<GraphQLResponse>,
-  +subscription: Subscription,
+  readonly identifier: RequestIdentifier,
+  readonly subject: RelayReplaySubject<GraphQLResponse>,
+  readonly subjectForInFlightStatus: RelayReplaySubject<GraphQLResponse>,
+  readonly subscription: Subscription,
   promise: ?Promise<void>,
 };
 
@@ -159,7 +159,7 @@ function fetchQueryDeduped(
           unsubscribe: subscription => {
             const cachedReq = getCachedRequest(requestCache, identifier);
             cachedReq.subject.unsubscribe();
-            cachedReq.subjectForInFlightStatus.unsubscribe();
+            cachedReq.subjectForInFlightStatus.complete();
           },
         });
     }
@@ -302,6 +302,34 @@ function getObservableForActiveRequest(
 }
 
 /**
+ * Passively observes an existing deduplicated request's termination. Unlike
+ * active-status observation, a final payload does not complete this stream.
+ * Observing or unsubscribing neither starts work nor owns its network lifetime.
+ * Completion/error callbacks may run before cache cleanup; promise continuations
+ * run after synchronous cleanup. The returned stream follows this cache entry,
+ * even if the identifier is reused for a later request before subscription.
+ */
+function getObservableForRequestCompletion(
+  environment: IEnvironment,
+  identifier: RequestIdentifier,
+): Observable<void> | null {
+  const cachedRequest = requestCachesByEnvironment
+    .get(environment)
+    ?.get(identifier);
+  if (cachedRequest == null) {
+    return null;
+  }
+  return Observable.create(sink => {
+    const subscription = cachedRequest.subjectForInFlightStatus.subscribe({
+      complete: sink.complete,
+      error: sink.error,
+      unsubscribe: sink.complete,
+    });
+    return () => subscription.unsubscribe();
+  });
+}
+
+/**
  * @private
  */
 function getRequestCache(
@@ -337,4 +365,5 @@ module.exports = {
   fetchQueryDeduped,
   getPromiseForActiveRequest,
   getObservableForActiveRequest,
+  getObservableForRequestCompletion,
 };

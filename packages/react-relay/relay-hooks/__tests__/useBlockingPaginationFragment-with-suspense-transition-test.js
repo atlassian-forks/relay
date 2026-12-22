@@ -140,6 +140,17 @@ describe('useBlockingPaginationFragment with useTransition', () => {
     ) {
       assertYieldsWereCleared();
       Scheduler.unstable_flushNumberOfYields(expectedYields.length);
+      expectYieldedFragmentResults(expectedYields);
+    }
+
+    function expectYieldedFragmentResults(
+      expectedYields: ReadonlyArray<{
+        data: $FlowFixMe,
+        isPendingNext: boolean,
+        hasNext: boolean,
+        hasPrevious: boolean,
+      }>,
+    ) {
       const actualYields = Scheduler.unstable_clearLog();
       expect(actualYields.length).toEqual(expectedYields.length);
       expectedYields.forEach((expected, idx) =>
@@ -148,7 +159,6 @@ describe('useBlockingPaginationFragment with useTransition', () => {
     }
 
     function expectRequestIsInFlight(expected: any) {
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.execute).toBeCalledTimes(expected.requestCount);
       expect(
         environment.mock.isLoading(
@@ -217,7 +227,6 @@ describe('useBlockingPaginationFragment with useTransition', () => {
         handlerProvider: () => ConnectionHandler,
       });
       release = jest.fn<ReadonlyArray<unknown>, unknown>();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       environment.retain.mockImplementation((...args) => {
         return {
           dispose: release,
@@ -447,17 +456,21 @@ describe('useBlockingPaginationFragment with useTransition', () => {
         ...
       }): $FlowFixMe => {
         const {isConcurrent = true, ...props} = args ?? {};
-        return TestRenderer.create(
-          <ErrorBoundary fallback={({error}) => `Error: ${error.message}`}>
-            <React.Suspense fallback={<Fallback />}>
-              <ContextProvider>
-                <Container owner={query} {...props} />
-              </ContextProvider>
-            </React.Suspense>
-          </ErrorBoundary>,
-          // $FlowFixMe[incompatible-type] - error revealed when flow-typing ReactTestRenderer
-          {unstable_isConcurrent: isConcurrent},
-        );
+        let renderer;
+        TestRenderer.act(() => {
+          renderer = TestRenderer.create(
+            <ErrorBoundary fallback={({error}) => `Error: ${error.message}`}>
+              <React.Suspense fallback={<Fallback />}>
+                <ContextProvider>
+                  <Container owner={query} {...props} />
+                </ContextProvider>
+              </React.Suspense>
+            </ErrorBoundary>,
+            // $FlowFixMe[incompatible-type] - error revealed when flow-typing ReactTestRenderer
+            {unstable_isConcurrent: isConcurrent},
+          );
+        });
+        return renderer;
       };
 
       initialUser = {
@@ -497,7 +510,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
       it('loads and renders next items in connection', () => {
         const callback = jest.fn<ReadonlyArray<unknown>, unknown>();
         const renderer = renderFragment();
-        expectFragmentResults([
+        expectYieldedFragmentResults([
           {
             data: initialUser,
             hasNext: true,
@@ -601,7 +614,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
       it('renders pending flag correctly if pagination update is interrupted before it commits (unsuspends)', () => {
         const callback = jest.fn<ReadonlyArray<unknown>, unknown>();
         const renderer = renderFragment();
-        expectFragmentResults([
+        expectYieldedFragmentResults([
           {
             data: initialUser,
             hasNext: true,
@@ -753,7 +766,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
         };
 
         const renderer = renderFragment({owner: queryWithoutID, userRef});
-        expectFragmentResults([
+        expectYieldedFragmentResults([
           {
             data: expectedUser,
             hasNext: true,
@@ -857,7 +870,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
       it('calls callback with error when error occurs during fetch', () => {
         const callback = jest.fn<ReadonlyArray<unknown>, unknown>();
         const renderer = renderFragment();
-        expectFragmentResults([
+        expectYieldedFragmentResults([
           {
             data: initialUser,
             hasNext: true,
@@ -899,7 +912,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
       it('preserves pagination request if re-rendered with same fragment ref', () => {
         const callback = jest.fn<ReadonlyArray<unknown>, unknown>();
         const renderer = renderFragment();
-        expectFragmentResults([
+        expectYieldedFragmentResults([
           {
             data: initialUser,
             hasNext: true,
@@ -1023,7 +1036,6 @@ describe('useBlockingPaginationFragment with useTransition', () => {
       // The bulk of refetch behavior is covered in useRefetchableFragmentNode-test,
       // so this suite covers the pagination-related test cases.
       function expectRefetchRequestIsInFlight(expected: any) {
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.executeWithSource).toBeCalledTimes(
           expected.requestCount,
         );
@@ -1079,9 +1091,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
 
         // Assert query is retained by loadQuery
         // and tentatively retained while component is suspended
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(
           expected.refetchQuery,
         );
@@ -1090,7 +1100,7 @@ describe('useBlockingPaginationFragment with useTransition', () => {
       // TODO: T150701964
       xit('loads more items correctly after refetching', () => {
         const renderer = renderFragment();
-        expectFragmentResults([
+        expectYieldedFragmentResults([
           {
             data: initialUser,
             hasNext: true,
@@ -1196,13 +1206,10 @@ describe('useBlockingPaginationFragment with useTransition', () => {
 
         // Assert refetch query was retained by loadQuery and component
         expect(release).not.toBeCalled();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(paginationQuery);
 
         // Paginate after refetching
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         environment.execute.mockClear();
         loadNext(1);
 

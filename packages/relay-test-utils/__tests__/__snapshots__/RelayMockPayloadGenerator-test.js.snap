@@ -47,8 +47,8 @@ fragment RelayMockPayloadGeneratorTest_fragment59_22eGLd on User {
 {
   "data": {
     "node": {
-      "__typename": "__MockObject",
-      "id": "<mock-id-1>",
+      "__typename": "User",
+      "id": "<User-mock-id-1>",
       "name": "<mock-value-for-field-\\"name\\">"
     }
   }
@@ -76,8 +76,8 @@ fragment RelayMockPayloadGeneratorTest_fragment61_yuQoQ on User {
 {
   "data": {
     "node": {
-      "__typename": "__MockObject",
-      "id": "<mock-id-1>",
+      "__typename": "User",
+      "id": "<User-mock-id-1>",
       "name": "<mock-value-for-field-\\"name\\">"
     }
   }
@@ -1697,6 +1697,84 @@ fragment RelayMockPayloadGeneratorTest13Fragment on Viewer {
 }
 `;
 
+exports[`plural linked field selected twice at the same path does not double-nest across concrete + abstract inline fragments (#5258) 1`] = `
+~~~~~~~~~~ INPUT ~~~~~~~~~~
+query RelayMockPayloadGeneratorTest72Query {
+  me {
+    allPhones {
+      isVerified
+    }
+    ... on Actor {
+      __isActor: __typename
+      allPhones {
+        phoneNumber {
+          displayNumber
+        }
+      }
+    }
+    id
+  }
+}
+
+~~~~~~~~~~ OUTPUT ~~~~~~~~~~
+{
+  "data": {
+    "me": {
+      "allPhones": [
+        {
+          "isVerified": "<mock-value-for-field-\\"isVerified\\">",
+          "phoneNumber": {
+            "displayNumber": "<mock-value-for-field-\\"displayNumber\\">"
+          }
+        }
+      ],
+      "__isActor": true,
+      "id": "<User-mock-id-1>"
+    }
+  }
+}
+`;
+
+exports[`plural linked field selected twice at the same path does not double-nest under an @include condition 1`] = `
+~~~~~~~~~~ INPUT ~~~~~~~~~~
+query RelayMockPayloadGeneratorTest71Query(
+  $showDetails: Boolean!
+) {
+  node(id: "my-id") {
+    __typename
+    ... on User {
+      allPhones {
+        isVerified
+      }
+      allPhones @include(if: $showDetails) {
+        phoneNumber {
+          displayNumber
+        }
+      }
+    }
+    id
+  }
+}
+
+~~~~~~~~~~ OUTPUT ~~~~~~~~~~
+{
+  "data": {
+    "node": {
+      "__typename": "User",
+      "allPhones": [
+        {
+          "isVerified": "<mock-value-for-field-\\"isVerified\\">",
+          "phoneNumber": {
+            "displayNumber": "<mock-value-for-field-\\"displayNumber\\">"
+          }
+        }
+      ],
+      "id": "<mock-id-1>"
+    }
+  }
+}
+`;
+
 exports[`should generate data for @match with PlainUserNameRenderer_name and use defaults from mock resolvers 1`] = `
 ~~~~~~~~~~ INPUT ~~~~~~~~~~
 query RelayMockPayloadGeneratorTest67Query {
@@ -1888,6 +1966,36 @@ query RelayMockPayloadGeneratorTest40Query {
       "traits": [
         "CHEERFUL",
         "DERISIVE"
+      ]
+    }
+  }
+}
+`;
+
+exports[`with @relay_test_operation generate mock for enum in arrays with default values 1`] = `
+~~~~~~~~~~ INPUT ~~~~~~~~~~
+query RelayMockPayloadGeneratorTest70Query {
+  node(id: "my-id") {
+    __typename
+    ... on User {
+      id
+      traits
+    }
+    id
+  }
+}
+
+~~~~~~~~~~ OUTPUT ~~~~~~~~~~
+{
+  "data": {
+    "node": {
+      "__typename": "User",
+      "id": "<Node-mock-id-1>",
+      "traits": [
+        "CHEERFUL",
+        "DERISIVE",
+        "HELPFUL",
+        "SNARKY"
       ]
     }
   }

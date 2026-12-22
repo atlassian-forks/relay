@@ -68,15 +68,13 @@ type ContainerState = {
  * updates.
  */
 function createContainerWithFragments<
-  Props: {...},
-  TComponent: component(...Props),
+  Props extends {...},
+  TComponent extends component(...Props),
 >(
   Component: TComponent,
   fragments: FragmentMap,
   taggedNode: GraphQLTaggedNode,
-): component(
-  ...$RelayProps<React.ElementConfig<TComponent>, RelayRefetchProp>
-) {
+): component(...$RelayProps<Props, RelayRefetchProp>) {
   const containerName = getContainerName(Component);
 
   return class extends React.Component<ContainerProps, ContainerState> {
@@ -146,7 +144,7 @@ function createContainerWithFragments<
       prevState: ContainerState,
     ): Partial<ContainerState> | null {
       // Any props change could impact the query, so we mirror props in state.
-      // This is an unusual pattern, but necessary for this container usecase.
+      // This is an unusual pattern, but necessary for this container use case.
       const {prevProps} = prevState;
       const relayContext = assertRelayContext(nextProps.__relayContext);
       const rootIsQueryRenderer = nextProps.__rootIsQueryRenderer ?? false;
@@ -307,8 +305,7 @@ function createContainerWithFragments<
 
     _refetch = (
       refetchVariables:
-        | Variables
-        | ((fragmentVariables: Variables) => Variables),
+        Variables | ((fragmentVariables: Variables) => Variables),
       renderVariables: ?Variables,
       observerOrCallback: ?ObserverOrCallback,
       options: ?RefetchOptions,
@@ -350,7 +347,7 @@ function createContainerWithFragments<
         typeof observerOrCallback === 'function'
           ? {
               error: observerOrCallback,
-              // callback is not exectued on complete or unsubscribe
+              // callback is not executed on complete or unsubscribe
               // for backward compatibility
               next: observerOrCallback,
             }
@@ -429,7 +426,7 @@ function createContainerWithFragments<
         })
         .finally(() => {
           // Finalizing a refetch should only clear this._refetchSubscription
-          // if the finizing subscription is the most recent call.
+          // if the finalizing subscription is the most recent call.
           if (this._refetchSubscription === refetchSubscription) {
             this._refetchSubscription = null;
           }
@@ -486,13 +483,14 @@ function getRelayProp(
  * `fragmentSpec` is memoized once per environment, rather than once per
  * instance of the container constructed/rendered.
  */
-function createContainer<Props: {...}, TComponent: component(...Props)>(
+function createContainer<
+  Props extends {...},
+  TComponent extends component(...Props),
+>(
   Component: TComponent,
   fragmentSpec: GeneratedNodeMap,
   taggedNode: GraphQLTaggedNode,
-): component(
-  ...$RelayProps<React.ElementConfig<TComponent>, RelayRefetchProp>
-) {
+): component(...$RelayProps<Props, RelayRefetchProp>) {
   // $FlowFixMe[incompatible-type]
   return buildReactRelayContainer(
     Component,

@@ -17,10 +17,10 @@ const {graphql} = require('relay-runtime');
 const {readFragment} = require('relay-runtime/store/ResolverFragments');
 
 /**
- * @RelayResolver Query.outer: Int
+ * @relayField Query.outer: Int
  * @rootFragment OuterResolver
  */
-function outer(rootKey: OuterResolver$key): number | null | void {
+function outer(rootKey: OuterResolver$key): number | null | undefined {
   const data = readFragment(
     graphql`
       fragment OuterResolver on Query {

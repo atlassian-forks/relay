@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<b7eedd1e874769c5f1f69ec8f255fdb9>>
+ * @generated SignedSource<<3968f7bb7700b2ba51809c5ae0175c74>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -21,18 +20,18 @@ import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { getFragmentIdentifierTestNestedUserFragment$fragmentType } from "./getFragmentIdentifierTestNestedUserFragment.graphql";
 import type { FragmentType } from "relay-runtime";
 declare export opaque type getFragmentIdentifierTestUsersFragment$fragmentType: FragmentType;
-export type getFragmentIdentifierTestUsersFragment$data = ReadonlyArray<{|
-  +id: string,
-  +name: ?string,
-  +profile_picture: ?{|
-    +uri: ?string,
-  |},
-  +$fragmentSpreads: getFragmentIdentifierTestNestedUserFragment$fragmentType,
-  +$fragmentType: getFragmentIdentifierTestUsersFragment$fragmentType,
-|}>;
+export type getFragmentIdentifierTestUsersFragment$data = ReadonlyArray<{
+  readonly id: string,
+  readonly name: ?string,
+  readonly profile_picture: ?{
+    readonly uri: ?string,
+  },
+  readonly $fragmentSpreads: getFragmentIdentifierTestNestedUserFragment$fragmentType,
+  readonly $fragmentType: getFragmentIdentifierTestUsersFragment$fragmentType,
+}>;
 export type getFragmentIdentifierTestUsersFragment$key = ReadonlyArray<{
-  +$data?: getFragmentIdentifierTestUsersFragment$data,
-  +$fragmentSpreads: getFragmentIdentifierTestUsersFragment$fragmentType,
+  readonly $data?: getFragmentIdentifierTestUsersFragment$data,
+  readonly $fragmentSpreads: getFragmentIdentifierTestUsersFragment$fragmentType,
   ...
 }>;
 */
@@ -99,10 +98,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "d37f0a514c3d60209ae2dec723bc0a47";
+  (node/*:: as any*/).hash = "d37f0a514c3d60209ae2dec723bc0a47";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   getFragmentIdentifierTestUsersFragment$fragmentType,
   getFragmentIdentifierTestUsersFragment$data,
 >*/);

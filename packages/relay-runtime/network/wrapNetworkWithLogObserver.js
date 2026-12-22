@@ -12,15 +12,13 @@
 'use strict';
 import type ActorSpecificEnvironment from '../multi-actor-environment/ActorSpecificEnvironment';
 import type RelayModernEnvironment from '../store/RelayModernEnvironment';
-import type {
-  LogRequestInfoFunction,
-  OperationAvailability,
-} from '../store/RelayStoreTypes';
+import type {LogRequestInfoFunction} from '../store/RelayStoreTypes';
 import type {RequestParameters} from '../util/RelayConcreteNode';
 import type {CacheConfig, Variables} from '../util/RelayRuntimeTypes';
 import type {
   GraphQLResponse,
   INetwork,
+  OperationAvailabilityConfig,
   UploadableMap,
   preprocessResponseFunction,
 } from './RelayNetworkTypes';
@@ -42,6 +40,8 @@ function wrapNetworkWithLogObserver(
   network: INetwork,
 ): INetwork {
   return {
+    UNSTABLE_preloadQueryOnQueryAstLoad:
+      network?.UNSTABLE_preloadQueryOnQueryAstLoad,
     execute(
       params: RequestParameters,
       variables: Variables,
@@ -50,7 +50,7 @@ function wrapNetworkWithLogObserver(
       _?: ?LogRequestInfoFunction,
       encryptedVariables?: ?string,
       preprocessResponse?: ?preprocessResponseFunction,
-      checkOperation?: () => OperationAvailability,
+      operationAvailability?: ?OperationAvailabilityConfig,
     ): RelayObservable<GraphQLResponse> {
       const networkRequestId = generateID();
       const logObserver = {
@@ -106,9 +106,29 @@ function wrapNetworkWithLogObserver(
           logRequestInfo,
           encryptedVariables,
           preprocessResponse,
-          checkOperation,
+          operationAvailability,
         )
         .do(logObserver);
+    },
+    executeWithPreloadedSource(
+      params: RequestParameters,
+      variables: Variables,
+      cacheConfig: CacheConfig,
+      source: RelayObservable<GraphQLResponse>,
+      operationAvailability?: ?OperationAvailabilityConfig,
+    ): RelayObservable<GraphQLResponse> {
+      const executeWithPreloadedSource = network.executeWithPreloadedSource;
+      if (executeWithPreloadedSource == null) {
+        return source;
+      }
+      // The preloaded source already owns the network logging lifecycle.
+      return executeWithPreloadedSource(
+        params,
+        variables,
+        cacheConfig,
+        source,
+        operationAvailability,
+      );
     },
   };
 }

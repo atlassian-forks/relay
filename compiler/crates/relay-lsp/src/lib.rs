@@ -6,6 +6,7 @@
  */
 
 #![deny(clippy::all)]
+#![allow(clippy::mutable_key_type)] // lsp_types::Uri
 
 mod client;
 pub mod code_action;
@@ -67,6 +68,7 @@ pub use server::LSPRequestDispatch;
 pub use server::LSPState;
 pub use server::Schemas;
 pub use utils::position_to_offset;
+pub use utils::uri_to_file_path;
 
 #[allow(clippy::large_enum_variant)]
 pub enum Feature {
@@ -145,6 +147,7 @@ mod tests {
     use lsp_server::Connection;
     use lsp_types::ClientCapabilities;
     use lsp_types::InitializeParams;
+    use lsp_types::WorkDoneProgressParams;
 
     use super::client;
     use super::lsp_process_error::LSPProcessResult;
@@ -166,6 +169,9 @@ mod tests {
             workspace_folders: None,
             client_info: None,
             locale: None,
+            work_done_progress_params: WorkDoneProgressParams {
+                work_done_token: None,
+            },
         };
         client::initialize(&client, &init_params, 0);
         server::initialize(&connection)?;

@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<b3a6d3a2f05ee6aed90f0c0c3883f493>>
+ * @generated SignedSource<<ab35219d46342e358d67648550350eb0>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -19,23 +18,23 @@
 /*::
 import type { ConcreteRequest, Query } from 'relay-runtime';
 import type { RelayModernOperationDescriptorTestCycleQuery_fragment$fragmentType } from "./RelayModernOperationDescriptorTestCycleQuery_fragment.graphql";
-export type RelayModernOperationDescriptorTestCycleWithPVQuery$variables = {||};
-export type RelayModernOperationDescriptorTestCycleWithPVQuery$data = {|
-  +me: ?{|
-    +$fragmentSpreads: RelayModernOperationDescriptorTestCycleQuery_fragment$fragmentType,
-  |},
-|};
-export type RelayModernOperationDescriptorTestCycleWithPVQuery = {|
+export type RelayModernOperationDescriptorTestCycleWithPVQuery$variables = {};
+export type RelayModernOperationDescriptorTestCycleWithPVQuery$data = {
+  readonly me: ?{
+    readonly $fragmentSpreads: RelayModernOperationDescriptorTestCycleQuery_fragment$fragmentType,
+  },
+};
+export type RelayModernOperationDescriptorTestCycleWithPVQuery = {
   response: RelayModernOperationDescriptorTestCycleWithPVQuery$data,
   variables: RelayModernOperationDescriptorTestCycleWithPVQuery$variables,
-|};
+};
 ({
-  "__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider": require('./../RelayProvider_returnsCyclic.relayprovider')
-}: {|
-  +__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider: {|
-    +get: () => boolean,
-  |},
-|});
+  "__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider": require('../RelayProvider_returnsCyclic.relayprovider')
+} as {
+  readonly __relay_internal__pv__RelayProvider_returnsCyclicrelayprovider: {
+    readonly get: () => boolean,
+  },
+});
 */
 
 var node/*: ConcreteRequest*/ = {
@@ -119,16 +118,16 @@ var node/*: ConcreteRequest*/ = {
     "operationKind": "query",
     "text": "query RelayModernOperationDescriptorTestCycleWithPVQuery(\n  $__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider: Boolean!\n) {\n  me {\n    ...RelayModernOperationDescriptorTestCycleQuery_fragment\n    id\n  }\n}\n\nfragment RelayModernOperationDescriptorTestCycleQuery_fragment on User {\n  name @include(if: $__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider)\n}\n",
     "providedVariables": {
-      "__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider": require('./../RelayProvider_returnsCyclic.relayprovider')
+      "__relay_internal__pv__RelayProvider_returnsCyclicrelayprovider": require('../RelayProvider_returnsCyclic.relayprovider')
     }
   }
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "6f13180b64777a29cc0fd27356525b7a";
+  (node/*:: as any*/).hash = "6f13180b64777a29cc0fd27356525b7a";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   RelayModernOperationDescriptorTestCycleWithPVQuery$variables,
   RelayModernOperationDescriptorTestCycleWithPVQuery$data,
 >*/);

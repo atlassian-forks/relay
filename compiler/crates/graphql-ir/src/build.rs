@@ -7,6 +7,7 @@
 
 use core::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use common::ArgumentName;
 use common::Diagnostic;
@@ -36,7 +37,6 @@ use intern::string_key::Intern;
 use intern::string_key::StringKey;
 use intern::string_key::StringKeyMap;
 use intern::string_key::StringKeySet;
-use lazy_static::lazy_static;
 use schema::ArgumentDefinitions;
 use schema::Enum;
 use schema::FieldID;
@@ -59,20 +59,22 @@ use crate::signatures::FragmentSignatures;
 use crate::signatures::ProvidedVariableMetadata;
 use crate::signatures::build_signatures;
 
-lazy_static! {
-    static ref TYPENAME_FIELD_NAME: StringKey = "__typename".intern();
-    static ref FETCH_TOKEN_FIELD_NAME: StringKey = "__token".intern();
+static TYPENAME_FIELD_NAME: LazyLock<StringKey> = LazyLock::new(|| "__typename".intern());
+static FETCH_TOKEN_FIELD_NAME: LazyLock<StringKey> = LazyLock::new(|| "__token".intern());
 
-    /// Relay extension field that's available on all types.
-    static ref CLIENT_ID_FIELD_NAME: StringKey = "__id".intern();
-    static ref MATCH_NAME: DirectiveName = DirectiveName("match".intern());
-    static ref SUPPORTED_NAME: StringKey = "supported".intern();
+/// Relay extension field that's available on all types.
+static CLIENT_ID_FIELD_NAME: LazyLock<StringKey> = LazyLock::new(|| "__id".intern());
+static MATCH_NAME: LazyLock<DirectiveName> = LazyLock::new(|| DirectiveName("match".intern()));
+static SUPPORTED_NAME: LazyLock<StringKey> = LazyLock::new(|| "supported".intern());
 
-    pub static ref FIXME_FAT_INTERFACE: DirectiveName = DirectiveName("fixme_fat_interface".intern());
+pub static FIXME_FAT_INTERFACE: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("fixme_fat_interface".intern()));
 
-    static ref DIRECTIVE_UNCHECKED_ARGUMENTS: StringKey = "uncheckedArguments_DEPRECATED".intern();
-    pub static ref DIRECTIVE_ARGUMENTS: StringKey = "arguments".intern();
-}
+static DIRECTIVE_UNCHECKED_ARGUMENTS: LazyLock<StringKey> =
+    LazyLock::new(|| "uncheckedArguments_DEPRECATED".intern());
+pub static DIRECTIVE_ARGUMENTS: LazyLock<StringKey> = LazyLock::new(|| "arguments".intern());
+static HOIST_TO_OPERATION: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("hoist_to_operation".intern()));
 
 /// The semantic of defining variables on a fragment definition.
 #[derive(Copy, Clone, PartialEq)]
@@ -243,6 +245,7 @@ pub fn build_variable_definitions(
     schema: &SDLSchema,
     definitions: &[graphql_syntax::VariableDefinition],
     location: Location,
+    directive_location: DirectiveLocation,
 ) -> DiagnosticsResult<Vec<VariableDefinition>> {
     let signatures = Default::default();
     let mut builder = Builder::new(
@@ -258,7 +261,7 @@ pub fn build_variable_definitions(
             allow_custom_scalar_literals: true, // for compatibility
         },
     );
-    builder.build_variable_definitions(definitions)
+    builder.build_variable_definitions(definitions, directive_location)
 }
 
 pub fn build_directives(
@@ -428,9 +431,10 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         };
 
         let variable_definitions = match operation.variable_definitions {
-            Some(ref variable_definitions) => {
-                self.build_variable_definitions(&variable_definitions.items)?
-            }
+            Some(ref variable_definitions) => self.build_variable_definitions(
+                &variable_definitions.items,
+                DirectiveLocation::VariableDefinition,
+            )?,
             None => Default::default(),
         };
         self.defined_variables = variable_definitions
@@ -499,6 +503,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
     fn build_variable_definitions(
         &mut self,
         definitions: &[graphql_syntax::VariableDefinition],
+        directive_location: DirectiveLocation,
     ) -> DiagnosticsResult<Vec<VariableDefinition>> {
         // check for duplicate variables
         let mut seen_variables = StringKeyMap::default();
@@ -520,23 +525,21 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
             seen_variables.insert(variable.name.name, variable.span);
         }
         try_map(definitions, |definition| {
-            self.build_variable_definition(definition)
+            self.build_variable_definition(definition, directive_location)
         })
     }
 
     fn build_variable_definition(
         &mut self,
         definition: &graphql_syntax::VariableDefinition,
+        directive_location: DirectiveLocation,
     ) -> DiagnosticsResult<VariableDefinition> {
         let type_ = self.build_type_annotation_for_input(&definition.type_)?;
         let default_value = match &definition.default_value {
             Some(default_value) => Some(self.build_variable_default_value(default_value, &type_)?),
             None => None,
         };
-        let directives = self.build_directives(
-            &definition.directives,
-            DirectiveLocation::VariableDefinition,
-        )?;
+        let directives = self.build_directives(&definition.directives, directive_location)?;
 
         Ok(VariableDefinition {
             name: definition
@@ -753,7 +756,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
                 let suggestions =
                     suggestion_list::suggestion_list(arg.name.value, &possible_argument_names, 5);
                 Err(vec![Diagnostic::error_with_data(
-                    ValidationMessageWithData::UnknownArgument {
+                    ValidationMessageWithData::UnknownFragmentArgument {
                         argument_name: arg.name.value,
                         suggestions,
                     },
@@ -878,10 +881,8 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
                 )]);
             }
 
-            let directives = self.build_directives(
-                other_directives.into_iter(),
-                DirectiveLocation::FragmentSpread,
-            )?;
+            let directives =
+                self.build_directives(other_directives, DirectiveLocation::FragmentSpread)?;
             let spread_arguments = self.build_fragment_spread_arguments(
                 signature,
                 explicit_arguments,
@@ -1052,7 +1053,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         let field_id = match self.lookup_field(
             parent_type.inner(),
             field.name.value,
-            &field.arguments,
+            field.arguments.as_ref(),
             &field.directives,
         ) {
             Some(field_id) => field_id,
@@ -1089,11 +1090,11 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
                 self.location.with_span(span),
             )]);
         }
-        let alias = self.build_alias(&field.alias);
+        let alias = self.build_alias(field.alias.as_ref());
         let relay_supported_arg_optional = self.options.relay_mode.is_some();
         let arguments = self.build_arguments(
             field.name.span,
-            &field.arguments,
+            field.arguments.as_ref(),
             &field_definition.arguments,
             |arg_name: &StringKey| {
                 if relay_supported_arg_optional {
@@ -1101,6 +1102,12 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
                 } else {
                     true
                 }
+            },
+            |argument_name, suggestions| ValidationMessageWithData::UnknownFieldArgument {
+                parent_type_name: self.schema.get_type_name(parent_type.inner()),
+                field_name: field.name.value,
+                argument_name,
+                suggestions,
             },
         );
         let selections = self.build_selections(
@@ -1135,7 +1142,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         let field_id = match self.lookup_field(
             parent_type.inner(),
             field_name,
-            &field.arguments,
+            field.arguments.as_ref(),
             &field.directives,
         ) {
             Some(field_id) => field_id,
@@ -1173,12 +1180,18 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
                 self.location.with_span(span),
             )]);
         }
-        let alias = self.build_alias(&field.alias);
+        let alias = self.build_alias(field.alias.as_ref());
         let arguments = self.build_arguments(
             field.name.span,
-            &field.arguments,
+            field.arguments.as_ref(),
             &field_definition.arguments,
             |_| true,
+            |argument_name, suggestions| ValidationMessageWithData::UnknownFieldArgument {
+                parent_type_name: self.schema.get_type_name(parent_type.inner()),
+                field_name: field.name.value,
+                argument_name,
+                suggestions,
+            },
         );
         let directives = self.build_directives(&field.directives, DirectiveLocation::Field);
         let (arguments, directives) = try2(arguments, directives)?;
@@ -1196,7 +1209,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         field: &graphql_syntax::ScalarField,
     ) -> DiagnosticsResult<ScalarField> {
         let field_id = self.schema.clientid_field();
-        let alias = self.build_alias(&field.alias);
+        let alias = self.build_alias(field.alias.as_ref());
         if let Some(arguments) = &field.arguments {
             return Err(vec![Diagnostic::error(
                 ValidationMessage::InvalidArgumentsOnTypenameField,
@@ -1221,7 +1234,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         field: &graphql_syntax::ScalarField,
     ) -> DiagnosticsResult<ScalarField> {
         let field_id = self.schema.typename_field();
-        let alias = self.build_alias(&field.alias);
+        let alias = self.build_alias(field.alias.as_ref());
         if let Some(arguments) = &field.arguments {
             return Err(vec![Diagnostic::error(
                 ValidationMessage::InvalidArgumentsOnTypenameField,
@@ -1246,7 +1259,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         field: &graphql_syntax::ScalarField,
     ) -> DiagnosticsResult<ScalarField> {
         let field_id = self.schema.fetch_token_field();
-        let alias = self.build_alias(&field.alias);
+        let alias = self.build_alias(field.alias.as_ref());
         if let Some(arguments) = &field.arguments {
             return Err(Diagnostic::error(
                 ValidationMessage::InvalidArgumentsOnFetchTokenField,
@@ -1269,7 +1282,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
 
     fn build_alias(
         &mut self,
-        alias: &Option<graphql_syntax::Alias>,
+        alias: Option<&graphql_syntax::Alias>,
     ) -> Option<WithLocation<StringKey>> {
         alias.as_ref().map(|alias| {
             alias
@@ -1281,9 +1294,10 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
     fn build_arguments(
         &mut self,
         span: Span,
-        arguments: &Option<graphql_syntax::List<graphql_syntax::Argument>>,
+        arguments: Option<&graphql_syntax::List<graphql_syntax::Argument>>,
         argument_definitions: &ArgumentDefinitions,
         is_non_nullable_field_required: impl Fn(&StringKey) -> bool,
+        get_unknown_argument_message: impl Fn(StringKey, Vec<StringKey>) -> ValidationMessageWithData,
     ) -> DiagnosticsResult<Vec<Argument>> {
         let ir_arguments = if let Some(arguments) = arguments {
             // check for duplicate arguments
@@ -1321,10 +1335,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
                             5,
                         );
                         Err(vec![Diagnostic::error_with_data(
-                            ValidationMessageWithData::UnknownArgument {
-                                argument_name: argument.name.value,
-                                suggestions,
-                            },
+                            get_unknown_argument_message(argument.name.value, suggestions),
                             self.location.with_span(argument.name.span),
                         )])
                     }
@@ -1451,9 +1462,14 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         }
         let arguments = self.build_arguments(
             directive.name.span,
-            &directive.arguments,
+            directive.arguments.as_ref(),
             &directive_definition.arguments,
             |_| true,
+            |argument_name, suggestions| ValidationMessageWithData::UnknownDirectiveArgument {
+                directive_name: directive.name.value,
+                argument_name,
+                suggestions,
+            },
         )?;
         Ok(Directive {
             name: WithLocation::from_span(
@@ -2084,7 +2100,7 @@ impl<'schema, 'signatures, 'options> Builder<'schema, 'signatures, 'options> {
         &self,
         parent_type: Type,
         field_name: StringKey,
-        arguments: &Option<graphql_syntax::List<graphql_syntax::Argument>>,
+        arguments: Option<&graphql_syntax::List<graphql_syntax::Argument>>,
         directives: &[graphql_syntax::Directive],
     ) -> Option<FieldID> {
         if let Some(field_id) = self.schema.named_field(parent_type, field_name) {
@@ -2206,5 +2222,9 @@ fn variable_definition_requires_argument(variable_definition: &VariableDefinitio
         && variable_definition
             .directives
             .named(ProvidedVariableMetadata::directive_name())
+            .is_none()
+        && variable_definition
+            .directives
+            .named(*HOIST_TO_OPERATION)
             .is_none()
 }

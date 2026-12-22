@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<78aed588ba940d46b75c744da8f500c9>>
+ * @generated SignedSource<<fe6e981a2ee5afa02f5d395dd70217be>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -23,19 +22,19 @@ import {field_that_spreads_unmasked_fragment as queryFieldThatSpreadsUnmaskedFra
 import type { TestResolverContextType } from "../../../mutations/__tests__/TestResolverContextType";
 // Type assertion validating that `queryFieldThatSpreadsUnmaskedFragmentResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(queryFieldThatSpreadsUnmaskedFragmentResolverType: (
+(queryFieldThatSpreadsUnmaskedFragmentResolverType as (
   rootKey: ResolverFragmentSpreadsTestUnmaskedFragment$key,
   args: void,
   context: TestResolverContextType,
 ) => ?string);
-export type ResolverFragmentSpreadsTestUnmaskedQuery$variables = {||};
-export type ResolverFragmentSpreadsTestUnmaskedQuery$data = {|
-  +field_that_spreads_unmasked_fragment: ?string,
-|};
-export type ResolverFragmentSpreadsTestUnmaskedQuery = {|
+export type ResolverFragmentSpreadsTestUnmaskedQuery$variables = {};
+export type ResolverFragmentSpreadsTestUnmaskedQuery$data = {
+  readonly field_that_spreads_unmasked_fragment: ?string,
+};
+export type ResolverFragmentSpreadsTestUnmaskedQuery = {
   response: ResolverFragmentSpreadsTestUnmaskedQuery$data,
   variables: ResolverFragmentSpreadsTestUnmaskedQuery$variables,
-|};
+};
 */
 
 var node/*: ConcreteRequest*/ = {
@@ -152,10 +151,10 @@ var node/*: ConcreteRequest*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "aaf8fd0adecb2a68595ad7cb7363b237";
+  (node/*:: as any*/).hash = "aaf8fd0adecb2a68595ad7cb7363b237";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   ResolverFragmentSpreadsTestUnmaskedQuery$variables,
   ResolverFragmentSpreadsTestUnmaskedQuery$data,
 >*/);

@@ -37,7 +37,7 @@ const validateMutation = require('./validateMutation');
 const invariant = require('invariant');
 const warning = require('warning');
 
-export type MutationConfig<TMutation: MutationParameters> = Readonly<{
+export type MutationConfig<TMutation extends MutationParameters> = Readonly<{
   cacheConfig?: CacheConfig,
   configs?: Array<DeclarativeMutationConfig>,
   mutation: GraphQLTaggedNode,
@@ -49,7 +49,7 @@ export type MutationConfig<TMutation: MutationParameters> = Readonly<{
   onNext?: ?() => void,
   onUnsubscribe?: ?() => void,
   optimisticResponse?: {
-    +rawResponse?: {...},
+    readonly rawResponse?: {...},
     ...TMutation,
     ...
   }['rawResponse'],
@@ -59,7 +59,11 @@ export type MutationConfig<TMutation: MutationParameters> = Readonly<{
   variables: TMutation['variables'],
 }>;
 
-export type CommitMutationConfig<TVariables, TData, TRawResponse> = Readonly<{
+export type CommitMutationConfig<
+  TVariables extends Variables,
+  TData,
+  TRawResponse,
+> = Readonly<{
   cacheConfig?: CacheConfig,
   configs?: Array<DeclarativeMutationConfig>,
   mutation: Mutation<TVariables, TData, TRawResponse>,
@@ -78,7 +82,11 @@ export type CommitMutationConfig<TVariables, TData, TRawResponse> = Readonly<{
  * Higher-level helper function to execute a mutation against a specific
  * environment.
  */
-function commitMutation<TVariables: Variables, TData, TRawResponse = {...}>(
+function commitMutation<
+  TVariables extends Variables,
+  TData,
+  TRawResponse = {...},
+>(
   environment: IEnvironment,
   config: CommitMutationConfig<TVariables, TData, TRawResponse>,
 ): Disposable {

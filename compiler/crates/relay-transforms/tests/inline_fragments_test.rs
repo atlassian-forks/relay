@@ -4,24 +4,11 @@
  * This source code is licensed under the MIT license found in the
  * LICENSE file in the root directory of this source tree.
  *
- * @generated SignedSource<<b48652696b010b75756442419c9a81ee>>
+ * @generated SignedSource<<75c66ac39fe03466b2635ed4db203532>>
  */
 
 mod inline_fragments;
 
 use inline_fragments::transform_fixture;
-use fixture_tests::test_fixture;
 
-#[tokio::test]
-async fn inlines_nested_fragments() {
-    let input = include_str!("inline_fragments/fixtures/inlines-nested-fragments.graphql");
-    let expected = include_str!("inline_fragments/fixtures/inlines-nested-fragments.expected");
-    test_fixture(transform_fixture, file!(), "inlines-nested-fragments.graphql", "inline_fragments/fixtures/inlines-nested-fragments.expected", input, expected).await;
-}
-
-#[tokio::test]
-async fn inlines_with_directive() {
-    let input = include_str!("inline_fragments/fixtures/inlines-with-directive.graphql");
-    let expected = include_str!("inline_fragments/fixtures/inlines-with-directive.expected");
-    test_fixture(transform_fixture, file!(), "inlines-with-directive.graphql", "inline_fragments/fixtures/inlines-with-directive.expected", input, expected).await;
-}
+fixture_tests::fixture_tests!("inline_fragments");

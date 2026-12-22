@@ -14,9 +14,11 @@
 import type {
   GraphQLResponse,
   INetwork,
+  OperationAvailabilityConfig,
 } from 'relay-runtime/network/RelayNetworkTypes';
 
 const preloadQuery_DEPRECATED = require('../preloadQuery_DEPRECATED');
+const nullthrows = require('nullthrows');
 const {
   Environment,
   Network,
@@ -79,20 +81,18 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         let sink;
         let variables;
         let operation;
-        let checkOperation;
+        let operationAvailabilityConfig: ?OperationAvailabilityConfig;
 
         beforeEach(() => {
-          // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
           fetch = jest.fn((_query, _variables, _cacheConfig, _4, _5) => {
-            // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
             return Observable.create(_sink => {
               sink = _sink;
             });
           });
           function wrapNetworkExecute(network: INetwork): INetwork {
             return {
-              execute: (_1, _2, _3, _4, _5, _6, _7, _checkOperation) => {
-                checkOperation = _checkOperation;
+              execute: (_1, _2, _3, _4, _5, _6, _7, _availabilityConfig) => {
+                operationAvailabilityConfig = _availabilityConfig;
                 return network.execute(
                   _1,
                   _2,
@@ -101,13 +101,12 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
                   _5,
                   _6,
                   _7,
-                  _checkOperation,
+                  _availabilityConfig,
                 );
               },
             };
           }
           const multiActorEnvironment = new MultiActorEnvironment({
-            // $FlowFixMe[invalid-tuple-arity] Error found while enabling LTI on this file
             createNetworkForActor: _actorID =>
               wrapNetworkExecute(Network.create(fetch)),
             createStoreForActor: _actorID =>
@@ -119,17 +118,16 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             environmentType === 'MultiActorEnvironment'
               ? multiActorEnvironment.forActor(getActorIdentifier('actor:1234'))
               : new Environment({
-                  // $FlowFixMe[invalid-tuple-arity] Error found while enabling LTI on this file
                   network: wrapNetworkExecute(Network.create(fetch)),
                   store: new Store(new RecordSource(), {
                     gcReleaseBufferSize: 1,
                   }),
                 });
 
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const environmentCheck = environment.check;
-          // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
           check = jest.fn((...args) =>
+            /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this
+             * typing unsoundness in flow */
             environmentCheck.apply(environment, args),
           );
           (environment as $FlowFixMe).check = check;
@@ -556,10 +554,13 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             expect(fetch.mock.calls[0][0]).toBe(query.params);
             expect(fetch.mock.calls[0][1]).toEqual(variables);
             expect(fetch.mock.calls[0][2]).toEqual({force: true});
-            expect(checkOperation && checkOperation()).toEqual({
+            const config = nullthrows(operationAvailabilityConfig);
+            const parentOperation = nullthrows(config.parentOperation);
+            expect(config.checkOperation(parentOperation)).toEqual({
               fetchTime,
               status: 'available',
             });
+            expect(check).toHaveBeenLastCalledWith(parentOperation);
 
             const [events, observer] = createObserver();
             if (preloaded.source) {
@@ -821,9 +822,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         let variables;
 
         beforeEach(() => {
-          // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
           fetch = jest.fn((_query, _variables, _cacheConfig) => {
-            // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
             return Observable.create(_sink => {
               sink = _sink;
             });
@@ -973,9 +972,7 @@ describe('Preload queries that use provided variables', () => {
   let operation;
 
   beforeEach(() => {
-    // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
     fetch = jest.fn((_query, _variables, _cacheConfig) => {
-      // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
       return Observable.create(_sink => {});
     });
 

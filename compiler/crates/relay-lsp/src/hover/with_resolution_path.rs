@@ -453,9 +453,14 @@ fn get_hover_behavior_from_resolution_path<'a>(path: &'a ResolutionPath<'a>) -> 
             parent: IdentParent::OperationTypeDefinitionType(_),
         }) => HoverBehavior::None,
         ResolutionPath::DirectiveDefinition(_) => HoverBehavior::None,
+        ResolutionPath::DirectiveDefinitionExtension(_) => HoverBehavior::None,
         ResolutionPath::Ident(IdentPath {
             inner: _,
             parent: IdentParent::DirectiveDefinitionName(_),
+        }) => HoverBehavior::None,
+        ResolutionPath::Ident(IdentPath {
+            inner: _,
+            parent: IdentParent::DirectiveDefinitionExtensionName(_),
         }) => HoverBehavior::None,
         ResolutionPath::InputValueDefinition(_) => HoverBehavior::None,
         ResolutionPath::Ident(IdentPath {
@@ -893,7 +898,7 @@ fn get_scalar_or_linked_field_hover_content(
         schema_documentation.get_field_hack_source(parent_type_name, field.name.item.lookup())
     {
         hover_contents.push(MarkedString::String(format!(
-            "View [**{}**]({}) in Codex",
+            "View [**{}**]({}) in CodeHub",
             field_hack_source,
             codex_url_for_symbol(field_hack_source),
         )));
@@ -961,7 +966,7 @@ fn on_hover_inline_fragment(
 
     if let Some(hack_source) = schema_documentation.get_hack_source(inline_fragment_condition) {
         let codex_link = MarkedString::String(format!(
-            "View [**{}**]({}) in Codex",
+            "View [**{}**]({}) in CodeHub",
             hack_source,
             codex_url_for_symbol(hack_source),
         ));

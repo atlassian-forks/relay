@@ -17,7 +17,6 @@ use schema::TypeReference;
 use crate::JS_FIELD_NAME;
 use crate::KEY_CLIENTID;
 use crate::KEY_TYPENAME;
-use crate::SPREAD_KEY;
 use crate::writer::AST;
 
 #[derive(Debug, Clone)]
@@ -39,6 +38,17 @@ impl TypeSelection {
             TypeSelection::FragmentSpread(f) => f.concrete_type = Some(type_),
             TypeSelection::ModuleDirective(m) => m.concrete_type = Some(type_),
             TypeSelection::RawResponseFragmentSpread(f) => f.concrete_type = Some(type_),
+        }
+    }
+
+    pub(crate) fn set_abstract_type(&mut self, type_: Type) {
+        match self {
+            TypeSelection::LinkedField(l) => l.abstract_type = Some(type_),
+            TypeSelection::ScalarField(s) => s.abstract_type = Some(type_),
+            TypeSelection::InlineFragment(f) => f.abstract_type = Some(type_),
+            TypeSelection::FragmentSpread(f) => f.abstract_type = Some(type_),
+            TypeSelection::ModuleDirective(m) => m.abstract_type = Some(type_),
+            TypeSelection::RawResponseFragmentSpread(f) => f.abstract_type = Some(type_),
         }
     }
 
@@ -72,6 +82,17 @@ impl TypeSelection {
             TypeSelection::InlineFragment(f) => f.concrete_type,
             TypeSelection::ModuleDirective(m) => m.concrete_type,
             TypeSelection::RawResponseFragmentSpread(f) => f.concrete_type,
+        }
+    }
+
+    pub(crate) fn get_enclosing_abstract_type(&self) -> Option<Type> {
+        match self {
+            TypeSelection::LinkedField(l) => l.abstract_type,
+            TypeSelection::ScalarField(s) => s.abstract_type,
+            TypeSelection::FragmentSpread(f) => f.abstract_type,
+            TypeSelection::InlineFragment(f) => f.abstract_type,
+            TypeSelection::ModuleDirective(m) => m.abstract_type,
+            TypeSelection::RawResponseFragmentSpread(f) => f.abstract_type,
         }
     }
 
@@ -110,7 +131,9 @@ impl TypeSelection {
             TypeSelection::FragmentSpread(i) => format!("__fragments_{}", i.fragment_name).intern(),
             TypeSelection::InlineFragment(i) => format!("__fragments_{}", i.fragment_name).intern(),
             TypeSelection::ModuleDirective(md) => md.fragment_name.0,
-            TypeSelection::RawResponseFragmentSpread(_) => *SPREAD_KEY,
+            TypeSelection::RawResponseFragmentSpread(spread) => {
+                format!("\0SPREAD:{}", spread.value).intern()
+            }
         }
     }
 }
@@ -120,6 +143,7 @@ pub(crate) struct RawResponseFragmentSpread {
     pub(crate) value: StringKey,
     pub(crate) conditional: bool,
     pub(crate) concrete_type: Option<Type>,
+    pub(crate) abstract_type: Option<Type>,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +152,7 @@ pub(crate) struct ModuleDirective {
     pub(crate) document_name: StringKey,
     pub(crate) conditional: bool,
     pub(crate) concrete_type: Option<Type>,
+    pub(crate) abstract_type: Option<Type>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +162,7 @@ pub(crate) struct TypeSelectionLinkedField {
     pub(crate) node_selections: TypeSelectionMap,
     pub(crate) conditional: bool,
     pub(crate) concrete_type: Option<Type>,
+    pub(crate) abstract_type: Option<Type>,
     pub(crate) is_result_type: bool,
 }
 
@@ -147,6 +173,7 @@ pub(crate) struct TypeSelectionScalarField {
     pub(crate) value: AST,
     pub(crate) conditional: bool,
     pub(crate) concrete_type: Option<Type>,
+    pub(crate) abstract_type: Option<Type>,
     pub(crate) is_result_type: bool,
 }
 
@@ -155,6 +182,7 @@ pub(crate) struct TypeSelectionInlineFragment {
     pub(crate) fragment_name: FragmentDefinitionName,
     pub(crate) conditional: bool,
     pub(crate) concrete_type: Option<Type>,
+    pub(crate) abstract_type: Option<Type>,
 }
 
 #[derive(Debug, Clone)]
@@ -162,11 +190,13 @@ pub(crate) struct TypeSelectionFragmentSpread {
     pub(crate) fragment_name: FragmentDefinitionName,
     pub(crate) conditional: bool,
     pub(crate) concrete_type: Option<Type>,
+    pub(crate) abstract_type: Option<Type>,
     // Why are we using TypeSelectionInfo instead of re-using concrete_type?
     // Because concrete_type is poorly named and does not refer to the concrete
     // type of the fragment spread.
     pub(crate) type_condition_info: Option<TypeConditionInfo>,
     pub(crate) is_updatable_fragment_spread: bool,
+    pub(crate) is_server_fragment_spread: bool,
 }
 
 pub(crate) type TypeSelectionMap = IndexMap<TypeSelectionKey, TypeSelection>;
@@ -198,5 +228,30 @@ impl ScalarFieldSpecialSchemaField {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use intern::intern;
+
+    use super::*;
+
+    #[test]
+    fn raw_response_fragment_spreads_have_distinct_keys() {
+        let first = TypeSelection::RawResponseFragmentSpread(RawResponseFragmentSpread {
+            value: intern!("First$normalization"),
+            conditional: false,
+            concrete_type: None,
+            abstract_type: None,
+        });
+        let second = TypeSelection::RawResponseFragmentSpread(RawResponseFragmentSpread {
+            value: intern!("Second$normalization"),
+            conditional: false,
+            concrete_type: None,
+            abstract_type: None,
+        });
+
+        assert_ne!(first.get_string_key(), second.get_string_key());
     }
 }

@@ -15,6 +15,7 @@ import type {Snapshot} from '../../RelayStoreTypes';
 const {
   live_external_greeting: LiveExternalGreeting,
 } = require('./LiveExternalGreeting');
+const {__debug: LiveUserSuspendsWhenOdd} = require('./LiveUserSuspendsWhenOdd');
 const {suspenseSentinel} = require('relay-runtime');
 const RelayNetwork = require('relay-runtime/network/RelayNetwork');
 const {graphql} = require('relay-runtime/query/GraphQLTag');
@@ -39,6 +40,35 @@ disallowConsoleErrors();
 beforeEach(() => {
   resetStore();
 });
+
+const SUSPENDS_QUERY = graphql`
+  query LiveResolversTestUnsubscribesWhenSuspendsQuery {
+    user: live_user_suspends_when_odd @waterfall {
+      id
+    }
+    greeting: live_external_greeting
+  }
+`;
+
+const OPTIMISTIC_UPDATES_QUERY = graphql`
+  query LiveResolversTestOptimisticUpdatesQuery {
+    me {
+      greeting
+    }
+  }
+`;
+
+const OPTIMISTIC_UPDATES_MUTATION = graphql`
+  mutation LiveResolversTestOptimisticUpdatesMutation(
+    $input: ActorNameChangeInput!
+  ) {
+    actorNameChange(input: $input) {
+      actor {
+        name
+      }
+    }
+  }
+`;
 
 test('unsubscribe happens when record is updated due to missing data', () => {
   const source = RelayRecordSource.create({
@@ -65,17 +95,7 @@ test('unsubscribe happens when record is updated due to missing data', () => {
       name: 'user 2',
     },
   });
-  const operation = createOperationDescriptor(
-    graphql`
-      query LiveResolversTestUnsubscribesWhenSuspendsQuery {
-        user: live_user_suspends_when_odd @waterfall {
-          id
-        }
-        greeting: live_external_greeting
-      }
-    `,
-    {},
-  );
+  const operation = createOperationDescriptor(SUSPENDS_QUERY, {});
   const store = new RelayModernStore(source, {
     gcReleaseBufferSize: 0,
   });
@@ -232,93 +252,6 @@ describe('batching', () => {
       'liveresolver.batch.end',
     ]);
   });
-
-  test('Updates can be batched without notify', () => {
-    const source = RelayRecordSource.create({
-      'client:root': {
-        __id: 'client:root',
-        __typename: '__Root',
-      },
-    });
-    const log = jest.fn();
-    const store = new RelayModernStore(source, {
-      gcReleaseBufferSize: 0,
-      log,
-    });
-    const environment = new RelayModernEnvironment({
-      network: RelayNetwork.create(jest.fn()),
-      store,
-      log,
-    });
-
-    function getBatchLogEventNames(): string[] {
-      return log.mock.calls
-        .map(log => log[0].name)
-        .filter(name => {
-          return name.startsWith('liveresolver.batch');
-        });
-    }
-
-    const snapshot = environment.lookup(operation.fragment);
-
-    const handler = jest.fn<[Snapshot], void>();
-    environment.subscribe(snapshot, handler);
-
-    expect(handler.mock.calls.length).toBe(0);
-
-    let lastCallCount = handler.mock.calls.length;
-
-    expect(getBatchLogEventNames()).toEqual([]);
-
-    // Update _with_ batching.
-    store.batchLiveStateUpdatesWithoutNotify(() => {
-      GLOBAL_STORE.dispatch({type: 'INCREMENT'});
-    });
-
-    expect(getBatchLogEventNames()).toEqual([
-      'liveresolver.batch.start',
-      'liveresolver.batch.end',
-    ]);
-
-    // We don't get notified
-    expect(handler.mock.calls.length - lastCallCount).toBe(0);
-
-    lastCallCount = handler.mock.calls.length;
-
-    // Update with batching, but update throws.
-    // This might happen if some other subscriber to the store throws when they
-    // get notified of an error.
-    const _ = store.batchLiveStateUpdatesWithoutNotify(() => {
-      GLOBAL_STORE.dispatch({type: 'INCREMENT'});
-    });
-
-    expect(getBatchLogEventNames()).toEqual([
-      'liveresolver.batch.start',
-      'liveresolver.batch.end',
-      'liveresolver.batch.start',
-      'liveresolver.batch.end',
-    ]);
-
-    // Don't notify
-    expect(handler.mock.calls.length - lastCallCount).toBe(0);
-
-    // Nested calls to batchLiveStateUpdate throw
-    store.batchLiveStateUpdatesWithoutNotify(() => {
-      store.batchLiveStateUpdatesWithoutNotify(() => {});
-    });
-
-    expect(getBatchLogEventNames()).toEqual([
-      'liveresolver.batch.start',
-      'liveresolver.batch.end',
-      'liveresolver.batch.start',
-      'liveresolver.batch.end',
-      // Here we can see the nesting
-      'liveresolver.batch.start',
-      'liveresolver.batch.start',
-      'liveresolver.batch.end',
-      'liveresolver.batch.end',
-    ]);
-  });
 });
 
 test('Errors thrown during _initial_ read() are caught as resolver errors', () => {
@@ -439,16 +372,7 @@ test('Reflects optimistic updates, and reverts of optimistic updates', () => {
       name: 'Alice',
     },
   });
-  const operation = createOperationDescriptor(
-    graphql`
-      query LiveResolversTestOptimisticUpdatesQuery {
-        me {
-          greeting
-        }
-      }
-    `,
-    {},
-  );
+  const operation = createOperationDescriptor(OPTIMISTIC_UPDATES_QUERY, {});
 
   const store = new RelayModernStore(source, {
     gcReleaseBufferSize: 0,
@@ -467,20 +391,9 @@ test('Reflects optimistic updates, and reverts of optimistic updates', () => {
   environment.subscribe(snapshot, handler);
 
   const mutationSub = environment.applyMutation({
-    operation: createOperationDescriptor(
-      graphql`
-        mutation LiveResolversTestOptimisticUpdatesMutation(
-          $input: ActorNameChangeInput!
-        ) {
-          actorNameChange(input: $input) {
-            actor {
-              name
-            }
-          }
-        }
-      `,
-      {input: {newName: 'Bob'}},
-    ),
+    operation: createOperationDescriptor(OPTIMISTIC_UPDATES_MUTATION, {
+      input: {newName: 'Bob'},
+    }),
     response: {
       actorNameChange: {
         actor: {
@@ -504,5 +417,135 @@ test('Reflects optimistic updates, and reverts of optimistic updates', () => {
   expect(handler.mock.calls.length).toBe(2);
   expect(handler.mock.calls[1][0].data).toEqual({
     me: {greeting: 'Hello, Alice!'},
+  });
+});
+
+test('does not warn after reverting an optimistic resolver update', () => {
+  const source = RelayRecordSource.create({
+    'client:root': {
+      __id: 'client:root',
+      __typename: '__Root',
+      me: {__ref: '4'},
+    },
+    '4': {
+      __id: '4',
+      __typename: 'User',
+      name: 'Alice',
+    },
+  });
+  const operation = createOperationDescriptor(OPTIMISTIC_UPDATES_QUERY, {});
+  const store = new RelayModernStore(source, {
+    gcReleaseBufferSize: 0,
+  });
+  const environment = new RelayModernEnvironment({
+    network: RelayNetwork.create(jest.fn()),
+    store,
+  });
+
+  expect(environment.lookup(operation.fragment).data).toEqual({
+    me: {greeting: 'Hello, Alice!'},
+  });
+
+  const mutationSub = environment.applyMutation({
+    operation: createOperationDescriptor(OPTIMISTIC_UPDATES_MUTATION, {
+      input: {newName: 'Bob'},
+    }),
+    response: {
+      actorNameChange: {
+        actor: {
+          __typename: 'User',
+          id: '4',
+          name: 'Bob',
+        },
+      },
+    },
+    updater: null,
+  });
+
+  mutationSub.dispose();
+  environment.commitUpdate(storeProxy => {
+    const user = storeProxy.get('4');
+    if (user == null) {
+      throw new Error('Expected to find user record');
+    }
+    user.setValue('Claire', 'name');
+  });
+
+  expect(environment.lookup(operation.fragment).data).toEqual({
+    me: {greeting: 'Hello, Claire!'},
+  });
+});
+
+// `getSuspenseDisplayName` exists only to name the suspense promise, so it must
+// not participate in change detection: implementing it must not add a single
+// store notification, and it must never be consulted on the ordinary read
+// path.
+describe('getSuspenseDisplayName does not affect change detection', () => {
+  function subscribedEnvironment() {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+      },
+      '0': {__id: '0', __typename: 'User', id: '0', name: 'user 0'},
+      '1': {__id: '1', __typename: 'User', id: '1', name: 'user 1'},
+      '2': {__id: '2', __typename: 'User', id: '2', name: 'user 2'},
+    });
+    const operation = createOperationDescriptor(SUSPENDS_QUERY, {});
+    const store = new RelayModernStore(source, {gcReleaseBufferSize: 0});
+    const environment = new RelayModernEnvironment({
+      network: RelayNetwork.create(jest.fn()),
+      store,
+    });
+    const snapshot = environment.lookup(operation.fragment);
+    let data: $FlowFixMe = snapshot.data;
+    const handler = jest.fn(() => {
+      data = environment.lookup(operation.fragment).data;
+    });
+    // $FlowFixMe[invalid-tuple-arity] Error found while enabling LTI on this file
+    environment.subscribe(snapshot, handler);
+    return {getData: () => data, handler};
+  }
+
+  beforeEach(() => {
+    LiveUserSuspendsWhenOdd.resetDisplayNameCallCount();
+  });
+
+  test('suspending and resuming notifies exactly once each way', () => {
+    const {getData, handler} = subscribedEnvironment();
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(getData().user.id).toBe('0');
+
+    // Suspend.
+    GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(getData().user).toBe(suspenseSentinel());
+
+    // Re-read repeatedly while suspended, without changing state. The resolver
+    // returns the shared sentinel singleton every time, so nothing should be
+    // reported as changed.
+    GLOBAL_STORE.notify();
+    GLOBAL_STORE.notify();
+    GLOBAL_STORE.notify();
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    // Resume.
+    GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(getData().user.id).toBe('2');
+  });
+
+  test('the method is never consulted by reads or updates', () => {
+    const {handler} = subscribedEnvironment();
+
+    GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+    GLOBAL_STORE.notify();
+    GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+    expect(handler).toHaveBeenCalledTimes(2);
+
+    // Only the suspense-promise path may call it, and nothing above builds a
+    // suspense promise.
+    expect(LiveUserSuspendsWhenOdd.getDisplayNameCallCount()).toBe(0);
   });
 });

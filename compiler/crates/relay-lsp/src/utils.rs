@@ -5,6 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+use std::path::Path;
 use std::path::PathBuf;
 
 use common::Location;
@@ -22,7 +23,8 @@ use intern::string_key::StringKey;
 use log::debug;
 use lsp_types::Position;
 use lsp_types::TextDocumentPositionParams;
-use lsp_types::Url;
+use lsp_types::Uri;
+use percent_encoding::percent_decode_str;
 use relay_compiler::FileCategorizer;
 use relay_compiler::FileGroup;
 use relay_compiler::ProjectConfig;
@@ -35,18 +37,13 @@ use crate::Feature;
 use crate::lsp_runtime_error::LSPRuntimeError;
 use crate::lsp_runtime_error::LSPRuntimeResult;
 
-pub fn is_file_uri_in_dir(root_dir: PathBuf, file_uri: &Url) -> bool {
-    let file_path_result = file_uri.to_file_path();
-
-    match file_path_result {
-        Ok(file_path) => file_path.starts_with(root_dir),
-        Err(()) => false,
-    }
+pub fn is_file_uri_in_dir(root_dir: &Path, file_uri: &Uri) -> bool {
+    uri_to_file_path(file_uri).is_some_and(|file_path| file_path.starts_with(root_dir))
 }
 
 pub fn extract_executable_definitions_from_text_document(
-    text_document_uri: &Url,
-    source_feature_cache: &DashMap<Url, Vec<JavaScriptSourceFeature>>,
+    text_document_uri: &Uri,
+    source_feature_cache: &DashMap<Uri, Vec<JavaScriptSourceFeature>>,
     parser_features: ParserFeatures,
 ) -> LSPRuntimeResult<Vec<ExecutableDefinition>> {
     let source_features = source_feature_cache
@@ -55,7 +52,12 @@ pub fn extract_executable_definitions_from_text_document(
         // the source has no graphql documents.
         .ok_or(LSPRuntimeError::ExpectedError)?;
 
-    let path = text_document_uri.path();
+    let file_path = uri_to_file_path(text_document_uri).ok_or_else(|| {
+        LSPRuntimeError::UnexpectedError(format!(
+            "Unable to convert URI to file path: {text_document_uri:?}",
+        ))
+    })?;
+    let path = file_path.to_string_lossy();
 
     let definitions = source_features
         .iter()
@@ -67,7 +69,7 @@ pub fn extract_executable_definitions_from_text_document(
         .flat_map(|(i, graphql_source)| {
             let document = parse_executable_with_error_recovery_and_parser_features(
                 &graphql_source.text_source().text,
-                SourceLocationKey::embedded(path, i),
+                SourceLocationKey::embedded(&path, i),
                 parser_features,
             )
             .item;
@@ -81,13 +83,15 @@ pub fn extract_executable_definitions_from_text_document(
 
 pub fn get_file_group_from_uri(
     file_categorizer: &FileCategorizer,
-    url: &Url,
-    root_dir: &PathBuf,
+    uri: &Uri,
+    root_dir: &Path,
     config: &Config,
 ) -> LSPRuntimeResult<FileGroup> {
-    let absolute_file_path = url.to_file_path().map_err(|_| {
-        LSPRuntimeError::UnexpectedError(format!("Unable to convert URL to file path: {url:?}"))
-    })?;
+    let absolute_file_path = uri_to_file_path(uri)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| {
+            LSPRuntimeError::UnexpectedError(format!("Unable to convert URI to file path: {uri:?}"))
+        })?;
 
     let file_path = absolute_file_path.strip_prefix(root_dir).map_err(|_e| {
         LSPRuntimeError::UnexpectedError(format!(
@@ -107,6 +111,7 @@ pub fn get_project_name_from_file_group(file_group: &FileGroup) -> Result<String
         FileGroup::Source { project_set } => Ok(project_set),
         FileGroup::Schema { project_set } => Ok(project_set),
         FileGroup::Extension { project_set } => Ok(project_set),
+        FileGroup::CompactSchema { project_set } => Ok(project_set),
         _ => Err("Not part of a source set"),
     }?;
 
@@ -121,8 +126,8 @@ pub fn get_project_name_from_file_group(file_group: &FileGroup) -> Result<String
 /// request, only if the request occurs within a GraphQL document or Docblock.
 pub fn extract_feature_from_text(
     project_config: &ProjectConfig,
-    js_source_feature_cache: &DashMap<Url, Vec<JavaScriptSourceFeature>>,
-    schema_source_cache: &DashMap<Url, GraphQLSource>,
+    js_source_feature_cache: &DashMap<Uri, Vec<JavaScriptSourceFeature>>,
+    schema_source_cache: &DashMap<Uri, GraphQLSource>,
     text_document_position: &TextDocumentPositionParams,
     index_offset: usize,
 ) -> LSPRuntimeResult<(Feature, Location)> {
@@ -130,7 +135,7 @@ pub fn extract_feature_from_text(
     let position = text_document_position.position;
 
     if let Some(schema_source) = schema_source_cache.get(uri) {
-        let source_location_key = SourceLocationKey::standalone(uri.as_ref());
+        let source_location_key = SourceLocationKey::standalone(uri.as_str());
         let schema_document = graphql_syntax::parse_schema_document(
             &schema_source.text_source().text,
             source_location_key,
@@ -161,7 +166,10 @@ pub fn extract_feature_from_text(
         })
         .ok_or(LSPRuntimeError::ExpectedError)?;
 
-    let source_location_key = SourceLocationKey::embedded(uri.path(), index);
+    let file_path = uri_to_file_path(uri).ok_or_else(|| {
+        LSPRuntimeError::UnexpectedError(format!("Unable to convert URI to file path: {uri:?}"))
+    })?;
+    let source_location_key = SourceLocationKey::embedded(&file_path.to_string_lossy(), index);
 
     let parser_features = get_parser_features(project_config);
 
@@ -216,12 +224,13 @@ pub fn extract_feature_from_text(
                             enable_interface_output_type: &project_config
                                 .feature_flags
                                 .relay_resolver_enable_interface_output_type,
+                            enable_relay_rsc: project_config.relay_rsc_capabilities().is_some(),
                             allow_resolver_non_nullable_return_type: &project_config
                                 .feature_flags
                                 .allow_resolver_non_nullable_return_type,
-                            enable_legacy_verbose_resolver_syntax: &project_config
+                            allow_legacy_relay_resolver_tag: &project_config
                                 .feature_flags
-                                .enable_legacy_verbose_resolver_syntax,
+                                .allow_legacy_relay_resolver_tag,
                         },
                     )
                 })
@@ -292,4 +301,161 @@ pub fn position_to_offset(
         }
     }
     None
+}
+
+/// Converts a `file://` URI into a filesystem path, handling both Unix and
+/// Windows paths.
+///
+/// This restores the behavior that was lost when relay-lsp migrated from
+/// `lsp_types::Url` (backed by the `url` crate) to `lsp_types::Uri` (backed by
+/// `fluent-uri`). `Url::to_file_path()` used to percent-decode the path and
+/// normalize Windows drive letters, whereas `Uri::path()` exposes only the
+/// raw, still-percent-encoded path. Without this, Windows editors that send
+/// URIs such as `file:///c%3A/dir/file.graphql` produce the path
+/// `/c%3A/dir/file.graphql`, which is neither absolute nor a real file (see
+/// https://github.com/facebook/relay/issues/5347).
+///
+/// Returns `None` for non-`file` URIs.
+pub fn uri_to_file_path(uri: &Uri) -> Option<PathBuf> {
+    if !uri
+        .scheme()
+        .is_some_and(|scheme| scheme.eq_lowercase("file"))
+    {
+        return None;
+    }
+
+    // Percent-decode the path, e.g. `%3A` -> `:` for Windows drive letters and
+    // `%20` -> ` ` for paths containing spaces.
+    let decoded = percent_decode_str(uri.path().as_str()).decode_utf8_lossy();
+    Some(decoded_uri_path_to_file_path(&decoded))
+}
+
+/// Maps the (already percent-decoded) path component of a `file://` URI to a
+/// filesystem path.
+fn decoded_uri_path_to_file_path(decoded_path: &str) -> PathBuf {
+    // A `file://` URI always begins its path with `/`. On Windows the path is
+    // of the form `/C:/dir/file`, and the leading slash must be removed so it
+    // maps to the absolute path `C:/dir/file`. Unix paths (`/home/user`) are
+    // used verbatim.
+    let path = decoded_path
+        .strip_prefix('/')
+        .filter(|rest| is_windows_drive_prefix(rest))
+        .unwrap_or(decoded_path);
+    PathBuf::from(path)
+}
+
+/// Returns `true` if `path` begins with a Windows drive-letter component such
+/// as `C:`, `C:/`, or `C:\`.
+fn is_windows_drive_prefix(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\')
+}
+
+/// Converts a filesystem path to a `file://` URI, handling both Unix and Windows paths.
+pub fn path_to_file_uri(path: &Path) -> Option<Uri> {
+    let path_str = path.to_str()?;
+    str_path_to_file_uri(path_str)
+}
+
+/// Converts a directory path to a `file://` URI with a trailing slash.
+pub fn dir_to_file_uri(path: &Path) -> Option<Uri> {
+    let path_str = path.to_str()?;
+    let with_slash = format!("{path_str}/");
+    str_path_to_file_uri(&with_slash)
+}
+
+fn str_path_to_file_uri(path: &str) -> Option<Uri> {
+    let normalized = path.replace('\\', "/");
+    let uri_str = if normalized.starts_with('/') {
+        format!("file://{normalized}")
+    } else {
+        format!("file:///{normalized}")
+    };
+    uri_str.parse::<Uri>().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use lsp_types::Uri;
+
+    use super::is_windows_drive_prefix;
+    use super::path_to_file_uri;
+    use super::uri_to_file_path;
+
+    fn uri(s: &str) -> Uri {
+        s.parse::<Uri>().unwrap()
+    }
+
+    #[test]
+    fn uri_to_file_path_unix() {
+        assert_eq!(
+            uri_to_file_path(&uri("file:///Users/alice/project/src/foo.graphql")),
+            Some(PathBuf::from("/Users/alice/project/src/foo.graphql"))
+        );
+    }
+
+    #[test]
+    fn uri_to_file_path_windows_percent_encoded_drive_letter() {
+        // Editors such as VSCode encode the drive-letter colon as `%3A`. This
+        // is the exact shape reported in facebook/relay#5347.
+        assert_eq!(
+            uri_to_file_path(&uri(
+                "file:///c%3A/Development/repo-relay-compiler-bug/src/something.graphql"
+            )),
+            Some(PathBuf::from(
+                "c:/Development/repo-relay-compiler-bug/src/something.graphql"
+            ))
+        );
+    }
+
+    #[test]
+    fn uri_to_file_path_windows_unencoded_drive_letter() {
+        assert_eq!(
+            uri_to_file_path(&uri("file:///C:/Development/foo.graphql")),
+            Some(PathBuf::from("C:/Development/foo.graphql"))
+        );
+    }
+
+    #[test]
+    fn uri_to_file_path_decodes_spaces() {
+        assert_eq!(
+            uri_to_file_path(&uri("file:///Users/alice/my%20project/foo.graphql")),
+            Some(PathBuf::from("/Users/alice/my project/foo.graphql"))
+        );
+    }
+
+    #[test]
+    fn uri_to_file_path_rejects_non_file_scheme() {
+        assert_eq!(
+            uri_to_file_path(&uri("https://example.com/foo.graphql")),
+            None
+        );
+    }
+
+    #[test]
+    fn uri_to_file_path_roundtrips_windows_path() {
+        // `path_to_file_uri` (the reverse direction) followed by
+        // `uri_to_file_path` should recover a usable absolute Windows path.
+        let file_uri = path_to_file_uri(&PathBuf::from("C:\\Development\\foo.graphql")).unwrap();
+        assert_eq!(
+            uri_to_file_path(&file_uri),
+            Some(PathBuf::from("C:/Development/foo.graphql"))
+        );
+    }
+
+    #[test]
+    fn windows_drive_prefix_detection() {
+        assert!(is_windows_drive_prefix("C:"));
+        assert!(is_windows_drive_prefix("c:/dir"));
+        assert!(is_windows_drive_prefix("Z:\\dir"));
+        assert!(!is_windows_drive_prefix("Users/alice"));
+        assert!(!is_windows_drive_prefix("/c:/dir"));
+        assert!(!is_windows_drive_prefix("cc:/dir"));
+        assert!(!is_windows_drive_prefix("1:/dir"));
+    }
 }

@@ -11,8 +11,10 @@
 #![deny(rust_2018_idioms)]
 #![deny(clippy::all)]
 
+pub mod client_implementors;
 pub mod definitions;
 use std::iter::once;
+use std::sync::LazyLock;
 
 use ::intern::string_key::StringKey;
 use common::ArgumentName;
@@ -21,23 +23,23 @@ use common::DirectiveName;
 use common::SourceLocationKey;
 use graphql_syntax::SchemaDocument;
 use intern::intern;
-use lazy_static::lazy_static;
 use schema::ArgumentDefinitions;
 use schema::SDLSchema;
 use schema::TypeReference;
 
 const RELAY_EXTENSIONS: &str = include_str!("./relay-extensions.graphql");
 
-lazy_static! {
-    static ref DEFER: DirectiveName = DirectiveName(intern!("defer"));
-    static ref STREAM: DirectiveName = DirectiveName(intern!("stream"));
-    static ref LABEL: ArgumentName = ArgumentName(intern!("label"));
-    pub static ref CUSTOM_SCALAR_DIRECTIVE_NAME: StringKey = intern!("__RelayCustomScalar");
-    pub static ref PATH_CUSTOM_SCALAR_ARGUMENT_NAME: StringKey = intern!("path");
-    pub static ref EXPORT_NAME_CUSTOM_SCALAR_ARGUMENT_NAME: StringKey = intern!("export_name");
-}
+static DEFER: LazyLock<DirectiveName> = LazyLock::new(|| DirectiveName(intern!("defer")));
+static STREAM: LazyLock<DirectiveName> = LazyLock::new(|| DirectiveName(intern!("stream")));
+static LABEL: LazyLock<ArgumentName> = LazyLock::new(|| ArgumentName(intern!("label")));
+pub static CUSTOM_SCALAR_DIRECTIVE_NAME: LazyLock<StringKey> =
+    LazyLock::new(|| intern!("__RelayCustomScalar"));
+pub static PATH_CUSTOM_SCALAR_ARGUMENT_NAME: LazyLock<StringKey> =
+    LazyLock::new(|| intern!("path"));
+pub static EXPORT_NAME_CUSTOM_SCALAR_ARGUMENT_NAME: LazyLock<StringKey> =
+    LazyLock::new(|| intern!("export_name"));
 
-pub fn build_schema_with_extensions<
+pub fn build_schema_with_extensions_parallel<
     T: AsRef<str> + std::marker::Sync,
     U: AsRef<str> + std::marker::Sync,
 >(
@@ -53,13 +55,13 @@ pub fn build_schema_with_extensions<
             )
             .collect();
 
-    let mut schema = schema::build_schema_with_extensions(server_sdls, &extensions)?;
+    let mut schema = schema::build_schema_with_extensions_parallel(server_sdls, &extensions)?;
     remove_defer_stream_label(&mut schema);
     Ok(schema)
 }
 
 pub fn build_schema_with_extensions_from_asts(
-    server_sdls: Vec<SchemaDocument>,
+    server_sdls: &[SchemaDocument],
     mut extension_sdls: Vec<SchemaDocument>,
 ) -> DiagnosticsResult<SDLSchema> {
     let relay_extensions_ast =
@@ -67,7 +69,7 @@ pub fn build_schema_with_extensions_from_asts(
 
     extension_sdls.push(relay_extensions_ast);
 
-    let mut schema = SDLSchema::build(&server_sdls, &extension_sdls)?;
+    let mut schema = SDLSchema::build(server_sdls, &extension_sdls)?;
     remove_defer_stream_label(&mut schema);
     Ok(schema)
 }

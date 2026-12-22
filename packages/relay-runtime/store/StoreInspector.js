@@ -80,8 +80,8 @@ if (__DEV__) {
     const isRecord = (o: $FlowFixMe) => o != null && typeof o.__id === 'string';
 
     class RecordEntry {
-      +key: string;
-      +value: unknown;
+      readonly key: string;
+      readonly value: unknown;
       constructor(key: string, value: unknown) {
         this.key = key;
         this.value = value;
@@ -138,10 +138,9 @@ if (__DEV__) {
   const getWrappedRecord = (
     source: RecordSource,
     dataID: string,
-  ): ?{[string]: unknown} => {
+  ): ?{[key: string]: unknown} => {
     const record = source.get(dataID);
     if (record == null) {
-      // $FlowFixMe[incompatible-type]
       return record;
     }
     return new Proxy(
@@ -158,7 +157,6 @@ if (__DEV__) {
               return getWrappedRecord(source, value.__ref);
             }
             if (Array.isArray(value.__refs)) {
-              // $FlowFixMe[incompatible-type]
               return value.__refs.map((ref: string) =>
                 getWrappedRecord(source, ref),
               );

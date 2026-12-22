@@ -27,6 +27,7 @@ import type {
   Subscription,
 } from 'relay-runtime';
 
+const {isExecTimeResolversEnabled} = require('./execTimeResolvers');
 const LRUCache = require('./LRUCache');
 const SuspenseResource = require('./SuspenseResource');
 const invariant = require('invariant');
@@ -41,17 +42,17 @@ export type QueryResource = QueryResourceImpl;
 
 type QueryResourceCache = Cache<QueryResourceCacheEntry>;
 type QueryResourceCacheEntry = {
-  +id: number,
-  +cacheIdentifier: string,
-  +operationAvailability: ?OperationAvailability,
+  readonly id: number,
+  readonly cacheIdentifier: string,
+  readonly operationAvailability: ?OperationAvailability,
   // The number of received payloads for the operation.
   // We want to differentiate the initial graphql response for the operation
   // from the incremental responses, so later we can choose how to handle errors
   // in the incremental payloads.
   processedPayloadsCount: number,
-  setNetworkSubscription(?Subscription): void,
+  setNetworkSubscription(v: ?Subscription): void,
   getValue(): Error | Promise<void> | QueryResult,
-  setValue(Error | Promise<void> | QueryResult): void,
+  setValue(v: Error | Promise<void> | QueryResult): void,
   temporaryRetain(environment: IEnvironment): Disposable,
   permanentRetain(environment: IEnvironment): Disposable,
   releaseTemporaryRetain(): void,
@@ -74,7 +75,21 @@ interface IMap<K, V> {
 }
 
 function operationIsLiveQuery(operation: OperationDescriptor): boolean {
-  return operation.request.node.params.metadata.live !== undefined;
+  return (
+    operation.request.node.params.metadata.live !== undefined ||
+    isExecTimeResolversEnabled(operation.request.node.operation)
+  );
+}
+
+function getDefaultFetchPolicy(operation: OperationDescriptor): FetchPolicy {
+  if (operationIsLiveQuery(operation)) {
+    return DEFAULT_LIVE_FETCH_POLICY;
+  }
+  const request = operation.request.node;
+  if (request.params.id == null && request.params.text == null) {
+    return 'store-only';
+  }
+  return DEFAULT_FETCH_POLICY;
 }
 
 function getQueryCacheIdentifier(
@@ -84,11 +99,7 @@ function getQueryCacheIdentifier(
   maybeRenderPolicy: ?RenderPolicy,
   cacheBreaker?: ?string | ?number,
 ): string {
-  const fetchPolicy =
-    maybeFetchPolicy ??
-    (operationIsLiveQuery(operation)
-      ? DEFAULT_LIVE_FETCH_POLICY
-      : DEFAULT_FETCH_POLICY);
+  const fetchPolicy = maybeFetchPolicy ?? getDefaultFetchPolicy(operation);
   const renderPolicy =
     maybeRenderPolicy ?? environment.UNSTABLE_getDefaultRenderPolicy();
   const cacheIdentifier = `${fetchPolicy}-${renderPolicy}-${operation.request.identifier}`;
@@ -125,7 +136,7 @@ function createCacheEntry(
   operationAvailability: ?OperationAvailability,
   value: Error | Promise<void> | QueryResult,
   networkSubscription: ?Subscription,
-  onDispose: QueryResourceCacheEntry => void,
+  onDispose: (v: QueryResourceCacheEntry) => void,
 ): QueryResourceCacheEntry {
   const isLiveQuery = operationIsLiveQuery(operation);
 
@@ -241,11 +252,7 @@ class QueryResourceImpl {
     profilerContext: unknown,
   ): QueryResult {
     const environment = this._environment;
-    const fetchPolicy =
-      maybeFetchPolicy ??
-      (operationIsLiveQuery(operation)
-        ? DEFAULT_LIVE_FETCH_POLICY
-        : DEFAULT_FETCH_POLICY);
+    const fetchPolicy = maybeFetchPolicy ?? getDefaultFetchPolicy(operation);
     const renderPolicy =
       maybeRenderPolicy ?? environment.UNSTABLE_getDefaultRenderPolicy();
 

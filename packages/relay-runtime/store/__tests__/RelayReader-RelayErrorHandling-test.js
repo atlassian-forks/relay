@@ -27,7 +27,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
@@ -75,7 +75,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
@@ -133,7 +133,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         nodes: {__refs: ['1']},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
@@ -191,7 +191,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
@@ -258,7 +258,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
@@ -312,7 +312,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
@@ -360,13 +360,13 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
         name: 'Proto Mark', // Read by the resolver fragment
       },
-      '1337': {
+      1337: {
         __id: '1337',
         id: '1337',
         __typename: 'User',
@@ -406,13 +406,13 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User',
         birthdate: {__ref: '2'},
       },
-      '2': {
+      2: {
         __id: '2',
         id: '2',
         __typename: 'Date',
@@ -456,7 +456,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '1'},
       },
-      '1': {
+      1: {
         __id: '1',
         id: '1',
         __typename: 'User', // Read by the all_astrological_signs resolver fragment
@@ -485,6 +485,224 @@ describe('RelayReader error fields', () => {
     }
   });
 
+  test('@catch(to: NULL) on a client edge to server object returns data when available', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      1: {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        name: 'Proto Mark', // Read by the resolver fragment
+      },
+      1337: {
+        __id: '1337',
+        id: '1337',
+        __typename: 'User',
+        firstName: 'Mark',
+      },
+    });
+
+    const FooQuery = graphql`
+      query RelayReaderRelayErrorHandlingTestCatchOnClientEdgeDataAvailableQuery {
+        me {
+          client_edge @waterfall @catch(to: NULL) {
+            firstName
+          }
+        }
+      }
+    `;
+
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = read(source, operation.fragment, null);
+
+    // @catch(to: NULL) passes through data unwrapped when no errors
+    expect(data).toEqual({
+      me: {
+        client_edge: {firstName: 'Mark'},
+      },
+    });
+    expect(fieldErrors).toEqual(null);
+  });
+
+  test('@catch(to: NULL) on a client edge to server object returns null when data is missing instead of throwing', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      1: {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        name: 'Proto Mark', // Read by the resolver fragment
+      },
+      1337: {
+        __id: '1337',
+        id: '1337',
+        __typename: 'User',
+        // firstName is missing
+      },
+    });
+
+    const FooQuery = graphql`
+      query RelayReaderRelayErrorHandlingTestCatchOnClientEdgeMissingDataQuery
+      @throwOnFieldError {
+        me {
+          client_edge @waterfall @catch(to: NULL) {
+            firstName
+          }
+        }
+      }
+    `;
+
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = read(source, operation.fragment, null);
+
+    // @catch(to: NULL) returns null instead of throwing
+    expect(data).toEqual({
+      me: {
+        client_edge: null,
+      },
+    });
+
+    expect(fieldErrors).toEqual([
+      {
+        fieldPath: 'me.client_edge.firstName',
+        kind: 'missing_expected_data.throw',
+        handled: true,
+        owner:
+          'RelayReaderRelayErrorHandlingTestCatchOnClientEdgeMissingDataQuery',
+      },
+    ]);
+  });
+
+  test('@catch(to: NULL) on a client edge to server object returns null when field has errors instead of throwing', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      1: {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        name: 'Proto Mark',
+      },
+      1337: {
+        __id: '1337',
+        id: '1337',
+        __typename: 'User',
+        lastName: null,
+        __errors: {
+          lastName: [
+            {
+              message: 'There was an error!',
+              path: ['me', 'client_edge', 'lastName'],
+            },
+          ],
+        },
+      },
+    });
+
+    const FooQuery = graphql`
+      query RelayReaderRelayErrorHandlingTestCatchOnClientEdgeFieldErrorQuery
+      @throwOnFieldError {
+        me {
+          client_edge @waterfall @catch(to: NULL) {
+            lastName
+          }
+        }
+      }
+    `;
+
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = read(source, operation.fragment, null);
+
+    // @catch(to: NULL) returns null instead of throwing
+    expect(data).toEqual({
+      me: {
+        client_edge: null,
+      },
+    });
+
+    expect(fieldErrors).toEqual([
+      {
+        error: {
+          message: 'There was an error!',
+          path: ['me', 'client_edge', 'lastName'],
+        },
+        fieldPath: 'me.client_edge.lastName',
+        handled: true,
+        kind: 'relay_field_payload.error',
+        owner:
+          'RelayReaderRelayErrorHandlingTestCatchOnClientEdgeFieldErrorQuery',
+        shouldThrow: true,
+      },
+    ]);
+  });
+
+  test('@catch(to: NULL) on a client edge to client object returns null when data is missing instead of throwing', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      1: {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        birthdate: {__ref: '2'},
+      },
+      2: {
+        __id: '2',
+        id: '2',
+        __typename: 'Date',
+        day: 6,
+        month: 1,
+        year: 1985,
+      },
+    });
+    const store = new RelayModernStore(source);
+
+    const FooQuery = graphql`
+      query RelayReaderRelayErrorHandlingTestCatchOnClientEdgeClientObjectQuery
+      @throwOnFieldError {
+        me {
+          astrological_sign @catch(to: NULL) {
+            notes # Not in the store!
+          }
+        }
+      }
+    `;
+
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = store.lookup(operation.fragment);
+
+    // @catch(to: NULL) on the client edge itself returns null
+    expect(data).toEqual({
+      me: {
+        astrological_sign: null,
+      },
+    });
+
+    expect(fieldErrors).toEqual([
+      {
+        fieldPath: 'me.astrological_sign.notes',
+        kind: 'missing_expected_data.throw',
+        handled: true,
+        owner:
+          'RelayReaderRelayErrorHandlingTestCatchOnClientEdgeClientObjectQuery',
+      },
+    ]);
+  });
+
   it('does not report missing data within an inline fragment that does not match', () => {
     const source = RelayRecordSource.create({
       'client:root': {
@@ -495,7 +713,7 @@ describe('RelayReader error fields', () => {
       'client:__type:User': {
         __isMaybeNodeInterface: false,
       },
-      '4': {
+      4: {
         __id: '4',
         id: '4',
         __typename: 'User',
@@ -531,7 +749,7 @@ describe('RelayReader error fields', () => {
       'client:__type:User': {
         __isMaybeNodeInterface: true,
       },
-      '4': {
+      4: {
         __id: '4',
         id: '4',
         __typename: 'NonNodeNoID',
@@ -581,7 +799,7 @@ describe('RelayReader error fields', () => {
         __typename: '__Root',
         me: {__ref: '4'},
       },
-      '4': {
+      4: {
         __id: '4',
         id: '4',
         __typename: 'User',
@@ -650,7 +868,7 @@ describe('RelayReader error fields', () => {
     describe('when query has @throwOnFieldError directive', () => {
       it('has errors that will throw when the linked field is an empty list', () => {
         const source = RelayRecordSource.create({
-          '1': {
+          1: {
             __id: '1',
             __typename: 'User',
             'friends(first:3)': {
@@ -713,7 +931,7 @@ describe('RelayReader error fields', () => {
 
       it('has errors that will throw when the scalar field is an empty list', () => {
         const source = RelayRecordSource.create({
-          '1': {
+          1: {
             __id: '1',
             __typename: 'User',
             __errors: {
@@ -765,7 +983,7 @@ describe('RelayReader error fields', () => {
     describe('when query does not have the @throwOnFieldError directive', () => {
       it('has errors that wont throw when the linked field is an empty list', () => {
         const source = RelayRecordSource.create({
-          '1': {
+          1: {
             __id: '1',
             __typename: 'User',
             'friends(first:3)': {
@@ -828,7 +1046,7 @@ describe('RelayReader error fields', () => {
 
       it('has errors that wont throw when the scalar field is an empty list', () => {
         const source = RelayRecordSource.create({
-          '1': {
+          1: {
             __id: '1',
             __typename: 'User',
             __errors: {

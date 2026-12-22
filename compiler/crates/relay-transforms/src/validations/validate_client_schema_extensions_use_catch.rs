@@ -6,6 +6,7 @@
  */
 
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use common::Diagnostic;
 use common::DiagnosticsResult;
@@ -19,7 +20,6 @@ use graphql_ir::Program;
 use graphql_ir::Validator;
 use graphql_ir::reexport::Intern;
 use intern::string_key::StringKey;
-use lazy_static::lazy_static;
 use schema::Field as SchemaField;
 use schema::SDLSchema;
 use schema::Schema;
@@ -27,10 +27,9 @@ use schema::Type;
 use thiserror::Error;
 
 use crate::CATCH_DIRECTIVE_NAME;
-lazy_static! {
-    static ref THROW_ON_FIELD_ERROR_DIRECTIVE: DirectiveName =
-        DirectiveName("throwOnFieldError".intern());
-}
+
+static THROW_ON_FIELD_ERROR_DIRECTIVE: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("throwOnFieldError".intern()));
 
 /// Within @throwOnFieldError, we treat missing data as an error. However, client schema extensions
 /// have no practical way to ensure that a field has been set before it is read. This means we must
@@ -66,7 +65,11 @@ impl<'a> EnsureCatch<'a> {
                 let concrete_field = self.schema.field(concrete_field_id);
                 self.is_error_semantic_field(concrete_field)
             } else {
-                panic!("Expected field to exist on concrete type since this code runs after schema validation.")
+                // A client type implementing a server interface may leave out
+                // the interface's fields that no document reads on its objects.
+                // A server type can only lack one through a schema validation
+                // exemption, and its objects have no value there.
+                self.schema.object(*object_id).is_extension
             }
         })
     }

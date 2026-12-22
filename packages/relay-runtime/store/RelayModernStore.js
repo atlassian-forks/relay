@@ -12,6 +12,7 @@
 'use strict';
 
 import type {ActorIdentifier} from '../multi-actor-environment/ActorIdentifier';
+import type {NormalizationSplitOperation} from '../util/NormalizationNode';
 import type {DataID, Disposable} from '../util/RelayRuntimeTypes';
 import type {Availability} from './DataChecker';
 import type {UpdatedRecords} from './live-resolvers/LiveResolverCache';
@@ -55,7 +56,12 @@ const RelayReader = require('./RelayReader');
 const RelayReferenceMarker = require('./RelayReferenceMarker');
 const RelayStoreSubscriptions = require('./RelayStoreSubscriptions');
 const RelayStoreUtils = require('./RelayStoreUtils');
-const {ROOT_ID, ROOT_TYPE} = require('./RelayStoreUtils');
+const {
+  FIELD_GRANULAR_NOTIFICATIONS_KEY,
+  ROOT_ID,
+  ROOT_TYPE,
+  getFieldNotificationKey,
+} = require('./RelayStoreUtils');
 const invariant = require('invariant');
 
 export opaque type InvalidationState = {
@@ -66,6 +72,11 @@ export opaque type InvalidationState = {
 type InvalidationSubscription = {
   callback: () => void,
   invalidationState: InvalidationState,
+};
+
+type Batch = {
+  sourceOperations: Array<OperationDescriptor>,
+  invalidateStore: boolean,
 };
 
 const DEFAULT_RELEASE_BUFFER_SIZE = 10;
@@ -90,11 +101,17 @@ class RelayModernStore implements Store {
   _gcScheduler: Scheduler;
   _getDataID: GetDataID;
   _globalInvalidationEpoch: ?number;
+  // True if an operation is stamped at an epoch the clock has not reached yet,
+  // so the next `notify()` must increment. See `publishWithDeferredNotify`.
+  _hasPendingSourceOperation: boolean;
   _invalidationSubscriptions: Set<InvalidationSubscription>;
   _invalidatedRecordIDs: DataIDSet;
   __log: ?LogFunction;
   _queryCacheExpirationTime: ?number;
   _operationLoader: ?OperationLoader;
+  // The operation loader of each handoff operation (see
+  // `__registerHandoffModules`).
+  _handoffLoaders: ?WeakMap<RequestDescriptor, OperationLoader>;
   _optimisticSource: ?MutableRecordSource;
   _recordSource: MutableRecordSource;
   _resolverCache: LiveResolverCache;
@@ -110,13 +127,15 @@ class RelayModernStore implements Store {
   >;
   _shouldRetainWithinTTL_EXPERIMENTAL: boolean;
   _shouldScheduleGC: boolean;
+  _shouldScheduleGCAfterPublish: ?() => boolean;
   _storeSubscriptions: StoreSubscriptions;
   _updatedRecordIDs: DataIDSet;
-  _shouldProcessClientComponents: ?boolean;
+  _updatedRecordIDsObservers: Set<(updatedRecordIDs: DataIDSet) => void>;
   _resolverContext: ?ResolverContext;
   _actorIdentifier: ?ActorIdentifier;
   _treatMissingFieldsAsNull: boolean;
   _deferDeduplicatedFields: boolean;
+  _batch: Batch | null;
 
   constructor(
     source: MutableRecordSource,
@@ -127,11 +146,13 @@ class RelayModernStore implements Store {
       getDataID?: ?GetDataID,
       gcReleaseBufferSize?: ?number,
       queryCacheExpirationTime?: ?number,
-      shouldProcessClientComponents?: ?boolean,
       resolverContext?: ResolverContext,
 
       // Experimental
       shouldRetainWithinTTL_EXPERIMENTAL?: boolean,
+      // Called after each publish(); returning true schedules a GC, in
+      // addition to the release-buffer trigger.
+      shouldScheduleGCAfterPublish_EXPERIMENTAL?: ?() => boolean,
 
       // These additional config options are only used if the experimental
       // @outputType resolver feature is used
@@ -160,16 +181,20 @@ class RelayModernStore implements Store {
     this._gcScheduler = options?.gcScheduler ?? resolveImmediate;
     this._getDataID = options?.getDataID ?? defaultGetDataID;
     this._globalInvalidationEpoch = null;
+    this._hasPendingSourceOperation = false;
     this._invalidationSubscriptions = new Set();
     this._invalidatedRecordIDs = new Set();
     this.__log = options?.log ?? null;
     this._queryCacheExpirationTime = options?.queryCacheExpirationTime;
     this._operationLoader = options?.operationLoader ?? null;
+    this._handoffLoaders = null;
     this._optimisticSource = null;
     this._recordSource = source;
     this._releaseBuffer = [];
     this._roots = new Map();
     this._shouldScheduleGC = false;
+    this._shouldScheduleGCAfterPublish =
+      options?.shouldScheduleGCAfterPublish_EXPERIMENTAL ?? null;
     this._resolverCache = new LiveResolverCache(
       () => this._getMutableRecordSource(),
       this,
@@ -181,14 +206,20 @@ class RelayModernStore implements Store {
       this._resolverContext,
     );
     this._updatedRecordIDs = new Set();
-    this._shouldProcessClientComponents =
-      options?.shouldProcessClientComponents ?? false;
-
+    this._updatedRecordIDsObservers = new Set();
     this._treatMissingFieldsAsNull = options?.treatMissingFieldsAsNull ?? false;
     this._deferDeduplicatedFields = options?.deferDeduplicatedFields ?? false;
     this._actorIdentifier = options?.actorIdentifier;
+    this._batch = null;
 
     initializeRecordSource(this._recordSource);
+    if (
+      RelayFeatureFlags.ENABLE_PERF_READER_MAP_ANCHOR &&
+      RelayFeatureFlags.ENABLE_PERF_READER &&
+      RelayFeatureFlags.ENABLE_PERF_STORAGE_KEYS
+    ) {
+      RelayReader.keepReaderMapsAlive();
+    }
   }
 
   getSource(): RecordSource {
@@ -197,6 +228,31 @@ class RelayModernStore implements Store {
 
   getOperationLoader(): ?OperationLoader {
     return this._operationLoader;
+  }
+
+  /**
+   * Internal to Relay: `modules` are the normalizations of the `@module`
+   * operations whose data a Relay RSC handoff published under `request`, by
+   * operation reference. Garbage collection of that operation reads its
+   * `@module` selections with `modules` as well as the operation loader, so
+   * retaining the operation retains its `@module` data before the client
+   * loads the module. Other
+   * operations use only the operation loader, and a Store without one
+   * rejects `@module` selections as before.
+   */
+  __registerHandoffModules(
+    request: RequestDescriptor,
+    modules: ReadonlyMap<unknown, NormalizationSplitOperation>,
+  ): void {
+    const operationLoader = this._operationLoader;
+    if (operationLoader != null) {
+      let loaders = this._handoffLoaders;
+      if (loaders == null) {
+        loaders = new WeakMap();
+        this._handoffLoaders = loaders;
+      }
+      loaders.set(request, withModules(modules, operationLoader));
+    }
   }
 
   _getMutableRecordSource(): MutableRecordSource {
@@ -239,20 +295,46 @@ class RelayModernStore implements Store {
     }
   }
 
-  batchLiveStateUpdatesWithoutNotify(callback: () => void): boolean {
-    if (this.__log != null) {
-      this.__log({name: 'liveresolver.batch.start'});
+  /**
+   * Batch multiple store updates into a single notification pass.
+   *
+   * Fragments will still correctly Suspend on their own parent query during
+   * a batch. However, cross-operation Suspense (a fragment suspending on a
+   * *different* in-flight operation) may not work correctly for operations
+   * that complete during the batch.
+   */
+  experimental_batchUpdates(callback: () => void): void {
+    if (this._batch != null) {
+      throw new Error(
+        'RelayModernStore: Cannot batch updates while already batching updates.',
+      );
     }
-    let hasPublished = false;
+    const log = this.__log;
+    if (log != null) {
+      log({name: 'store.batch.start'});
+    }
+    const batch: Batch = {sourceOperations: [], invalidateStore: false};
+    this._batch = batch;
     try {
-      hasPublished =
-        this._resolverCache.batchLiveStateUpdatesWithoutNotify(callback);
+      callback();
     } finally {
-      if (this.__log != null) {
-        this.__log({name: 'liveresolver.batch.end'});
+      this._batch = null;
+      this.notify(undefined, batch.invalidateStore);
+      for (const sourceOperation of batch.sourceOperations) {
+        this._recordSourceOperation(
+          sourceOperation,
+          this._currentWriteEpoch,
+          false,
+        );
+      }
+      if (log != null) {
+        log({
+          name: 'store.batch.complete',
+          sourceOperations: batch.sourceOperations,
+          invalidateStore: batch.invalidateStore,
+        });
       }
     }
-    return hasPublished;
   }
 
   check(
@@ -307,9 +389,8 @@ class RelayModernStore implements Store {
       options?.defaultActorIdentifier ?? INTERNAL_ACTOR_IDENTIFIER_DO_NOT_USE,
       selector,
       handlers,
-      this._operationLoader,
+      options?.operationLoader ?? this._operationLoader,
       this._getDataID,
-      this._shouldProcessClientComponents,
       this.__log,
       useExecTimeResolvers,
     );
@@ -353,19 +434,7 @@ class RelayModernStore implements Store {
           }
           this.scheduleGC();
         } else {
-          this._releaseBuffer.push(id);
-
-          // If the release buffer is now over-full, remove the least-recently
-          // added entry and schedule a GC. Note that all items in the release
-          // buffer have a refCount of 0.
-          if (this._releaseBuffer.length > this._gcReleaseBufferSize) {
-            const _id = this._releaseBuffer.shift();
-            if (!this._shouldRetainWithinTTL_EXPERIMENTAL) {
-              // $FlowFixMe[incompatible-type]
-              this._roots.delete(_id);
-            }
-            this.scheduleGC();
-          }
+          this._pushToReleaseBuffer(id);
         }
       }
     };
@@ -421,11 +490,53 @@ class RelayModernStore implements Store {
     return snapshot;
   }
 
+  /**
+   * Internal to Relay: a Store of `source` that reads its records as this one
+   * does (the same resolver context, data IDs, operation loader and log). It
+   * exists so that a handed-off reference that hydrates reads what the server
+   * rendered rather than this Store's records (see `useRelayHandoff`).
+   */
+  __createSnapshotStore(source: MutableRecordSource): RelayModernStore {
+    return new RelayModernStore(source, {
+      actorIdentifier: this._actorIdentifier,
+      deferDeduplicatedFields: this._deferDeduplicatedFields,
+      getDataID: this._getDataID,
+      log: this.__log,
+      operationLoader: this._operationLoader,
+      resolverContext: this._resolverContext,
+      treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
+    });
+  }
+
+  /**
+   * Internal to Relay: ends, once each, the subscriptions of the Live Resolver
+   * values this Store read. They stay as they were read. For a Store that is
+   * read only for a moment (see `__createSnapshotStore`).
+   */
+  __unsubscribeFromLiveResolvers(): void {
+    this._resolverCache.endLiveResolverSubscriptions();
+  }
+
   // This method will return a list of updated owners from the subscriptions
   notify(
     sourceOperation?: OperationDescriptor,
     invalidateStore?: boolean,
   ): ReadonlyArray<RequestDescriptor> {
+    // If we're inside a batchUpdates() call, defer notification.
+    const batch = this._batch;
+    if (batch != null) {
+      if (sourceOperation != null) {
+        batch.sourceOperations.push(sourceOperation);
+      }
+      if (invalidateStore === true) {
+        batch.invalidateStore = true;
+      }
+      // Returning [] here means the OperationExecutor's _updateOperationTracker
+      // will be a no-op for this call, since it relies on notify() returning
+      // the list of affected owners. See the experimental_batchUpdates JSDoc.
+      return [];
+    }
+
     const log = this.__log;
     if (log != null) {
       log({
@@ -478,6 +589,9 @@ class RelayModernStore implements Store {
         updatedOwners.length > 0 ||
         this._invalidatedRecordIDs.size > 0 ||
         invalidateStore === true ||
+        // An operation is already stamped at the epoch this notify produces,
+        // so skipping the increment would leave it above the clock.
+        this._hasPendingSourceOperation ||
         this._globalInvalidationEpoch === this._currentWriteEpoch)
     ) {
       // Increment the current write when notifying after executing
@@ -502,38 +616,12 @@ class RelayModernStore implements Store {
       });
     }
 
-    // If a source operation was provided (indicating the operation
-    // that produced this update to the store), record the current epoch
-    // at which this operation was written.
     if (sourceOperation != null) {
-      // We only track the epoch at which the operation was written if
-      // it was previously retained, to keep the size of our operation
-      // epoch map bounded. If a query wasn't retained, we assume it can
-      // may be deleted at any moment and thus is not relevant for us to track
-      // for the purposes of invalidation.
-      const id = sourceOperation.request.identifier;
-      const rootEntry = this._roots.get(id);
-      if (rootEntry != null) {
-        rootEntry.epoch = this._currentWriteEpoch;
-        rootEntry.fetchTime = Date.now();
-      } else if (
-        sourceOperation.request.node.params.operationKind === 'query' &&
-        this._gcReleaseBufferSize > 0 &&
-        this._releaseBuffer.length < this._gcReleaseBufferSize
-      ) {
-        // The operation isn't retained but there is space in the release buffer:
-        // temporarily track this operation in case the data can be reused soon.
-        const temporaryRootEntry = {
-          operation: sourceOperation,
-          refCount: 0,
-          epoch: this._currentWriteEpoch,
-          fetchTime: Date.now(),
-        };
-        this._releaseBuffer.push(id);
-        /* $FlowFixMe[incompatible-type] Natural Inference rollout. See
-         * https://fburl.com/gdoc/y8dn025u */
-        this._roots.set(id, temporaryRootEntry);
-      }
+      this._recordSourceOperation(
+        sourceOperation,
+        this._currentWriteEpoch,
+        false,
+      );
     }
 
     if (log != null) {
@@ -547,10 +635,83 @@ class RelayModernStore implements Store {
       });
     }
 
+    // Observers run after this notification's state is reset, so one that
+    // throws cannot leak its IDs into the next notification.
+    const updatedRecordIDs =
+      this._updatedRecordIDsObservers.size > 0
+        ? new Set(this._updatedRecordIDs)
+        : null;
     this._updatedRecordIDs.clear();
     this._invalidatedRecordIDs.clear();
+    this._hasPendingSourceOperation = false;
 
+    if (updatedRecordIDs != null) {
+      this._updatedRecordIDsObservers.forEach(observer =>
+        observer(updatedRecordIDs),
+      );
+    }
     return updatedOwners;
+  }
+
+  /**
+   * Record that a source operation was written at the given epoch.
+   * We only track the epoch at which the operation was written if
+   * it was previously retained, to keep the size of our operation
+   * epoch map bounded. If a query wasn't retained, we assume it can
+   * be deleted at any moment and thus is not relevant for us to track
+   * for the purposes of invalidation.
+   *
+   * `forceRootEntry` creates the entry even when the release buffer is full,
+   * for a caller that needs the operation's records reachable from a root.
+   */
+  _recordSourceOperation(
+    sourceOperation: OperationDescriptor,
+    epoch: number,
+    forceRootEntry: boolean,
+  ): void {
+    const id = sourceOperation.request.identifier;
+    const rootEntry = this._roots.get(id);
+    if (rootEntry != null) {
+      rootEntry.epoch = epoch;
+      rootEntry.fetchTime = Date.now();
+    } else if (
+      sourceOperation.request.node.params.operationKind === 'query' &&
+      this._gcReleaseBufferSize > 0 &&
+      (forceRootEntry || this._releaseBuffer.length < this._gcReleaseBufferSize)
+    ) {
+      // The operation isn't retained but there is space in the release buffer:
+      // temporarily track this operation in case the data can be reused soon.
+      const temporaryRootEntry: {
+        operation: OperationDescriptor,
+        refCount: number,
+        epoch: ?number,
+        fetchTime: ?number,
+      } = {
+        operation: sourceOperation,
+        refCount: 0,
+        epoch,
+        fetchTime: Date.now(),
+      };
+      this._roots.set(id, temporaryRootEntry);
+      this._pushToReleaseBuffer(id);
+    }
+  }
+
+  /**
+   * Add a released (refCount 0) root to the release buffer, evicting the
+   * least-recently-added entry and scheduling a GC if that puts the buffer
+   * over its bound. The eviction deletes from `_roots` too: the buffer is the
+   * only removal path for a refCount-0 root.
+   */
+  _pushToReleaseBuffer(id: DataID): void {
+    this._releaseBuffer.push(id);
+    if (this._releaseBuffer.length > this._gcReleaseBufferSize) {
+      const evictedID = this._releaseBuffer.shift();
+      if (evictedID != null && !this._shouldRetainWithinTTL_EXPERIMENTAL) {
+        this._roots.delete(evictedID);
+      }
+      this.scheduleGC();
+    }
   }
 
   publish(source: RecordSource, idsMarkedForInvalidation?: DataIDSet): void {
@@ -576,6 +737,31 @@ class RelayModernStore implements Store {
         optimistic: target === this._optimisticSource,
       });
     }
+    if (this._shouldScheduleGCAfterPublish?.() === true) {
+      this.scheduleGC();
+    }
+  }
+
+  publishWithDeferredNotify(
+    source: RecordSource,
+    sourceOperation: OperationDescriptor,
+    idsMarkedForInvalidation?: DataIDSet,
+  ): void {
+    this.publish(source, idsMarkedForInvalidation);
+
+    // Keeps that notify from skipping its increment and leaving the operation
+    // stamped above the clock, which would outlive an invalidation.
+    this._hasPendingSourceOperation = true;
+
+    // `notify()` is what increments, so this data belongs to the next epoch —
+    // the same prediction the `publish()` above made for `INVALIDATED_AT_KEY`.
+    // The root entry is forced because it is also what keeps these records
+    // reachable from a root until the notify; a GC before then would sweep them.
+    this._recordSourceOperation(
+      sourceOperation,
+      this._currentWriteEpoch + 1,
+      true,
+    );
   }
 
   subscribe(
@@ -609,6 +795,25 @@ class RelayModernStore implements Store {
 
   getEpoch(): number {
     return this._currentWriteEpoch;
+  }
+
+  /**
+   * Calls `observer` after each `notify()` with the IDs of the records it
+   * updated: records that publishes and handlers wrote, optimistic writes
+   * included, and records that depend on them, such as Resolver results. Not
+   * invalidated records, and not the revert of an optimistic update, which
+   * restores subscriptions without writing records.
+   */
+  observeUpdatedRecordIDs(
+    observer: (updatedRecordIDs: DataIDSet) => void,
+  ): Disposable {
+    const entry = (updatedRecordIDs: DataIDSet) => observer(updatedRecordIDs);
+    this._updatedRecordIDsObservers.add(entry);
+    return {
+      dispose: () => {
+        this._updatedRecordIDsObservers.delete(entry);
+      },
+    };
   }
 
   // Internal API
@@ -753,15 +958,26 @@ class RelayModernStore implements Store {
       return;
     }
     const gcRun = this._collect();
-    while (!gcRun.next().done) {}
+    while (gcRun.next().done !== true) {}
   }
 
   _gcStep = () => {
-    if (this._gcRun) {
-      if (this._gcRun.next().done) {
-        this._gcRun = null;
-      } else {
-        this._gcScheduler(this._gcStep);
+    const run = this._gcRun;
+    if (run) {
+      // A collection that throws is over, so that later ones are scheduled.
+      // A step can also cancel its run and schedule another (e.g. through
+      // `holdGC()`), which then owns `_gcRun`.
+      let done = true;
+      try {
+        done = run.next().done === true;
+      } finally {
+        if (this._gcRun === run) {
+          if (done) {
+            this._gcRun = null;
+          } else {
+            this._gcScheduler(this._gcStep);
+          }
+        }
       }
     }
   };
@@ -820,8 +1036,7 @@ class RelayModernStore implements Store {
           this._recordSource,
           selector,
           references,
-          this._operationLoader,
-          this._shouldProcessClientComponents,
+          this._handoffLoaders?.get(operation.request) ?? this._operationLoader,
           useExecTimeResolvers,
         );
         // Yield for other work after each operation
@@ -868,6 +1083,12 @@ class RelayModernStore implements Store {
         }
       }
 
+      // Every query is read from the root record, including client-only
+      // queries whose fields need nothing else from the store (such as Live
+      // Resolvers backed by external state), so recreate an empty one if it
+      // was evicted, as the constructor does.
+      initializeRecordSource(this._recordSource);
+
       if (log != null) {
         log({
           name: 'store.gc.end',
@@ -886,7 +1107,6 @@ class RelayModernStore implements Store {
       log: this.__log,
       treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
       deferDeduplicatedFields: this._deferDeduplicatedFields,
-      shouldProcessClientComponents: this._shouldProcessClientComponents,
       actorIdentifier: this._actorIdentifier,
     };
   }
@@ -902,9 +1122,30 @@ class RelayModernStore implements Store {
   }
 }
 
+// An operation loader that gets each reference from `modules`, else `loader`.
+function withModules(
+  modules: ReadonlyMap<unknown, NormalizationSplitOperation>,
+  loader: OperationLoader,
+): OperationLoader {
+  return {
+    get: reference => modules.get(reference) ?? loader.get(reference),
+    load: reference =>
+      modules.has(reference)
+        ? Promise.resolve(modules.get(reference))
+        : loader.load(reference),
+  };
+}
+
 function initializeRecordSource(target: MutableRecordSource) {
   if (!target.has(ROOT_ID)) {
     const rootRecord = RelayModernRecord.create(ROOT_ID, ROOT_TYPE);
+    if (RelayFeatureFlags.ENABLE_FIELD_GRANULAR_NOTIFICATIONS) {
+      RelayModernRecord.setValue(
+        rootRecord,
+        FIELD_GRANULAR_NOTIFICATIONS_KEY,
+        true,
+      );
+    }
     target.set(ROOT_ID, rootRecord);
   }
 }
@@ -989,6 +1230,36 @@ function updateTargetFromSource(
         }
         updatedRecordIDs.add(dataID);
         target.set(dataID, nextRecord);
+
+        // Add per-field notification keys for field-granular records. With
+        // ENABLE_PERF_PUBLISH, RelayReader also ignores the marker while
+        // field-granular notifications are off.
+        if (
+          (!RelayFeatureFlags.ENABLE_PERF_PUBLISH ||
+            RelayFeatureFlags.ENABLE_FIELD_GRANULAR_NOTIFICATIONS) &&
+          RelayModernRecord.getValue(
+            nextRecord,
+            FIELD_GRANULAR_NOTIFICATIONS_KEY,
+          )
+        ) {
+          const fields = RelayModernRecord.getFields(nextRecord);
+          for (let jj = 0; jj < fields.length; jj++) {
+            const storageKey = fields[jj];
+            // Skip internal metadata keys (all start with '__')
+            if (storageKey.startsWith('__')) {
+              continue;
+            }
+            if (
+              RelayModernRecord.hasFieldChanged(
+                targetRecord,
+                nextRecord,
+                storageKey,
+              )
+            ) {
+              updatedRecordIDs.add(getFieldNotificationKey(dataID, storageKey));
+            }
+          }
+        }
       }
     } else if (sourceRecord === null) {
       target.delete(dataID);

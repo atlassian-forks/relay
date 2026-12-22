@@ -28,7 +28,6 @@ const useRelayEnvironment = require('./useRelayEnvironment');
 const {
   useCallback,
   useEffect,
-  // $FlowFixMe[prop-missing] Remove once callers are migrated to official API
   useInsertionEffect,
   useRef,
   useState,
@@ -40,18 +39,17 @@ const initialNullQueryReferenceState: NullQueryReference = {
 };
 
 function requestIsLiveQuery<
-  TVariables: Variables,
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
-  TQuery: OperationType = {
+  TRawResponse extends ?{...} | void = undefined,
+  TQuery extends OperationType = {
     response: TData,
     variables: TVariables,
     rawResponse?: NonNullable<TRawResponse>,
   },
 >(
   preloadableRequest:
-    | Query<TVariables, TData, TRawResponse>
-    | PreloadableConcreteRequest<TQuery>,
+    Query<TVariables, TData, TRawResponse> | PreloadableConcreteRequest<TQuery>,
 ): boolean {
   if (preloadableRequest.kind === 'PreloadableConcreteRequest') {
     return preloadableRequest.params.metadata.live !== undefined;
@@ -63,9 +61,9 @@ function requestIsLiveQuery<
 const CLEANUP_TIMEOUT = 1000 * 60 * 5; // 5 minutes;
 
 hook useQueryLoader_EXPERIMENTAL<
-  TVariables: Variables,
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
+  TRawResponse extends ?{...} | void = undefined,
 >(
   preloadableRequest: Query<TVariables, TData, TRawResponse>,
   initialQueryReference?: ?PreloadedQuery<{
@@ -172,9 +170,7 @@ hook useQueryLoader_EXPERIMENTAL<
     function disposeAllRemainingQueryReferences(
       preloadableRequest: Query<TVariables, TData, TRawResponse>,
       currentQueryReference:
-        | PreloadedQuery<QueryType>
-        | NullQueryReference
-        | null,
+        PreloadedQuery<QueryType> | NullQueryReference | null,
     ) {
       const undisposedQueryReferences =
         undisposedQueryReferencesRef.current ?? new Set();
@@ -198,7 +194,7 @@ hook useQueryLoader_EXPERIMENTAL<
     [],
   );
 
-  const cleanupTimerRef = useRef<?TimeoutID>(null);
+  const cleanupTimerRef = useRef<?ReturnType<typeof setTimeout>>(null);
   useEffect(() => {
     // When a new queryReference is committed, we iterate over all
     // query references in undisposedQueryReferences and dispose all of
@@ -231,7 +227,6 @@ hook useQueryLoader_EXPERIMENTAL<
     };
   }, [preloadableRequest, queryReference]);
 
-  // $FlowFixMe[not-a-function]
   useInsertionEffect(() => {
     // We use an insertion effect to ensure that we cleanup the final query
     // reference when the component truly unmounts. Note that a regular
@@ -239,7 +234,9 @@ hook useQueryLoader_EXPERIMENTAL<
     // we don't want to free queries that may be used when the component reveals
     // again.
     return () => {
-      cleanupTimerRef.current && clearTimeout(cleanupTimerRef.current);
+      if (cleanupTimerRef.current != null) {
+        clearTimeout(cleanupTimerRef.current);
+      }
       cleanupTimerRef.current = null;
       disposeAllRemainingQueryReferences(preloadableRequest, null);
     };

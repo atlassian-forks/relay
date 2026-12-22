@@ -129,8 +129,6 @@ class ErrorBoundary extends React.Component<any, any> {
 }
 
 hook usePaginationFragment(fragmentNode: any, fragmentRef: any) {
-  /* $FlowFixMe[underconstrained-implicit-instantiation] error found when
-   * enabling Flow LTI mode */
   const {data, ...result} = usePaginationFragmentImpl(
     fragmentNode,
     fragmentRef,
@@ -236,7 +234,7 @@ function createMockEnvironment() {
     },
   );
   const environment = new Environment({
-    getDataID: (data: {+[string]: unknown}, typename: string) => {
+    getDataID: (data: {readonly [key: string]: unknown}, typename: string) => {
       // This is the default, but making it explicit in case we need to override
       return data.id;
     },
@@ -248,10 +246,11 @@ function createMockEnvironment() {
     network: Network.create(fetchFn),
     store,
   });
-  // $FlowFixMe[method-unbinding]
   const originalRetain = environment.retain;
   // $FlowFixMe[cannot-write]
   environment.retain = jest.fn((...args: any) =>
+    /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this typing
+     * unsoundness in flow */
     originalRetain.apply(environment, args),
   );
   return [environment, fetchFn];
@@ -261,8 +260,6 @@ beforeEach(() => {
   // Set up mocks
   jest.spyOn(console, 'warn').mockImplementationOnce(() => {});
   jest.mock('warning');
-  /* $FlowFixMe[underconstrained-implicit-instantiation] error found when
-   * enabling Flow LTI mode */
   renderSpy = jest.fn<_, unknown>();
   // Set up environment and base data
   [environment, fetch] = createMockEnvironment();
@@ -569,7 +566,6 @@ beforeEach(() => {
       () => ({
         [FRAGMENT_OWNER_KEY]: owner.request,
         [FRAGMENTS_KEY]: {
-          // $FlowFixMe[invalid-computed-prop] Error found while enabling LTI on this file
           [fragment.name]: {},
         },
         [ID_KEY]: owner.request.variables.id ?? owner.request.variables.nodeID,
@@ -878,7 +874,6 @@ describe.each([
 
     beforeEach(() => {
       release = jest.fn<ReadonlyArray<unknown>, unknown>();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       environment.retain.mockImplementation((...args) => {
         return {
           dispose: release,
@@ -997,7 +992,6 @@ describe.each([
             'Relay: Unexpected fetch while using a null fragment ref',
           ),
         ).toEqual(true);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(fetch).toHaveBeenCalledTimes(0);
       });
 
@@ -1152,7 +1146,6 @@ describe.each([
             node: {
               __typename: 'User',
               friends: {
-                // $FlowFixMe[missing-empty-array-annot]
                 edges: [],
                 pageInfo: {
                   endCursor: null,
@@ -1801,6 +1794,31 @@ describe.each([
         // connection
         expect(callback).toBeCalledTimes(1);
         expect(callback).toBeCalledWith(error);
+      });
+
+      it('does not recreate loadNext when re-rendered with an equivalent fragment ref', () => {
+        renderFragment();
+        expectFragmentResults([
+          {
+            data: initialUser,
+            hasNext: true,
+            hasPrevious: false,
+            isLoadingNext: false,
+            isLoadingPrevious: false,
+          },
+        ]);
+        const loadNextBeforeRerender = loadNext;
+
+        // Re-render with a new fragment ref object that points at the same
+        // record with the same owner. useRefetchableFragmentInternal produces
+        // one of these on every render once refetch has been called, since it
+        // re-reads the ref from a fresh readFragmentInternal call, so a
+        // callback keyed on ref identity would never stabilize afterwards.
+        TestRenderer.act(() => {
+          setOwner({...query});
+        });
+
+        expect(loadNext).toBe(loadNextBeforeRerender);
       });
 
       it('preserves pagination request if re-rendered with same fragment ref', () => {
@@ -2704,7 +2722,16 @@ describe.each([
             expect(callback).toBeCalledTimes(0);
             expect(unsubscribe).toBeCalledTimes(1);
             expect(fetch).toBeCalledTimes(1); // the loadNext call
-            expect(renderSpy).toHaveBeenCalledTimes(0);
+            // Disposing the request resets the loading state
+            expectFragmentResults([
+              {
+                data: initialUser,
+                hasNext: true,
+                hasPrevious: false,
+                isLoadingNext: false,
+                isLoadingPrevious: false,
+              },
+            ]);
 
             resolveQuery({
               data: {
@@ -3681,9 +3708,7 @@ describe.each([
 
         // Assert query is retained by loadQuery and
         // tentatively retained while component is suspended
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(
           expected.refetchQuery ?? paginationQuery,
         );
@@ -3803,9 +3828,7 @@ describe.each([
 
         // Assert refetch query was retained by loadQuery and the component
         expect(release).not.toBeCalled();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(paginationQuery);
       });
 
@@ -3923,9 +3946,7 @@ describe.each([
 
         // Assert refetch query was retained by loadQuery and the component
         expect(release).not.toBeCalled();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(paginationQuery);
       });
 
@@ -4109,9 +4130,7 @@ describe.each([
 
         // Assert refetch query was retained by loadQuery and the component
         expect(release).not.toBeCalled();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(paginationQuery);
       });
 
@@ -4229,9 +4248,7 @@ describe.each([
 
         // Assert refetch query was retained by loadQuery and the component
         expect(release).not.toBeCalled();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(paginationQuery);
 
         // Paginate after refetching
@@ -4339,7 +4356,6 @@ describe.each([
       });
 
       it('resets `isLoading` to false, hen loadMore gets interrupted by refresh, and useLoadMore does not trigger a reset', () => {
-        RelayFeatureFlags.ENABLE_USE_PAGINATION_IS_LOADING_FIX = true;
         renderFragment();
         expectFragmentResults([
           {
@@ -4480,8 +4496,6 @@ describe.each([
           isLoadingNext: false,
           isLoadingPrevious: false,
         });
-
-        RelayFeatureFlags.ENABLE_USE_PAGINATION_IS_LOADING_FIX = false;
       });
     });
 
@@ -4496,7 +4510,6 @@ describe.each([
           }
         `;
 
-        // $FlowFixMe[prop-missing]
         // $FlowFixMe[incompatible-type]
         gqlFragment = graphql`
           fragment usePaginationFragmentTestStoryFragment on NonNodeStory

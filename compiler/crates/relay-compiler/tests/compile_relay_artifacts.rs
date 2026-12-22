@@ -27,6 +27,7 @@ use graphql_syntax::parse_executable;
 use graphql_test_helpers::diagnostics_to_sorted_string;
 use graphql_text_printer::print_full_operation;
 use intern::string_key::Intern;
+use relay_codegen::EXEC_TIME_RESOLVERS;
 use relay_codegen::JsModuleFormat;
 use relay_codegen::build_request_params;
 use relay_codegen::print_fragment;
@@ -39,6 +40,7 @@ use relay_compiler::validate;
 use relay_config::NonNodeIdFieldsConfig;
 use relay_config::ProjectName;
 use relay_config::SchemaConfig;
+use relay_schema::client_implementors::mark_client_implementors;
 use relay_test_schema::get_test_schema;
 use relay_test_schema::get_test_schema_with_extensions;
 use relay_transforms::DIRECTIVE_SPLIT_OPERATION;
@@ -96,8 +98,6 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
         "providedVariableNoInlineFragment".intern(),
         "noInlineFragment_parent".intern(),
         "noInlineAbstractFragment_parent".intern(),
-        "queryWithRelayClientComponentWithArgumentDefinitions_ClientComponentFragment".intern(),
-        "queryWithRelayClientComponent_ClientComponentFragment".intern(),
     ];
 
     let feature_flags = FeatureFlags {
@@ -106,7 +106,6 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
             allowlist: no_inline_allowlist.into_iter().collect(),
         },
         enable_3d_branch_arg_generation: true,
-        actor_change_support: FeatureFlag::Enabled,
         text_artifacts: FeatureFlag::Disabled,
         skip_printing_nulls: FeatureFlag::Disabled,
         compact_query_text: FeatureFlag::Disabled,
@@ -178,7 +177,21 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
     };
 
     let (base, schema) = match other_parts.as_slice() {
-        [base, extensions] => (base, get_test_schema_with_extensions(extensions)),
+        [base, extensions] => {
+            let schema = get_test_schema_with_extensions(extensions);
+            // As the compiler's schema build does, once the client types are in.
+            let enabled = &project_config
+                .feature_flags
+                .enable_client_implementors_of_server_abstract_types;
+            if matches!(enabled, FeatureFlag::Disabled) {
+                (base, schema)
+            } else {
+                let mut schema =
+                    Arc::try_unwrap(schema).expect("Expected a schema no one else holds");
+                mark_client_implementors(&mut schema, enabled).unwrap();
+                (base, Arc::new(schema))
+            }
+        }
         [base] => (base, get_test_schema()),
         _ => panic!("Invalid fixture input {}", fixture.content),
     };
@@ -205,7 +218,7 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
         .map_err(|diagnostics| diagnostics_to_sorted_string(fixture.content, &diagnostics))?;
     let program = Program::from_definitions(Arc::clone(&schema), ir);
 
-    validate(&program, &project_config, &None)
+    validate(&program, &project_config, None)
         .map_err(|diagnostics| diagnostics_to_sorted_string(fixture.content, &diagnostics))?;
 
     // TODO pass base fragment names
@@ -264,7 +277,17 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
                     type_condition: reader_operation.type_,
                 };
                 let mut import_statements = Default::default();
-                let request_parameters = build_request_params(operation);
+                let server_variables: Option<Vec<_>> = print_operation_node
+                    .filter(|_| operation.directives.named(*EXEC_TIME_RESOLVERS).is_some())
+                    .map(|print_operation_node| {
+                        print_operation_node
+                            .variable_definitions
+                            .iter()
+                            .map(|variable| variable.name.item.0)
+                            .collect()
+                    });
+                let mut request_parameters = build_request_params(operation);
+                request_parameters.server_variables = server_variables.as_deref();
                 let request = print_request(
                     &schema,
                     operation,

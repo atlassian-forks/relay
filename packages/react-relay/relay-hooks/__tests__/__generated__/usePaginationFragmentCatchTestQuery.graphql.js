@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<9a0f384cded7bcb57ae665cea0c12860>>
+ * @generated SignedSource<<e275fcabd8710f36988ccce2a51e4f51>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -19,19 +18,19 @@
 /*::
 import type { ConcreteRequest, Query } from 'relay-runtime';
 import type { usePaginationFragmentCatchTestFragment$fragmentType } from "./usePaginationFragmentCatchTestFragment.graphql";
-export type usePaginationFragmentCatchTestQuery$variables = {|
+export type usePaginationFragmentCatchTestQuery$variables = {
   after?: ?string,
   first?: ?number,
-|};
-export type usePaginationFragmentCatchTestQuery$data = {|
-  +me: ?{|
-    +$fragmentSpreads: usePaginationFragmentCatchTestFragment$fragmentType,
-  |},
-|};
-export type usePaginationFragmentCatchTestQuery = {|
+};
+export type usePaginationFragmentCatchTestQuery$data = {
+  readonly me: ?{
+    readonly $fragmentSpreads: usePaginationFragmentCatchTestFragment$fragmentType,
+  },
+};
+export type usePaginationFragmentCatchTestQuery = {
   response: usePaginationFragmentCatchTestQuery$data,
   variables: usePaginationFragmentCatchTestQuery$variables,
-|};
+};
 */
 
 var node/*: ConcreteRequest*/ = (function(){
@@ -67,8 +66,8 @@ v3 = {
 return {
   "fragment": {
     "argumentDefinitions": [
-      (v0/*: any*/),
-      (v1/*: any*/)
+      (v0/*:: as any*/),
+      (v1/*:: as any*/)
     ],
     "kind": "Fragment",
     "metadata": null,
@@ -97,8 +96,8 @@ return {
   "kind": "Request",
   "operation": {
     "argumentDefinitions": [
-      (v1/*: any*/),
-      (v0/*: any*/)
+      (v1/*:: as any*/),
+      (v0/*:: as any*/)
     ],
     "kind": "Operation",
     "name": "usePaginationFragmentCatchTestQuery",
@@ -113,7 +112,7 @@ return {
         "selections": [
           {
             "alias": null,
-            "args": (v2/*: any*/),
+            "args": (v2/*:: as any*/),
             "concreteType": "FriendsConnection",
             "kind": "LinkedField",
             "name": "friends",
@@ -142,7 +141,7 @@ return {
                         "name": "__typename",
                         "storageKey": null
                       },
-                      (v3/*: any*/)
+                      (v3/*:: as any*/)
                     ],
                     "storageKey": null
                   },
@@ -186,14 +185,14 @@ return {
           },
           {
             "alias": null,
-            "args": (v2/*: any*/),
+            "args": (v2/*:: as any*/),
             "filters": null,
             "handle": "connection",
             "key": "UserFragment_friends",
             "kind": "LinkedHandle",
             "name": "friends"
           },
-          (v3/*: any*/)
+          (v3/*:: as any*/)
         ],
         "storageKey": null
       }
@@ -211,10 +210,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "2e8353ab0e75b9b99b52436177ebf6cb";
+  (node/*:: as any*/).hash = "2e8353ab0e75b9b99b52436177ebf6cb";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   usePaginationFragmentCatchTestQuery$variables,
   usePaginationFragmentCatchTestQuery$data,
 >*/);

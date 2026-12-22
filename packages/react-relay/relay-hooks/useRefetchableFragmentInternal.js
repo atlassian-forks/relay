@@ -26,9 +26,11 @@ import type {
   VariablesOf,
 } from 'relay-runtime';
 
+const getFragmentInternalData = require('./getFragmentInternalData');
 const ProfilerContext = require('./ProfilerContext');
 const {getQueryResourceForEnvironment} = require('./QueryResource');
 const readFragmentInternal = require('./readFragmentInternal');
+const {getHandoffHook} = require('./rsc/RelayHandoffSeam');
 const useFragmentInternal = require('./useFragmentInternal');
 const useIsMountedRef = require('./useIsMountedRef');
 const useQueryLoader = require('./useQueryLoader');
@@ -46,7 +48,7 @@ const {
 const warning = require('warning');
 
 export type RefetchFn<
-  TQuery: OperationType,
+  TQuery extends OperationType,
   TOptions = Options,
 > = RefetchFnExact<TQuery, TOptions>;
 
@@ -56,16 +58,16 @@ export type RefetchFn<
 //  - Or, expects /a subset/ of the query variables if the provided key type is
 //    /non-null/.
 export type RefetchFnDynamic<
-  TQuery: OperationType,
-  TKey: ?{+$data?: unknown, ...},
+  TQuery extends OperationType,
+  TKey extends ?{readonly $data?: unknown, ...},
   TOptions = Options,
-> = [TKey] extends [{+$data?: unknown, ...}]
+> = [TKey] extends [{readonly $data?: unknown, ...}]
   ? RefetchFnInexact<TQuery, TOptions>
   : RefetchFnExact<TQuery, TOptions>;
 
 export type ReturnType<
-  TQuery: OperationType,
-  TKey: ?{+$data?: unknown, ...},
+  TQuery extends OperationType,
+  TKey extends ?{readonly $data?: unknown, ...},
   TOptions = Options,
 > = {
   fragmentData: unknown,
@@ -75,7 +77,7 @@ export type ReturnType<
 
 export type Options = {
   fetchPolicy?: FetchPolicy,
-  onComplete?: (Error | null) => void,
+  onComplete?: (v: Error | null) => void,
   UNSTABLE_renderPolicy?: RenderPolicy,
 };
 
@@ -89,12 +91,12 @@ type RefetchFnBase<TVars, TOptions> = (
   options?: TOptions,
 ) => Disposable;
 
-type RefetchFnExact<TQuery: OperationType, TOptions = Options> = RefetchFnBase<
-  VariablesOf<TQuery>,
-  TOptions,
->;
+type RefetchFnExact<
+  TQuery extends OperationType,
+  TOptions = Options,
+> = RefetchFnBase<VariablesOf<TQuery>, TOptions>;
 type RefetchFnInexact<
-  TQuery: OperationType,
+  TQuery extends OperationType,
   TOptions = Options,
 > = RefetchFnBase<Readonly<Partial<VariablesOf<TQuery>>>, TOptions>;
 
@@ -109,18 +111,18 @@ type Action =
       refetchQuery: OperationDescriptor,
       fetchPolicy?: FetchPolicy,
       renderPolicy?: RenderPolicy,
-      onComplete?: (Error | null) => void,
+      onComplete?: (v: Error | null) => void,
       refetchEnvironment: ?IEnvironment,
     };
 
 type RefetchState = {
-  fetchPolicy: FetchPolicy | void,
+  fetchPolicy: FetchPolicy | undefined,
   mirroredEnvironment: IEnvironment,
   mirroredFragmentIdentifier: string,
-  onComplete: ((Error | null) => void) | void,
+  onComplete: ((v: Error | null) => void) | void,
   refetchEnvironment?: ?IEnvironment,
   refetchQuery: OperationDescriptor | null,
-  renderPolicy: RenderPolicy | void,
+  renderPolicy: RenderPolicy | undefined,
 };
 
 type DebugIDandTypename = {
@@ -161,19 +163,27 @@ function reducer(state: RefetchState, action: Action): RefetchState {
 }
 
 hook useRefetchableFragmentInternal<
-  TQuery: OperationType,
-  TKey: ?{+$data?: unknown, ...},
+  TQuery extends OperationType,
+  TKey extends ?{readonly $data?: unknown, ...},
 >(
   fragmentNode: ReaderFragment,
   parentFragmentRef: unknown,
   componentDisplayName: string,
 ): ReturnType<TQuery, TKey, InternalOptions> {
+  // A reference a server component handed off carries its own data; refetch
+  // and pagination read its owner (with the RSC client entry installed for
+  // this Environment). Any other reference is unchanged.
   const parentEnvironment = useRelayEnvironment();
+  const useHandoff = getHandoffHook(parentEnvironment);
+  const ownedParentFragmentRef = useHandoff(
+    parentEnvironment,
+    parentFragmentRef,
+  );
   const {refetchableRequest, fragmentRefPathInResponse, identifierInfo} =
     getRefetchMetadata(fragmentNode, componentDisplayName);
   const fragmentIdentifier = getFragmentIdentifier(
     fragmentNode,
-    parentFragmentRef,
+    ownedParentFragmentRef,
   );
 
   const [refetchState, dispatch] = useReducer(reducer, {
@@ -208,7 +218,7 @@ hook useRefetchableFragmentInternal<
     TQuery['rawResponse'],
   >(refetchableRequest as $FlowFixMe);
 
-  let fragmentRef = parentFragmentRef;
+  let fragmentRef = ownedParentFragmentRef;
   if (shouldReset) {
     dispatch({
       environment,
@@ -344,7 +354,7 @@ hook useRefetchableFragmentInternal<
     fragmentRefPathInResponse,
     identifierInfo,
     loadQuery,
-    parentFragmentRef,
+    ownedParentFragmentRef,
     refetchableRequest,
   );
   return {
@@ -355,22 +365,23 @@ hook useRefetchableFragmentInternal<
   };
 }
 
-hook useRefetchFunction<TQuery: OperationType>(
+hook useRefetchFunction<TQuery extends OperationType>(
   componentDisplayName: string,
   dispatch: (
-    | {
-        environment: IEnvironment,
-        fragmentIdentifier: string,
-        type: 'reset',
-      }
-    | {
-        fetchPolicy?: FetchPolicy,
-        onComplete?: (Error | null) => void,
-        refetchEnvironment: ?IEnvironment,
-        refetchQuery: OperationDescriptor,
-        renderPolicy?: RenderPolicy,
-        type: 'refetch',
-      },
+    v:
+      | {
+          environment: IEnvironment,
+          fragmentIdentifier: string,
+          type: 'reset',
+        }
+      | {
+          fetchPolicy?: FetchPolicy,
+          onComplete?: (v: Error | null) => void,
+          refetchEnvironment: ?IEnvironment,
+          refetchQuery: OperationDescriptor,
+          renderPolicy?: RenderPolicy,
+          type: 'refetch',
+        },
   ) => void,
   disposeQuery: () => void,
   fragmentData: unknown,
@@ -383,11 +394,17 @@ hook useRefetchFunction<TQuery: OperationType>(
   refetchableRequest: ConcreteRequest,
 ): RefetchFn<TQuery, InternalOptions> {
   const isMountedRef = useIsMountedRef();
+  // When @catch wraps the fragment root in a Result envelope, look inside
+  // .value for the identifier field.
+  const internalFragmentData = getFragmentInternalData(
+    fragmentNode,
+    fragmentData,
+  );
   const identifierValue =
     identifierInfo?.identifierField != null &&
-    fragmentData != null &&
-    typeof fragmentData === 'object'
-      ? fragmentData[identifierInfo.identifierField]
+    internalFragmentData != null &&
+    typeof internalFragmentData === 'object'
+      ? internalFragmentData[identifierInfo.identifierField]
       : null;
   return useCallback(
     (
@@ -476,12 +493,16 @@ hook useRefetchFunction<TQuery: OperationType>(
         ] = identifierValue;
       }
 
+      const keepProvidedVariables =
+        fragmentSelector?.kind === 'SingularReaderSelector' &&
+        fragmentSelector.owner.cacheConfig?.keepProvidedVariables === true;
+      const cacheConfig = keepProvidedVariables
+        ? {force: true, keepProvidedVariables}
+        : {force: true};
       const refetchQuery = createOperationDescriptor(
         refetchableRequest,
         refetchVariables,
-        {
-          force: true,
-        },
+        cacheConfig,
       );
 
       // We call loadQuery which will start a network request if necessary
@@ -495,6 +516,7 @@ hook useRefetchFunction<TQuery: OperationType>(
         __environment: refetchEnvironment,
         __nameForWarning: 'refetch',
         fetchPolicy,
+        networkCacheConfig: cacheConfig,
       });
 
       dispatch({

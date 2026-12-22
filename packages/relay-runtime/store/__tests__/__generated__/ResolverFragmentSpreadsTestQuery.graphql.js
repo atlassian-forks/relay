@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<d1f3468d4f5acae77e5d1b85829d7baa>>
+ * @generated SignedSource<<947167dc32b99034e83c5a9ca611ffae>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -23,19 +22,19 @@ import {field_that_spreads_inline_fragment as queryFieldThatSpreadsInlineFragmen
 import type { TestResolverContextType } from "../../../mutations/__tests__/TestResolverContextType";
 // Type assertion validating that `queryFieldThatSpreadsInlineFragmentResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(queryFieldThatSpreadsInlineFragmentResolverType: (
+(queryFieldThatSpreadsInlineFragmentResolverType as (
   rootKey: ResolverFragmentSpreadsTestInlineFragment$key,
   args: void,
   context: TestResolverContextType,
 ) => ?string);
-export type ResolverFragmentSpreadsTestQuery$variables = {||};
-export type ResolverFragmentSpreadsTestQuery$data = {|
-  +field_that_spreads_inline_fragment: ?string,
-|};
-export type ResolverFragmentSpreadsTestQuery = {|
+export type ResolverFragmentSpreadsTestQuery$variables = {};
+export type ResolverFragmentSpreadsTestQuery$data = {
+  readonly field_that_spreads_inline_fragment: ?string,
+};
+export type ResolverFragmentSpreadsTestQuery = {
   response: ResolverFragmentSpreadsTestQuery$data,
   variables: ResolverFragmentSpreadsTestQuery$variables,
-|};
+};
 */
 
 var node/*: ConcreteRequest*/ = {
@@ -145,10 +144,10 @@ var node/*: ConcreteRequest*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "86e47c6e4a231533a62152d17b3028a2";
+  (node/*:: as any*/).hash = "86e47c6e4a231533a62152d17b3028a2";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   ResolverFragmentSpreadsTestQuery$variables,
   ResolverFragmentSpreadsTestQuery$data,
 >*/);

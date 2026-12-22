@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<99027ecd32b72e3db29e851998075f28>>
+ * @generated SignedSource<<59ae7bc1ef87c78e721f1aa6820d6681>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -23,21 +22,21 @@ import {node_greeting as nodeNodeGreetingResolverType} from "../../../relay-runt
 import type { TestResolverContextType } from "../../../relay-runtime/mutations/__tests__/TestResolverContextType";
 // Type assertion validating that `nodeNodeGreetingResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(nodeNodeGreetingResolverType: (
+(nodeNodeGreetingResolverType as (
   rootKey: NodeResolversGreeting$key,
   args: void,
   context: TestResolverContextType,
 ) => ?string);
-export type RelayResolversAbstractTypeRootFragmentTestQuery$variables = {||};
-export type RelayResolversAbstractTypeRootFragmentTestQuery$data = {|
-  +node: ?{|
-    +node_greeting: ?string,
-  |},
-|};
-export type RelayResolversAbstractTypeRootFragmentTestQuery = {|
+export type RelayResolversAbstractTypeRootFragmentTestQuery$variables = {};
+export type RelayResolversAbstractTypeRootFragmentTestQuery$data = {
+  readonly node: ?{
+    readonly node_greeting: ?string,
+  },
+};
+export type RelayResolversAbstractTypeRootFragmentTestQuery = {
   response: RelayResolversAbstractTypeRootFragmentTestQuery$data,
   variables: RelayResolversAbstractTypeRootFragmentTestQuery$variables,
-|};
+};
 */
 
 var node/*: ConcreteRequest*/ = (function(){
@@ -64,7 +63,7 @@ return {
     "selections": [
       {
         "alias": null,
-        "args": (v0/*: any*/),
+        "args": (v0/*:: as any*/),
         "concreteType": null,
         "kind": "LinkedField",
         "name": "node",
@@ -98,7 +97,7 @@ return {
     "selections": [
       {
         "alias": null,
-        "args": (v0/*: any*/),
+        "args": (v0/*:: as any*/),
         "concreteType": null,
         "kind": "LinkedField",
         "name": "node",
@@ -117,7 +116,7 @@ return {
             "fragment": {
               "kind": "InlineFragment",
               "selections": [
-                (v1/*: any*/)
+                (v1/*:: as any*/)
               ],
               "type": "Node",
               "abstractKey": "__isNode"
@@ -126,7 +125,7 @@ return {
             "storageKey": null,
             "isOutputType": true
           },
-          (v1/*: any*/)
+          (v1/*:: as any*/)
         ],
         "storageKey": "node(id:\"4\")"
       }
@@ -144,10 +143,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "38ce80d969e3fdad2e27031ddd534888";
+  (node/*:: as any*/).hash = "38ce80d969e3fdad2e27031ddd534888";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   RelayResolversAbstractTypeRootFragmentTestQuery$variables,
   RelayResolversAbstractTypeRootFragmentTestQuery$data,
 >*/);

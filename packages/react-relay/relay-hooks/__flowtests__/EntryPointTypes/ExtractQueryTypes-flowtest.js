@@ -20,9 +20,9 @@ import type {
 import type {OperationType} from 'relay-runtime';
 
 type Query = {
-  +variables: {foo: string, bar: number},
-  +response: unknown,
-  +rawResponse?: {...},
+  readonly variables: {foo: string, bar: number},
+  readonly response: unknown,
+  readonly rawResponse?: {...},
 };
 
 const _good: ExtractQueryTypes<
@@ -63,11 +63,11 @@ ExpectedRequiredQuery as ActualRequiredQueryType;
 
 type ActualOptionalQueryType = ExtractQueryTypes<
   EnvironmentProviderOptions,
-  {root: PreloadedQuery<RootQuery> | void},
+  {root: PreloadedQuery<RootQuery> | undefined},
 >;
 
 type ExpectedOptionalQueryType = {
-  root: ThinQueryParams<RootQuery, EnvironmentProviderOptions> | void,
+  root: ThinQueryParams<RootQuery, EnvironmentProviderOptions> | undefined,
 };
 
 declare const ActualOptionalQuery: ActualOptionalQueryType;
@@ -77,11 +77,11 @@ ExpectedOptionalQuery as ActualOptionalQueryType;
 
 type ActualNullableQueryType = ExtractQueryTypes<
   EnvironmentProviderOptions,
-  {root: PreloadedQuery<RootQuery> | void},
+  {root: PreloadedQuery<RootQuery> | undefined},
 >;
 
 type ExpectedNullableQueryType = {
-  root: ThinQueryParams<RootQuery, EnvironmentProviderOptions> | void,
+  root: ThinQueryParams<RootQuery, EnvironmentProviderOptions> | undefined,
 };
 
 declare const ActualNullableQuery: ActualNullableQueryType;

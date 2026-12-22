@@ -845,12 +845,10 @@ describe('RelayReferenceMarker', () => {
         'client:root': {
           __id: 'client:root',
           __typename: '__Root',
-          // $FlowFixMe[invalid-computed-prop]
           [`${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter_no_fragment`]: {
             __ref: `client:root:${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter_no_fragment`,
           },
         },
-        // $FlowFixMe[invalid-computed-prop]
         [`client:root:${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter_no_fragment`]:
           {},
       };
@@ -896,7 +894,6 @@ describe('RelayReferenceMarker', () => {
           __id: 'client:root',
           __typename: 'Query',
           me: {__ref: '1'},
-          // $FlowFixMe[invalid-computed-prop]
           [`${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter`]: {
             __ref: `client:root:${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter`,
           },
@@ -905,7 +902,6 @@ describe('RelayReferenceMarker', () => {
           __id: '1',
           __typename: 'User',
         },
-        // $FlowFixMe[invalid-computed-prop]
         [`client:root:${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter`]: {},
       };
       const nodes = {
@@ -945,7 +941,7 @@ describe('RelayReferenceMarker', () => {
         `client:root:${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}counter`,
       ]);
     });
-    it('with @edgeTo client object is retained', () => {
+    it('with plural @edgeTo client object is retained for read-time and exec-time resolvers', () => {
       const storeData: RecordSourceJSON = {
         'client:root': {
           __id: 'client:root',
@@ -1018,6 +1014,37 @@ describe('RelayReferenceMarker', () => {
         'client:AstrologicalSign:Virgo',
         'client:root',
         `client:root:${RELAY_READ_TIME_RESOLVER_KEY_PREFIX}all_astrological_signs`,
+      ]);
+
+      const execTimeSource = RelayRecordSource.create({
+        'client:root': {
+          __id: 'client:root',
+          __typename: 'Query',
+          all_astrological_signs: {
+            __refs: ['client:AstrologicalSign:Aquarius'],
+          },
+        },
+        'client:AstrologicalSign:Aquarius': {
+          __id: 'client:AstrologicalSign:Aquarius',
+          __typename: 'AstrologicalSign',
+          id: 'Aquarius',
+        },
+      });
+      const execTimeReferences = new Set<DataID>();
+      mark(
+        execTimeSource,
+        createNormalizationSelector(
+          nodes.FooQuery.operation,
+          'client:root',
+          {},
+        ),
+        execTimeReferences,
+        loader,
+        true,
+      );
+      expect(Array.from(execTimeReferences).sort()).toEqual([
+        'client:AstrologicalSign:Aquarius',
+        'client:root',
       ]);
     });
   });

@@ -7,16 +7,31 @@
 
 //! Utilities for extracting a subschema from a full schema based on usage.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use common::ConsoleLogger;
+use graphql_ir::FragmentDefinition;
+use graphql_ir::FragmentSpread;
+use graphql_ir::InlineFragment;
+use graphql_ir::LinkedField;
+use graphql_ir::OperationDefinition;
+use graphql_ir::Visitor;
+use intern::Lookup;
+use intern::string_key::StringKey;
 use program_with_dependencies::ProgramWithDependencies;
+use relay_config::ConnectionInterface;
 use relay_transforms::Programs;
+use schema::SDLSchema;
+use schema::Schema;
+use schema::Type;
 use schema_set::SchemaSet;
+use schema_set::SetType;
 use schema_set::UsedSchemaCollectionOptions;
+use schema_set::overlapping_types;
 use thiserror::Error;
 
 use crate::SchemaLocation;
@@ -84,6 +99,7 @@ pub async fn compile_and_extract_subschema(
         SchemaLocation::Directory(_) => {
             return Err(SubschemaError::DirectorySchemaNotSupported);
         }
+        SchemaLocation::CompactFile(file) => file.clone(),
     };
 
     // Normalize the full schema path relative to root_dir
@@ -140,6 +156,11 @@ pub async fn compile_and_extract_subschema(
         .unwrap()
         .schema_location = schema_location;
 
+    let connection_interface = config.projects[&project_name]
+        .schema_config
+        .connection_interface
+        .clone();
+
     // Compile the project to get IR
     let root_dir = config.root_dir.clone();
     let programs_result = get_programs(config, Arc::new(ConsoleLogger))
@@ -159,7 +180,7 @@ pub async fn compile_and_extract_subschema(
         .expect("Expected exactly one program");
 
     // Extract the used subschema
-    let schema_content = extract_subschema(&programs)?;
+    let schema_content = extract_subschema(&programs, &connection_interface)?;
 
     Ok(SubschemaResult {
         schema_content,
@@ -170,8 +191,13 @@ pub async fn compile_and_extract_subschema(
 /// Extract the used subschema from compiled programs.
 ///
 /// This takes the compiled programs and extracts only the schema types
-/// that are actually used by the project's operations and fragments.
-pub fn extract_subschema(programs: &Programs) -> Result<String, SubschemaError> {
+/// that are actually used by the project's operations and fragments, then
+/// re-hydrates connection `PageInfo` fields required by `@connection`
+/// validation (see `hydrate_connection_page_info_fields`).
+pub(crate) fn extract_subschema(
+    programs: &Programs,
+    connection_interface: &ConnectionInterface,
+) -> Result<String, SubschemaError> {
     let program_with_deps = ProgramWithDependencies::from_full_program(
         &programs.source.schema,
         // Pass the operation text program since it has had all the Relay-specific
@@ -179,22 +205,82 @@ pub fn extract_subschema(programs: &Programs) -> Result<String, SubschemaError> 
         &programs.operation_text,
     );
 
-    let mut used_schema = SchemaSet::from_ir(
-        &program_with_deps,
-        UsedSchemaCollectionOptions {
-            include_implementations_when_typename_requested: None,
-            include_all_overlapping_concrete_types: false,
-            include_directives_on_schema_definitions: true,
-            include_directive_definitions: true,
-            include_implicit_output_enum_values: true,
-            include_implicit_input_fields_and_enum_values: true,
-        },
+    // Collect the operation text without retaining concrete types for every
+    // abstract-to-abstract spread. Relay inserts such spreads while normalizing
+    // abstract fields (for example `Entity` to `Node` for the generated `id`
+    // selection), and retaining their full intersection can pull most of a
+    // large schema into an otherwise small subschema.
+    let operation_options = UsedSchemaCollectionOptions {
+        include_implementations_when_typename_requested: None,
+        include_all_overlapping_concrete_types: false,
+        include_directives_on_schema_definitions: true,
+        include_directive_definitions: true,
+        include_implicit_output_enum_values: true,
+        include_implicit_input_fields_and_enum_values: true,
+    };
+    let mut used_schema = SchemaSet::from_ir(&program_with_deps, operation_options.clone())
+        .map_err(|diagnostics| SubschemaError::CompilationFailed(format!("{:?}", diagnostics)))?;
+
+    // The project compiles its documents against this subschema, which
+    // rejects an abstract spread whose two types share no type, and only adds
+    // the generated `... on Node { id }` refinement under an abstract type that
+    // shares a type with `Node`. For each spread written in source or generated
+    // by the compiler, keep the first shared type by name when none is left.
+    let schema = &programs.source.schema;
+    let mut collector = SpreadCollector {
+        schema,
+        parent_type: None,
+        spreads: Vec::new(),
+    };
+    collector.visit_program(&programs.source);
+    collector.visit_program(&programs.operation_text);
+    let mut spreads = collector.spreads;
+    spreads.sort_by_key(|(parent, condition)| {
+        (
+            schema.get_type_name(*parent).lookup(),
+            schema.get_type_name(*condition).lookup(),
+        )
+    });
+    for (parent, condition) in spreads {
+        let shared = overlapping_types(schema, parent, condition);
+        if !shared.iter().any(|type_| {
+            used_schema
+                .types
+                .contains_key(&schema.get_type_name(*type_))
+        }) && let Some(type_) = shared
+            .into_iter()
+            .min_by_key(|type_| schema.get_type_name(*type_).lookup())
+        {
+            used_schema.touch_output_type(schema, &type_, &operation_options);
+        }
+    }
+
+    hydrate_output_types(
+        &mut used_schema,
+        &programs.source.schema,
+        &operation_options,
     );
 
-    used_schema.fix_all_types();
+    used_schema
+        .fix_all_types()
+        .map_err(|diagnostics| SubschemaError::CompilationFailed(format!("{:?}", diagnostics)))?;
 
-    let (printed_base_schema, _printed_client_schema) =
-        used_schema.print_base_and_client_definitions();
+    let page_info_sub_fields = [
+        connection_interface.end_cursor,
+        connection_interface.has_next_page,
+        connection_interface.has_previous_page,
+        connection_interface.start_cursor,
+    ];
+    hydrate_connection_page_info_fields(
+        &mut used_schema,
+        &programs.source.schema,
+        connection_interface.page_info,
+        &page_info_sub_fields,
+    );
+
+    let (printed_base_schema, _printed_client_schema) = used_schema
+        .print_base_and_client_definitions()
+        .map_err(|diagnostics| SubschemaError::CompilationFailed(format!("{:?}", diagnostics)))?;
 
     let mut output = printed_base_schema
         .into_iter()
@@ -203,4 +289,205 @@ pub fn extract_subschema(programs: &Programs) -> Result<String, SubschemaError> 
     output.push('\n');
 
     Ok(output)
+}
+
+/// Collects the `(parent type, type condition)` pair of every spread between two
+/// different types.
+struct SpreadCollector<'s> {
+    schema: &'s SDLSchema,
+    parent_type: Option<Type>,
+    spreads: Vec<(Type, Type)>,
+}
+
+impl SpreadCollector<'_> {
+    fn record(&mut self, condition: Type) {
+        if let Some(parent) = self.parent_type
+            && parent != condition
+        {
+            self.spreads.push((parent, condition));
+        }
+    }
+}
+
+impl Visitor for SpreadCollector<'_> {
+    const NAME: &'static str = "SpreadCollector";
+    const VISIT_ARGUMENTS: bool = false;
+    const VISIT_DIRECTIVES: bool = false;
+
+    fn visit_operation(&mut self, operation: &OperationDefinition) {
+        self.parent_type = Some(operation.type_);
+        self.default_visit_operation(operation);
+    }
+
+    fn visit_fragment(&mut self, fragment: &FragmentDefinition) {
+        self.parent_type = Some(fragment.type_condition);
+        self.default_visit_fragment(fragment);
+    }
+
+    fn visit_linked_field(&mut self, field: &LinkedField) {
+        let parent_type = self.parent_type;
+        self.parent_type = Some(self.schema.field(field.definition.item).type_.inner());
+        self.default_visit_linked_field(field);
+        self.parent_type = parent_type;
+    }
+
+    fn visit_inline_fragment(&mut self, fragment: &InlineFragment) {
+        let parent_type = self.parent_type;
+        if let Some(condition) = fragment.type_condition {
+            self.record(condition);
+            self.parent_type = Some(condition);
+        }
+        self.default_visit_inline_fragment(fragment);
+        self.parent_type = parent_type;
+    }
+
+    fn visit_fragment_spread(&mut self, spread: &FragmentSpread) {
+        if let Some(signature) = &spread.signature {
+            self.record(signature.type_condition);
+        }
+    }
+}
+
+/// Keep pruned output types valid without adding selections to the operation.
+/// Restored fields can introduce more output types, so close over their signatures
+/// before pruning unresolved interface and union memberships.
+fn hydrate_output_types(
+    used_schema: &mut SchemaSet,
+    full_schema: &SDLSchema,
+    options: &UsedSchemaCollectionOptions,
+) {
+    let mut hydrated_fields = HashSet::new();
+    loop {
+        let mut fields = Vec::new();
+        let mut union_members = Vec::new();
+        for (name, set_type) in &used_schema.types {
+            let Some(type_) = full_schema.get_type(*name) else {
+                continue;
+            };
+            let (retained_fields, interfaces, canonical_fields) = match (set_type, type_) {
+                (SetType::Object(object), Type::Object(id)) => (
+                    &object.fields,
+                    &object.interfaces,
+                    &full_schema.object(id).fields,
+                ),
+                (SetType::Interface(interface), Type::Interface(id)) => {
+                    for field_name in interface.fields.keys() {
+                        if let Some(field) = full_schema.named_field(type_, *field_name) {
+                            fields.push(field);
+                        }
+                    }
+                    (
+                        &interface.fields,
+                        &interface.interfaces,
+                        &full_schema.interface(id).fields,
+                    )
+                }
+                (SetType::Union(union), Type::Union(id)) => {
+                    if !union.members.iter().any(|(name, member)| {
+                        !member.is_extension && used_schema.types.contains_key(name)
+                    }) && let Some(member) = full_schema
+                        .union(id)
+                        .members
+                        .iter()
+                        .filter(|id| !full_schema.object(**id).is_extension)
+                        .min_by_key(|id| full_schema.object(**id).name.item.0.lookup())
+                    {
+                        union_members.push(Type::Object(*member));
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if retained_fields.is_empty() {
+                // Prefer a leaf to avoid retaining an otherwise unrelated object graph.
+                if let Some(field) = canonical_fields
+                    .iter()
+                    .filter(|id| !full_schema.field(**id).is_extension)
+                    .min_by_key(|id| {
+                        let field = full_schema.field(**id);
+                        (
+                            !matches!(field.type_.inner(), Type::Scalar(_) | Type::Enum(_)),
+                            field.name.item.lookup(),
+                        )
+                    })
+                {
+                    fields.push(*field);
+                }
+            }
+            for interface in interfaces.keys() {
+                if let Some(SetType::Interface(interface)) = used_schema.types.get(interface) {
+                    for field_name in interface.fields.keys() {
+                        // The implementation may narrow the return type or add optional arguments.
+                        if let Some(field) = full_schema.named_field(type_, *field_name) {
+                            fields.push(field);
+                        }
+                    }
+                }
+            }
+        }
+        fields.retain(|field| hydrated_fields.insert(*field));
+        if fields.is_empty() && union_members.is_empty() {
+            break;
+        }
+        for member in union_members {
+            used_schema.touch_output_type(full_schema, &member, options);
+        }
+        for field in fields {
+            used_schema.touch_field(full_schema, &field, options);
+            for argument in full_schema.field(field).arguments.iter() {
+                used_schema.touch_field_argument(
+                    full_schema,
+                    &field,
+                    argument.name.item.0,
+                    options,
+                );
+                used_schema.touch_variable_type(full_schema, &argument.type_.inner(), options);
+            }
+        }
+    }
+}
+
+/// Re-hydrate connection PageInfo fields that may have been pruned by the
+/// subschema minimizer. The `@connection` validator requires all four
+/// pagination sub-fields on the PageInfo type, but the minimizer only keeps
+/// fields that are explicitly selected. This pass restores any missing
+/// sub-fields from the full schema.
+fn hydrate_connection_page_info_fields(
+    used_schema: &mut SchemaSet,
+    full_schema: &SDLSchema,
+    page_info_field_name: StringKey,
+    page_info_sub_fields: &[StringKey],
+) {
+    // First pass: find page_info type names from connection-like object types
+    let page_info_type_names: Vec<StringKey> = used_schema
+        .types
+        .values()
+        .filter_map(|set_type| {
+            if let SetType::Object(obj) = set_type {
+                obj.fields
+                    .get(&page_info_field_name)
+                    .map(|field| field.type_.inner())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    // Second pass: ensure all required sub-fields exist on each page_info type
+    for page_info_type_name in page_info_type_names {
+        let Some(page_info_schema_type) = full_schema.get_type(page_info_type_name) else {
+            continue;
+        };
+
+        let Some(set_type) = used_schema.types.get_mut(&page_info_type_name) else {
+            continue;
+        };
+
+        for sub_field_name in page_info_sub_fields {
+            if let Some(field_id) = full_schema.named_field(page_info_schema_type, *sub_field_name)
+            {
+                set_type.field_definition_or_inserted(field_id, full_schema);
+            }
+        }
+    }
 }

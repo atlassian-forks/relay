@@ -20,15 +20,24 @@ import type {
   ReaderFragment,
   ReaderSelector,
   SelectorData,
+  SingularReaderSelector,
   Snapshot,
 } from 'relay-runtime';
 import type {MissingClientEdgeRequestInfo} from 'relay-runtime/store/RelayStoreTypes';
 
 const {getQueryResourceForEnvironment} = require('./QueryResource');
+const {getHandoffHydrationLookup} = require('./rsc/RelayHandoffSeam');
 const useRelayEnvironment = require('./useRelayEnvironment');
 const useRelayLoggingContext = require('./useRelayLoggingContext');
 const invariant = require('invariant');
-const {useDebugValue, useEffect, useMemo, useRef, useState} = require('react');
+const {
+  startTransition,
+  useDebugValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} = require('react');
 const {
   __internal: {fetchQuery: fetchQueryInternal, getPromiseForActiveRequest},
   RelayFeatureFlags,
@@ -65,7 +74,7 @@ type FragmentState = Readonly<
     },
 >;
 
-type StateUpdaterFunction<T> = ((T) => T) => void;
+type StateUpdaterFunction<T> = (v: (v: T) => T) => void;
 
 function isMissingData(state: FragmentState): boolean {
   if (state.kind === 'bailout') {
@@ -277,6 +286,9 @@ function subscribeToSnapshot(
     return () => {};
   } else if (state.kind === 'singular') {
     const disposable = environment.subscribe(state.snapshot, latestSnapshot => {
+      // The updater can run later, after store updates that this subscription
+      // doesn't receive (e.g. once <Activity> has hidden the component).
+      const latestSnapshotEpoch = environment.getStore().getEpoch();
       setState(prevState => {
         // In theory a setState from a subscription could be batched together
         // with a setState to change the fragment selector. Guard against this
@@ -301,7 +313,7 @@ function subscribeToSnapshot(
         } else {
           nextState = {
             environment: state.environment,
-            epoch: environment.getStore().getEpoch(),
+            epoch: latestSnapshotEpoch,
             kind: 'singular',
             selector: state.selector,
             snapshot: latestSnapshot,
@@ -316,6 +328,7 @@ function subscribeToSnapshot(
   } else {
     const disposables = state.snapshots.map((snapshot, index) =>
       environment.subscribe(snapshot, latestSnapshot => {
+        const latestSnapshotEpoch = environment.getStore().getEpoch();
         setState(prevState => {
           // In theory a setState from a subscription could be batched together
           // with a setState to change the fragment selector. Guard against this
@@ -345,7 +358,7 @@ function subscribeToSnapshot(
             updated[index] = latestSnapshot;
             nextState = {
               environment: state.environment,
-              epoch: environment.getStore().getEpoch(),
+              epoch: latestSnapshotEpoch,
               kind: 'plural',
               selector: state.selector,
               snapshots: updated,
@@ -363,10 +376,32 @@ function subscribeToSnapshot(
   }
 }
 
+// The epoch of a state a hydrating render read from a handed-off reference's
+// own records (see `getFragmentState`).
+const HYDRATION_EPOCH = -1;
+
+// Whether a hydrating render read `state` from a handed-off reference's own
+// records. Once subscribed, its reader shows the Store's data in a transition,
+// so React keeps what was hydrated on screen while what the newer data needs
+// (e.g. an RSC field's value) loads, as it does for the data published later.
+function isHydrationState(state: FragmentState): boolean {
+  return state.kind !== 'bailout' && state.epoch === HYDRATION_EPOCH;
+}
+
 function getFragmentState(
   environment: IEnvironment,
   fragmentSelector: ?ReaderSelector,
+  // A hydrating render of handed-off references reads their own records.
+  hydrationLookup: ?(selector: SingularReaderSelector) => ?Snapshot = null,
 ): FragmentState {
+  const lookup = (selector: SingularReaderSelector): Snapshot =>
+    hydrationLookup?.(selector) ?? environment.lookup(selector);
+  // A hydrating read is not the Store's: once subscribed, the check for
+  // missed updates reads the Store whatever its epoch.
+  const epoch =
+    hydrationLookup != null
+      ? HYDRATION_EPOCH
+      : environment.getStore().getEpoch();
   if (fragmentSelector == null) {
     return {environment, kind: 'bailout'};
   } else if (fragmentSelector.kind === 'PluralReaderSelector') {
@@ -374,18 +409,18 @@ function getFragmentState(
     // Null is returned by getSelector if fragmentRef has no non-null items.
     return {
       environment,
-      epoch: environment.getStore().getEpoch(),
+      epoch,
       kind: 'plural',
       selector: fragmentSelector,
-      snapshots: fragmentSelector.selectors.map(s => environment.lookup(s)),
+      snapshots: fragmentSelector.selectors.map(lookup),
     };
   } else {
     return {
       environment,
-      epoch: environment.getStore().getEpoch(),
+      epoch,
       kind: 'singular',
       selector: fragmentSelector,
-      snapshot: environment.lookup(fragmentSelector),
+      snapshot: lookup(fragmentSelector),
     };
   }
 }
@@ -449,12 +484,15 @@ hook useFragmentInternal_EXPERIMENTAL(
   const environment = useRelayEnvironment();
   let loggerContext;
   if (RelayFeatureFlags.ENABLE_UI_CONTEXT_ON_RELAY_LOGGER) {
-    // $FlowFixMe[react-rule-hook] - the condition is static
-    // $FlowFixMe[react-rule-hook-conditional]
+    // $FlowFixMe[react-rule-hook-conditional] - the condition is static
     loggerContext = useRelayLoggingContext();
   }
   const [_state, setState] = useState<FragmentState>(() =>
-    getFragmentState(environment, fragmentSelector),
+    getFragmentState(
+      environment,
+      fragmentSelector,
+      getHandoffHydrationLookup(fragmentRef),
+    ),
   );
   let state = _state;
   const previousEnvironment = state.environment;
@@ -464,7 +502,11 @@ hook useFragmentInternal_EXPERIMENTAL(
     environment !== state.environment
   ) {
     // Enqueue setState to record the new selector and state
-    const newState = getFragmentState(environment, fragmentSelector);
+    const newState = getFragmentState(
+      environment,
+      fragmentSelector,
+      getHandoffHydrationLookup(fragmentRef),
+    );
     setState(newState);
     // But render with the latest state w/o waiting for the setState. Otherwise
     // the component would render the wrong information temporarily (including
@@ -493,7 +535,6 @@ hook useFragmentInternal_EXPERIMENTAL(
     // a static (constant) property of the fragment. In practice, this effect will
     // always or never run for a given invocation of this hook.
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    // $FlowFixMe[react-rule-hook]
     // $FlowFixMe[react-rule-hook-conditional]
     const [clientEdgeQueries, activeRequestPromises] = useMemo(() => {
       const missingClientEdges = getMissingClientEdges(state);
@@ -520,6 +561,18 @@ hook useFragmentInternal_EXPERIMENTAL(
     }, [state, environment, fragmentNode, fragmentRef, queryOptions]);
 
     if (activeRequestPromises.length) {
+      invariant(fragmentSelector != null, 'refinement, see invariants above');
+      const fragmentOwner =
+        fragmentSelector.kind === 'PluralReaderSelector'
+          ? fragmentSelector.selectors[0].owner
+          : fragmentSelector.owner;
+      environment.__log({
+        name: 'suspense.client_edge',
+        fragment: fragmentNode,
+        fragmentOwner,
+        // $FlowFixMe[react-rule-unsafe-ref]
+        isMount: committedFragmentSelectorRef.current === false,
+      });
       const allPromises = Promise.all(activeRequestPromises);
       // $FlowExpectedError[prop-missing] Expando to annotate Promises.
       allPromises.displayName = `RelayClientEdge(${activeRequestPromises
@@ -530,7 +583,6 @@ hook useFragmentInternal_EXPERIMENTAL(
 
     // See above note
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    // $FlowFixMe[react-rule-hook]
     // $FlowFixMe[react-rule-hook-conditional]
     useEffect(() => {
       const QueryResource = getQueryResourceForEnvironment(environment);
@@ -552,14 +604,43 @@ hook useFragmentInternal_EXPERIMENTAL(
     // Suspend if a Live Resolver within this fragment is in a suspended state:
     const suspendingLiveResolvers = getSuspendingLiveResolver(state);
     if (suspendingLiveResolvers != null && suspendingLiveResolvers.length > 0) {
-      const promise = Promise.all(
-        suspendingLiveResolvers.map(liveStateID => {
-          // $FlowFixMe[prop-missing] This is expected to be a RelayModernStore
-          return environment.getStore().getLiveResolverPromise(liveStateID);
-        }),
-      );
+      invariant(fragmentSelector != null, 'refinement, see invariants above');
+      const fragmentOwner =
+        fragmentSelector.kind === 'PluralReaderSelector'
+          ? fragmentSelector.selectors[0].owner
+          : fragmentSelector.owner;
+      environment.__log({
+        name: 'suspense.resolver',
+        fragment: fragmentNode,
+        fragmentOwner,
+        // $FlowFixMe[react-rule-unsafe-ref]
+        isMount: committedFragmentSelectorRef.current === false,
+        suspendingLiveResolvers,
+      });
+      const store = environment.getStore();
+      const promises = suspendingLiveResolvers.map(liveStateID => {
+        // $FlowFixMe[prop-missing] This is expected to be a RelayModernStore
+        return store.getLiveResolverPromise(liveStateID);
+      });
+      // `Promise.all` yields a new promise, so the names already set on the
+      // promises it wraps are lost. Fold them into this one. Built with a loop
+      // and string concatenation rather than filter/join: this runs on every
+      // suspending read, and the intermediate array is the expensive part.
+      let described = '';
+      for (let i = 0; i < promises.length; i++) {
+        const liveStateName: ?string = promises[i].displayName;
+        if (liveStateName != null && liveStateName !== '') {
+          described =
+            described === '' ? liveStateName : described + ',' + liveStateName;
+        }
+      }
+      const promise = Promise.all(promises);
+      // Appended, not substituted: the `RelayLiveResolver(<fragment>)` form is
+      // pattern-matched by profiling tools, and it is the only part that says
+      // where the spinner rendered.
+      const name = 'RelayLiveResolver(' + fragmentNode.name + ')';
       // $FlowExpectedError[prop-missing] Expando to annotate Promises.
-      promise.displayName = 'RelayLiveResolver(' + fragmentNode.name + ')';
+      promise.displayName = described === '' ? name : name + ' <- ' + described;
       throw promise;
     }
     // Suspend if an active operation bears on this fragment, either the
@@ -584,6 +665,14 @@ hook useFragmentInternal_EXPERIMENTAL(
         fragmentOwner,
       );
       if (pendingOperationsResult) {
+        environment.__log({
+          name: 'suspense.missing_data',
+          fragment: fragmentNode,
+          fragmentOwner,
+          // $FlowFixMe[react-rule-unsafe-ref]
+          isMount: committedFragmentSelectorRef.current === false,
+          pendingOperations: pendingOperationsResult.pendingOperations,
+        });
         throw pendingOperationsResult.promise;
       }
     }
@@ -617,7 +706,6 @@ hook useFragmentInternal_EXPERIMENTAL(
     | {kind: 'missed-updates'}
     | {kind: 'uninitialized'},
   >({kind: 'uninitialized'});
-  // $FlowFixMe[react-rule-hook] - the condition is static
   useEffect(() => {
     const storeSubscription = storeSubscriptionRef.current;
     if (storeSubscription.kind === 'initialized') {
@@ -653,7 +741,11 @@ hook useFragmentInternal_EXPERIMENTAL(
       // value, and return the new (recycled) state only if there was some change. In that
       // case the code would always setState if something in the snapshot changed, in addition
       // to using the latest snapshot to subscribe.
-      if (didMissUpdates) {
+      if (didMissUpdates && isHydrationState(state)) {
+        // Subscribe now: the render with the Store's data may wait in its
+        // transition, and data published meanwhile must reach it.
+        startTransition(() => setState(updatedState));
+      } else if (didMissUpdates) {
         setState(updatedState);
         storeSubscriptionRef.current = {kind: 'missed-updates'};
         // We missed updates, we're going to render again anyway so wait until then to subscribe
@@ -676,7 +768,6 @@ hook useFragmentInternal_EXPERIMENTAL(
       selector: state.selector,
     };
   }, [state]);
-  // $FlowFixMe[react-rule-hook] - the condition is static
   useEffect(() => {
     if (
       storeSubscriptionRef.current.kind === 'uninitialized' &&
@@ -709,7 +800,6 @@ hook useFragmentInternal_EXPERIMENTAL(
     // for a particular useFragment invocation site
     const fragmentRefIsNullish = fragmentRef == null; // for less sensitive memoization
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    // $FlowFixMe[react-rule-hook]
     // $FlowFixMe[react-rule-hook-conditional]
     data = useMemo(() => {
       if (state.kind === 'bailout') {
@@ -761,7 +851,6 @@ hook useFragmentInternal_EXPERIMENTAL(
 
   if (__DEV__) {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    // $FlowFixMe[react-rule-hook]
     // $FlowFixMe[react-rule-hook-conditional]
     useDebugValue({data, fragment: fragmentNode.name});
   }
