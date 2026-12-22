@@ -31,20 +31,20 @@ use crate::FieldID;
 use crate::InputObjectID;
 use crate::InterfaceID;
 use crate::ObjectID;
+use crate::SDLSchema;
 use crate::ScalarID;
 use crate::Schema;
 use crate::Type;
 use crate::TypeReference;
 use crate::UnionID;
-use crate::in_memory::InMemorySchema;
 
-pub fn serialize_as_flatbuffer(schema: &InMemorySchema) -> Vec<u8> {
+pub fn serialize_as_flatbuffer(schema: &SDLSchema) -> Vec<u8> {
     let mut serializer = Serializer::new(schema);
     serializer.serialize_schema()
 }
 
 struct Serializer<'fb, 'schema> {
-    schema: &'schema InMemorySchema,
+    schema: &'schema SDLSchema,
     bldr: FlatBufferBuilder<'fb>,
     scalars: Vec<WIPOffset<schema_flatbuffer::Scalar<'fb>>>,
     input_objects: Vec<WIPOffset<schema_flatbuffer::InputObject<'fb>>>,
@@ -59,7 +59,7 @@ struct Serializer<'fb, 'schema> {
 }
 
 impl<'fb, 'schema> Serializer<'fb, 'schema> {
-    fn new(schema: &'schema InMemorySchema) -> Self {
+    fn new(schema: &'schema SDLSchema) -> Self {
         Self {
             schema,
             bldr: FlatBufferBuilder::new(),
@@ -129,7 +129,7 @@ impl<'fb, 'schema> Serializer<'fb, 'schema> {
 
     fn serialize_types(&mut self) {
         let ordered_type_map = self.schema.get_type_map().collect::<BTreeMap<_, _>>();
-        for (_key, value) in ordered_type_map.iter() {
+        for value in ordered_type_map.values() {
             self.serialize_type(**value);
         }
     }
@@ -146,6 +146,7 @@ impl<'fb, 'schema> Serializer<'fb, 'schema> {
             return;
         }
         let arguments = &self.serialize_arguments(&directive.arguments);
+        let directives = &self.serialize_directive_values(&directive.directives);
         let locations = &directive
             .locations
             .iter()
@@ -157,6 +158,7 @@ impl<'fb, 'schema> Serializer<'fb, 'schema> {
             arguments: Some(self.bldr.create_vector(arguments)),
             locations: Some(self.bldr.create_vector(locations)),
             repeatable: directive.repeatable,
+            directives: Some(self.bldr.create_vector(directives)),
         };
         let fb_directive = schema_flatbuffer::Directive::create(&mut self.bldr, &args);
 
@@ -420,6 +422,7 @@ impl<'fb, 'schema> Serializer<'fb, 'schema> {
         &mut self,
         value: &Argument,
     ) -> WIPOffset<schema_flatbuffer::Argument<'fb>> {
+        let directives = &self.serialize_directive_values(&value.directives);
         let args = schema_flatbuffer::ArgumentArgs {
             name: Some(self.bldr.create_string(value.name.item.0.lookup())),
             value: value
@@ -427,6 +430,7 @@ impl<'fb, 'schema> Serializer<'fb, 'schema> {
                 .as_ref()
                 .map(|default_value| self.serialize_const_value(default_value)),
             type_: Some(self.serialize_type_reference(&value.type_)),
+            directives: Some(self.bldr.create_vector(directives)),
         };
         schema_flatbuffer::Argument::create(&mut self.bldr, &args)
     }
@@ -649,5 +653,7 @@ fn get_mapped_location(location: DirectiveLocation) -> schema_flatbuffer::Direct
         DL::InputObject => FDL::InputObject,
         DL::InputFieldDefinition => FDL::InputFieldDefinition,
         DL::VariableDefinition => FDL::VariableDefinition,
+        DL::DirectiveDefinition => FDL::DirectiveDefinition,
+        DL::FragmentVariableDefinition => FDL::FragmentVariableDefinition,
     }
 }

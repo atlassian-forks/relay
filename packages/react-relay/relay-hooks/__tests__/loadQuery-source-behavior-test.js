@@ -16,7 +16,13 @@ import type {
   PreloadableConcreteRequest,
 } from '../EntryPointTypes.flow';
 import type {loadQuerySourceBehaviorTestQuery} from './__generated__/loadQuerySourceBehaviorTestQuery.graphql';
-import type {OperationType, Query} from 'relay-runtime';
+import type {
+  Observer,
+  OperationType,
+  Query,
+  Sink,
+  Subscription,
+} from 'relay-runtime';
 import type {GraphQLResponse} from 'relay-runtime/network/RelayNetworkTypes';
 
 const {loadQuery} = require('../loadQuery');
@@ -103,14 +109,14 @@ beforeEach(() => {
   });
   PreloadableQueryRegistry.clear();
 
-  // $FlowFixMe[missing-local-annot] error found when enabling Flow LTI mode
   fetch = jest.fn((_query, _variables, _cacheConfig) => {
     // $FlowFixMe[missing-local-annot] Error found while enabling LTI on this file
     const observable = Observable.create(_sink => {
       sink = _sink;
     });
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
-    const originalSubscribe = observable.subscribe.bind(observable);
+    const originalSubscribe: (
+      observer: Observer<unknown> | Sink<unknown>,
+    ) => Subscription = observable.subscribe.bind(observable);
     networkUnsubscribe = jest.fn<[], $FlowFixMe>();
     jest.spyOn(observable, 'subscribe').mockImplementation((...args) => {
       const subscription = originalSubscribe(...args);
@@ -128,7 +134,6 @@ beforeEach(() => {
   const operation = createOperationDescriptor(query, variables);
 
   const originalExecuteWithSource =
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.executeWithSource.getMockImplementation();
   executeObservable = undefined;
   executeUnsubscribe = undefined;
@@ -161,7 +166,7 @@ beforeEach(() => {
     PreloadableQueryRegistry.clear();
   };
 
-  callLoadQuery = <TOperation: OperationType>(
+  callLoadQuery = <TOperation extends OperationType>(
     queryAstOrRequest:
       | Query<TOperation['variables'], TOperation['response']>
       | PreloadableConcreteRequest<TOperation>,
@@ -212,7 +217,6 @@ describe('when passed a PreloadableConcreteRequest', () => {
       expect(res2.source).toBeDefined();
       // Each query reference should retain the query even
       // if we made a single request.
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toHaveBeenCalledTimes(2);
     });
 
@@ -261,7 +265,6 @@ describe('when passed a PreloadableConcreteRequest', () => {
       // When the query ast becomes available we each query reference
       // should retain the query even if we made a single request.
       PreloadableQueryRegistry.set(ID, query);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toHaveBeenCalledTimes(2);
     });
     it('should dedupe operation execution if called multiple times', () => {
@@ -271,13 +274,11 @@ describe('when passed a PreloadableConcreteRequest', () => {
 
       PreloadableQueryRegistry.set(ID, query);
       // We only process the network request once.
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.executeWithSource).toBeCalledTimes(1);
       expect(res1.source).toBeDefined();
       expect(res2.source).toBeDefined();
       // Each query reference should retain the query even
       // if we made a single request.
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toHaveBeenCalledTimes(2);
     });
 
@@ -436,13 +437,11 @@ describe('when passed a PreloadableConcreteRequest', () => {
         // processing results (executeWithSource) since the query ast module
         // isn't available yet.
         expect(fetch).toHaveBeenCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.executeWithSource).toBeCalledTimes(0);
 
         // Provide the query module ast
         PreloadableQueryRegistry.set(ID, query);
         // Assert that we are now able to start processing query results.
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.executeWithSource).toBeCalledTimes(1);
 
         // Start second load of query
@@ -457,7 +456,6 @@ describe('when passed a PreloadableConcreteRequest', () => {
         // processing execution, since they should be deduped with
         // the ones already in flight.
         expect(fetch).toHaveBeenCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.executeWithSource).toBeCalledTimes(1);
 
         // Dispose of the initial query reference, like
@@ -484,6 +482,68 @@ describe('when passed a PreloadableConcreteRequest', () => {
     });
   });
 });
+
+describe.each(['before', 'between', 'after'])(
+  'deduplicated execution disposal with AST registration %s the two loads',
+  registration => {
+    function loadTwoReferences() {
+      if (registration === 'before') {
+        PreloadableQueryRegistry.set(ID, query);
+      }
+      const first = loadQuery(
+        environment,
+        preloadableConcreteRequest,
+        variables,
+        {fetchPolicy: 'network-only'},
+      );
+      if (registration === 'between') {
+        PreloadableQueryRegistry.set(ID, query);
+      }
+      const second = loadQuery(
+        environment,
+        preloadableConcreteRequest,
+        variables,
+        {fetchPolicy: 'network-only'},
+      );
+      if (registration === 'after') {
+        PreloadableQueryRegistry.set(ID, query);
+      }
+      expect(fetch).toHaveBeenCalledTimes(1);
+      return [first, second];
+    }
+
+    it.each([
+      [0, 1],
+      [1, 0],
+    ])(
+      'releases the execution only after disposing refs %i then %i',
+      (firstIndex: number, lastIndex: number) => {
+        const refs = loadTwoReferences();
+        refs[firstIndex].dispose();
+        expect(executeUnsubscribe).not.toHaveBeenCalled();
+        expect(networkUnsubscribe).not.toHaveBeenCalled();
+        refs[lastIndex].dispose();
+        expect(executeUnsubscribe).toHaveBeenCalledTimes(1);
+        refs[lastIndex].dispose();
+        refs[firstIndex].dispose();
+        expect(executeUnsubscribe).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('releases followers even after the shared execution settles without completing', () => {
+      const [creator, follower] = loadTwoReferences();
+      sink.next(response);
+      const operation = createOperationDescriptor(query, variables);
+      expect(environment.isRequestActive(operation.request.identifier)).toBe(
+        false,
+      );
+      creator.dispose();
+      expect(executeUnsubscribe).not.toHaveBeenCalled();
+      follower.dispose();
+      expect(executeUnsubscribe).toHaveBeenCalledTimes(1);
+    });
+  },
+);
 
 describe('when passed a query AST', () => {
   it('should pass network responses onto source', () => {

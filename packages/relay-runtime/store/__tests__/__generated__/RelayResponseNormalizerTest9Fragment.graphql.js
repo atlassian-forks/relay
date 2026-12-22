@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<6b3a4f2e9f82347d3778c5dc87818745>>
+ * @generated SignedSource<<3b9f5f14d75ae99c7d6cb7a293393413>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,16 +19,16 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type RelayResponseNormalizerTest9Fragment$fragmentType: FragmentType;
-export type RelayResponseNormalizerTest9Fragment$data = {|
-  +actors: ?ReadonlyArray<?{|
-    +name: ?string,
-  |}>,
-  +id: string,
-  +$fragmentType: RelayResponseNormalizerTest9Fragment$fragmentType,
-|};
+export type RelayResponseNormalizerTest9Fragment$data = {
+  readonly actors: ?ReadonlyArray<?{
+    readonly name: ?string,
+  }>,
+  readonly id: string,
+  readonly $fragmentType: RelayResponseNormalizerTest9Fragment$fragmentType,
+};
 export type RelayResponseNormalizerTest9Fragment$key = {
-  +$data?: RelayResponseNormalizerTest9Fragment$data,
-  +$fragmentSpreads: RelayResponseNormalizerTest9Fragment$fragmentType,
+  readonly $data?: RelayResponseNormalizerTest9Fragment$data,
+  readonly $fragmentSpreads: RelayResponseNormalizerTest9Fragment$fragmentType,
   ...
 };
 */
@@ -81,10 +80,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "b0cf187c649d10ea7929de096205c7cf";
+  (node/*:: as any*/).hash = "b0cf187c649d10ea7929de096205c7cf";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   RelayResponseNormalizerTest9Fragment$fragmentType,
   RelayResponseNormalizerTest9Fragment$data,
 >*/);

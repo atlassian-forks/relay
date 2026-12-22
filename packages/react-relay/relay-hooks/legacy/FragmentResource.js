@@ -79,7 +79,9 @@ opaque type FragmentResult: {data: unknown, ...} = {
 const CACHE_CAPACITY = 1000000;
 
 // this is frozen so that users don't accidentally push data into the array
-const CONSTANT_READONLY_EMPTY_ARRAY: Array<$FlowFixMe> = Object.freeze([]);
+const CONSTANT_READONLY_EMPTY_ARRAY: ReadonlyArray<$FlowFixMe> = Object.freeze(
+  [],
+);
 
 function isMissingData(snapshot: SingularOrPluralSnapshot): boolean {
   if (Array.isArray(snapshot)) {
@@ -109,7 +111,7 @@ function missingLiveResolverFields(
 
 function singularOrPluralForEach(
   snapshot: SingularOrPluralSnapshot,
-  f: Snapshot => void,
+  f: (v: Snapshot) => void,
 ): void {
   if (Array.isArray(snapshot)) {
     snapshot.forEach(f);
@@ -567,11 +569,11 @@ class FragmentResourceImpl {
   }
 
   readSpec(
-    fragmentNodes: {[string]: ReaderFragment, ...},
-    fragmentRefs: {[string]: unknown, ...},
+    fragmentNodes: {[key: string]: ReaderFragment, ...},
+    fragmentRefs: {[key: string]: unknown, ...},
     componentDisplayName: string,
-  ): {[string]: FragmentResult, ...} {
-    const result: {[string]: FragmentResult} = {};
+  ): {[key: string]: FragmentResult, ...} {
+    const result: {[key: string]: FragmentResult} = {};
     for (const key in fragmentNodes) {
       result[key] = this.read(
         fragmentNodes[key],
@@ -677,7 +679,7 @@ class FragmentResourceImpl {
   }
 
   subscribeSpec(
-    fragmentResults: {[string]: FragmentResult, ...},
+    fragmentResults: {[key: string]: FragmentResult, ...},
     callback: () => void,
   ): Disposable {
     const disposables = Object.keys(fragmentResults).map(key =>
@@ -789,7 +791,7 @@ class FragmentResourceImpl {
   }
 
   checkMissedUpdatesSpec(fragmentResults: {
-    [string]: FragmentResult,
+    [key: string]: FragmentResult,
     ...
   }): boolean {
     return Object.keys(fragmentResults).some(

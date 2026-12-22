@@ -35,16 +35,13 @@ use crate::ast::JSModuleDependency;
 use crate::ast::ModuleImportName;
 use crate::ast::ObjectEntry;
 use crate::ast::Primitive;
-use crate::ast::QueryID;
 use crate::ast::RequestParameters;
-use crate::ast::ResolverJSFunction;
 use crate::ast::ResolverModuleReference;
 use crate::build_ast::build_fragment;
 use crate::build_ast::build_operation;
 use crate::build_ast::build_preloadable_request;
 use crate::build_ast::build_provided_variables;
 use crate::build_ast::build_request;
-use crate::build_ast::build_request_params;
 use crate::build_ast::build_request_params_ast_key;
 use crate::build_ast::build_resolvers_schema;
 use crate::constants::CODEGEN_CONSTANTS;
@@ -92,12 +89,10 @@ pub fn print_request(
 pub fn print_request_params(
     schema: &SDLSchema,
     operation: &OperationDefinition,
-    query_id: &Option<QueryID>,
+    request_parameters: RequestParameters<'_>,
     project_config: &ProjectConfig,
     top_level_statements: &mut TopLevelStatements,
 ) -> String {
-    let mut request_parameters = build_request_params(operation);
-    request_parameters.id = query_id;
     let mut builder: AstBuilder = AstBuilder::default();
     let request_parameters_ast_key = build_request_params_ast_key(
         schema,
@@ -107,7 +102,12 @@ pub fn print_request_params(
         operation.name.map(|x| x.0),
         project_config,
     );
-    let printer = JSONPrinter::new(&builder, project_config, top_level_statements);
+    let printer = JSONPrinter::new(
+        &builder,
+        project_config,
+        top_level_statements,
+        Some(operation.name.item.0),
+    );
     printer.print(request_parameters_ast_key, false)
 }
 
@@ -169,6 +169,7 @@ impl<'p> Printer<'p> {
             &self.builder,
             self.project_config,
             &mut top_level_statements,
+            Some(operation.name.item.0),
         );
         Some(printer.print(
             provided_variables,
@@ -188,7 +189,8 @@ impl<'p> Printer<'p> {
             self.project_config,
             fragment_definition.name.map(|x| x.0),
         );
-        let fragment = Primitive::Key(fragment_builder.build_fragment(fragment_definition, true));
+        let fragment =
+            Primitive::Key(fragment_builder.build_fragment(fragment_definition, true, false));
         let key = self.builder.intern(Ast::Object(object! {
             fragment: fragment,
             kind: Primitive::String(CODEGEN_CONSTANTS.updatable_query),
@@ -199,6 +201,7 @@ impl<'p> Printer<'p> {
             &self.builder,
             self.project_config,
             &mut top_level_statements,
+            Some(fragment_definition.name.item.0),
         );
         printer.print(key, self.should_dedupe(fragment_definition.name.item.0))
     }
@@ -228,7 +231,12 @@ impl<'p> Printer<'p> {
             fragment.name.map(|x| x.0),
             self.project_config,
         );
-        let printer = JSONPrinter::new(&self.builder, self.project_config, top_level_statements);
+        let printer = JSONPrinter::new(
+            &self.builder,
+            self.project_config,
+            top_level_statements,
+            Some(operation.name.item.0),
+        );
         printer.print(key, self.should_dedupe(operation.name.item.0))
     }
 
@@ -248,7 +256,12 @@ impl<'p> Printer<'p> {
             self.project_config,
         );
         let key = build_preloadable_request(&mut self.builder, request_parameters);
-        let printer = JSONPrinter::new(&self.builder, self.project_config, top_level_statements);
+        let printer = JSONPrinter::new(
+            &self.builder,
+            self.project_config,
+            top_level_statements,
+            Some(operation.name.item.0),
+        );
         printer.print(key, self.should_dedupe(operation.name.item.0))
     }
 
@@ -265,7 +278,12 @@ impl<'p> Printer<'p> {
             operation.name.map(|x| x.0),
             self.project_config,
         );
-        let printer = JSONPrinter::new(&self.builder, self.project_config, top_level_statements);
+        let printer = JSONPrinter::new(
+            &self.builder,
+            self.project_config,
+            top_level_statements,
+            Some(operation.name.item.0),
+        );
         printer.print(key, self.should_dedupe(operation.name.item.0))
     }
 
@@ -282,7 +300,12 @@ impl<'p> Printer<'p> {
             fragment.name.map(|x| x.0),
             self.project_config,
         );
-        let printer = JSONPrinter::new(&self.builder, self.project_config, top_level_statements);
+        let printer = JSONPrinter::new(
+            &self.builder,
+            self.project_config,
+            top_level_statements,
+            Some(fragment.name.item.0),
+        );
         printer.print(key, self.should_dedupe(fragment.name.item.0))
     }
 
@@ -301,7 +324,12 @@ impl<'p> Printer<'p> {
             operation.name.map(|x| x.0),
             self.project_config,
         );
-        let printer = JSONPrinter::new(&self.builder, self.project_config, top_level_statements);
+        let printer = JSONPrinter::new(
+            &self.builder,
+            self.project_config,
+            top_level_statements,
+            Some(operation.name.item.0),
+        );
         printer.print(key, self.should_dedupe(operation.name.item.0))
     }
 
@@ -311,7 +339,12 @@ impl<'p> Printer<'p> {
         top_level_statements: &mut TopLevelStatements,
     ) -> String {
         let key = build_resolvers_schema(&mut self.builder, schema, self.project_config);
-        let printer = JSONPrinter::new(&self.builder, self.project_config, top_level_statements);
+        let printer = JSONPrinter::new(
+            &self.builder,
+            self.project_config,
+            top_level_statements,
+            None,
+        );
         printer.print(key, self.dedupe)
     }
 
@@ -343,6 +376,7 @@ impl<'b> JSONPrinter<'b> {
         builder: &'b AstBuilder,
         project_config: &ProjectConfig,
         top_level_statements: &'b mut TopLevelStatements,
+        _name: Option<StringKey>,
     ) -> Self {
         Self {
             variable_definitions: Default::default(),
@@ -443,7 +477,7 @@ impl<'b> JSONPrinter<'b> {
                 self.variable_definitions.insert(key, variable);
                 v
             };
-            return write!(f, "(v{v}/*: any*/)").unwrap();
+            return write!(f, "(v{v}/*:: as any*/)").unwrap();
         }
 
         let ast = self.builder.lookup(key);
@@ -478,7 +512,7 @@ impl<'b> JSONPrinter<'b> {
                         // Empty arrays can only have one inferred flow type and then conflict if
                         // used in different places, this is unsound if we would write to them but
                         // this whole module is based on the idea of a read only JSON tree.
-                        f.push_str("([]/*: any*/)");
+                        f.push_str("([]/*:: as any*/)");
                     } else {
                         f.push_str("[]");
                     }
@@ -590,6 +624,9 @@ impl<'b> JSONPrinter<'b> {
                     Ok(())
                 }
             },
+            Primitive::PropertyAccessor(property) => {
+                write_arrow_fn(f, &["o/*: any*/"], &format!("o.{property}"))
+            }
             Primitive::RelayResolverModel {
                 graphql_module_path,
                 graphql_module_name,
@@ -665,7 +702,7 @@ impl<'b> JSONPrinter<'b> {
         f: &mut String,
         graphql_module_name: StringKey,
         graphql_module_path: StringKey,
-        resolver_fn: &ResolverJSFunction,
+        resolver_fn: &Primitive,
         injected_field_name_details: Option<(StringKey, bool)>,
     ) -> FmtResult {
         let relay_runtime_experimental = "relay-runtime/experimental";
@@ -689,16 +726,7 @@ impl<'b> JSONPrinter<'b> {
             )),
         )?;
         write!(f, ", ")?;
-        match resolver_fn {
-            ResolverJSFunction::Module(js_module) => self.write_js_dependency(
-                f,
-                js_module.import_name.clone(),
-                self.get_module_path(js_module.path, ModuleOrigin::SourceFile),
-            )?,
-            ResolverJSFunction::PropertyLookup(property) => {
-                write_arrow_fn(f, &["o"], &format!("o.{property}"))?
-            }
-        }
+        self.print_primitive(f, resolver_fn, 0, false)?;
         if let Some((field_name, is_required_field)) = injected_field_name_details {
             write!(f, ", '{field_name}'")?;
             write!(f, ", {is_required_field}")?;
@@ -707,43 +735,76 @@ impl<'b> JSONPrinter<'b> {
     }
 
     fn get_module_path(&self, key: StringKey, origin: ModuleOrigin) -> Cow<'static, str> {
-        match self.js_module_format {
-            JsModuleFormat::CommonJS => {
-                let path = Path::new(key.lookup());
-                let extension = path.extension();
+        module_path(
+            self.js_module_format,
+            self.relativize_js_module_paths,
+            key,
+            origin,
+        )
+    }
+}
 
-                let has_path_prefix =
-                    path.starts_with("./") || path.starts_with("../") || path.starts_with("/");
-                // Files generated by Relay must always be relativized, since authors aren't
-                // expected to predict the output path.
-                let should_relativize = matches!(origin, ModuleOrigin::Artifact)
-                    || (self.relativize_js_module_paths && !has_path_prefix);
+/// A `Custom` module provider statement with `<$module>` replaced by the
+/// module's import path, as an artifact prints it.
+pub fn print_module_provider(
+    project_config: &ProjectConfig,
+    statement: StringKey,
+    module: StringKey,
+) -> String {
+    statement.lookup().replace(
+        "<$module>",
+        &module_path(
+            project_config.js_module_format,
+            project_config.relativize_js_module_paths,
+            module,
+            ModuleOrigin::SourceFile,
+        ),
+    )
+}
 
-                if let Some(extension) = extension
-                    && (extension == "ts" || extension == "tsx" || extension == "js")
-                {
-                    let path_without_extension = path.with_extension("");
+fn module_path(
+    js_module_format: JsModuleFormat,
+    relativize_js_module_paths: bool,
+    key: StringKey,
+    origin: ModuleOrigin,
+) -> Cow<'static, str> {
+    match js_module_format {
+        JsModuleFormat::CommonJS => {
+            let path = Path::new(key.lookup());
+            let extension = path.extension();
 
-                    let path_without_extension = path_without_extension
-                        .to_str()
-                        .expect("could not convert `path_without_extension` to a str");
+            let has_path_prefix =
+                path.starts_with("./") || path.starts_with("../") || path.starts_with("/");
+            // Files generated by Relay must always be relativized, since authors aren't
+            // expected to predict the output path.
+            let should_relativize = !key.lookup().starts_with('@')
+                && (matches!(origin, ModuleOrigin::Artifact)
+                    || (relativize_js_module_paths && !has_path_prefix));
 
-                    if path_without_extension.starts_with('@') {
-                        return Cow::Owned(format!("{}", path_without_extension));
-                    } else if should_relativize {
-                        return Cow::Owned(format!("./{}", path_without_extension));
-                    } else {
-                        return Cow::Owned(path_without_extension.to_string());
-                    }
-                }
-                if key.borrow().to_string().starts_with("@") {
-                    Cow::Owned(format!("{}", key.borrow()))
+            if let Some(extension) = extension
+                && (extension == "ts" || extension == "tsx" || extension == "js")
+            {
+                // Path::with_extension normalizes a leading `./`, which can turn
+                // a relative provider import into a bare module import.
+                let path_without_extension = key
+                    .lookup()
+                    .rsplit_once('.')
+                    .expect("expected a module extension")
+                    .0;
+
+                return Cow::Owned(if should_relativize {
+                    format!("./{path_without_extension}")
                 } else {
-                    Cow::Owned(format!("./{}", key.borrow()))
-                }
+                    path_without_extension.to_string()
+                });
             }
-            JsModuleFormat::Haste => Cow::Borrowed(key.lookup()),
+            Cow::Owned(if should_relativize {
+                format!("./{}", key.borrow())
+            } else {
+                key.borrow().to_string()
+            })
         }
+        JsModuleFormat::Haste => Cow::Borrowed(key.lookup()),
     }
 }
 
@@ -903,6 +964,7 @@ fn write_constant_value(f: &mut String, builder: &AstBuilder, value: &Primitive)
         Primitive::GraphQLModuleDependency(_) => panic!("Unexpected GraphQLModuleDependency"),
         Primitive::JSModuleDependency { .. } => panic!("Unexpected JSModuleDependency"),
         Primitive::ResolverModuleReference { .. } => panic!("Unexpected ResolverModuleReference"),
+        Primitive::PropertyAccessor(_) => panic!("Unexpected PropertyAccessor"),
         Primitive::DynamicImport { .. } => panic!("Unexpected DynamicImport"),
         Primitive::RelayResolverModel { .. } => panic!("Unexpected RelayResolver"),
     }

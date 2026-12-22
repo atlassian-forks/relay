@@ -20,7 +20,6 @@ import type {
   IEnvironment,
   SingularReaderSelector,
   Snapshot,
-  Subscription,
 } from 'relay-runtime';
 
 const Observable = require('../network/RelayObservable');
@@ -40,68 +39,18 @@ const invariant = require('invariant');
  * - 'loading': The fragment is still in flight and is still expected to resolver.
  */
 export type FragmentState<T> =
-  | {state: 'ok', value: T}
-  | {state: 'error', error: Error}
-  | {state: 'loading'};
+  {state: 'ok', value: T} | {state: 'error', error: Error} | {state: 'loading'};
 
 export type HasSpread<TFragmentType> = {
-  +$fragmentSpreads: TFragmentType,
+  readonly $fragmentSpreads: TFragmentType,
   ...
 };
 
-/**
- * EXPERIMENTAL: This API is experimental and does not yet support all Relay
- * features. Notably, it does not correctly handle some features of Relay Resolvers.
- *
- * Given a fragment and a fragment reference, returns a promise that resolves
- * once the fragment data is available, or rejects if the fragment has an error.
- * Errors include both network errors and field errors due to @required(action:
- * THROW) or @throwOnFieldError.
-
- * This API is intended for use when consuming data outside of a UI framework, or
- * when you need to imperatively access data inside an event handler. For example,
- * you might choose to @defer a fragment that you only need to access inside an
- * event handler and then await its value inside the handler if/when it is triggered.
- */
-async function waitForFragmentData<TFragmentType: FragmentType, TData>(
+declare function observeFragment<TFragmentType extends FragmentType, TData>(
   environment: IEnvironment,
   fragment: Fragment<TFragmentType, TData>,
   fragmentRef:
-    | HasSpread<TFragmentType>
-    | ReadonlyArray<HasSpread<TFragmentType>>,
-): Promise<TData> {
-  let subscription: ?Subscription;
-
-  try {
-    const data = await new Promise<TData>((resolve, reject) => {
-      subscription = observeFragment(
-        environment,
-        fragment,
-        fragmentRef,
-      ).subscribe({
-        next: (val: FragmentState<TData>) => {
-          if (val.state === 'ok') {
-            resolve(val.value);
-          } else if (val.state === 'error') {
-            reject(val.error);
-          }
-        },
-      });
-    });
-    subscription?.unsubscribe();
-    return data;
-  } catch (e: unknown) {
-    subscription?.unsubscribe();
-    throw e;
-  }
-}
-
-declare function observeFragment<TFragmentType: FragmentType, TData>(
-  environment: IEnvironment,
-  fragment: Fragment<TFragmentType, TData>,
-  fragmentRef:
-    | HasSpread<TFragmentType>
-    | ReadonlyArray<HasSpread<TFragmentType>>,
+    HasSpread<TFragmentType> | ReadonlyArray<HasSpread<TFragmentType>>,
 ): Observable<FragmentState<TData>>;
 
 /**
@@ -116,7 +65,7 @@ declare function observeFragment<TFragmentType: FragmentType, TData>(
  *  a field error due to @required(action: THROW) or @throwOnFieldError
  * - 'loading': The fragment is still in flight and is still expected to resolver.
  */
-function observeFragment<TFragmentType: FragmentType, TData>(
+function observeFragment<TFragmentType extends FragmentType, TData>(
   environment: IEnvironment,
   fragment: Fragment<TFragmentType, TData>,
   fragmentRef: unknown,
@@ -135,11 +84,7 @@ function observeFragment<TFragmentType: FragmentType, TData>(
     case 'SingularReaderSelector':
       return observeSingularSelector(environment, fragment, fragmentSelector);
     case 'PluralReaderSelector': {
-      return observePluralSelector(
-        environment,
-        fragment as $FlowFixMe,
-        fragmentSelector,
-      );
+      return observePluralSelector(environment, fragment, fragmentSelector);
     }
   }
   invariant(false, 'Unsupported fragment selector kind');
@@ -167,7 +112,7 @@ function fragmentSelectorUsesExecTimeResolver(
   return false;
 }
 
-function observeSingularSelector<TFragmentType: FragmentType, TData>(
+function observeSingularSelector<TFragmentType extends FragmentType, TData>(
   environment: IEnvironment,
   fragmentNode: Fragment<TFragmentType, TData>,
   fragmentSelector: SingularReaderSelector,
@@ -199,14 +144,11 @@ function observeSingularSelector<TFragmentType: FragmentType, TData>(
   });
 }
 
-function observePluralSelector<
-  TFragmentType: FragmentType,
-  TData: Array<unknown>,
->(
+function observePluralSelector<TFragmentType extends FragmentType, TData>(
   environment: IEnvironment,
   fragmentNode: Fragment<TFragmentType, TData>,
   fragmentSelector: PluralReaderSelector,
-): Observable<FragmentState<TData>> {
+): Observable<FragmentState<Array<TData>>> {
   const snapshots = fragmentSelector.selectors.map(selector =>
     environment.lookup(selector),
   );
@@ -222,7 +164,7 @@ function observePluralSelector<
       ),
     );
 
-    sink.next(mergeFragmentStates(states) as $FlowFixMe);
+    sink.next(mergeFragmentStates(states));
 
     const subscriptions = snapshots.map((snapshot, index) =>
       environment.subscribe(snapshot, latestSnapshot => {
@@ -234,7 +176,7 @@ function observePluralSelector<
         );
         // This doesn't batch updates, so it will notify the subscriber multiple times
         // if a store update impacting multiple items in the list is published.
-        sink.next(mergeFragmentStates(states) as $FlowFixMe);
+        sink.next(mergeFragmentStates(states));
       }),
     );
 
@@ -242,7 +184,7 @@ function observePluralSelector<
   });
 }
 
-function snapshotToFragmentState<TFragmentType: FragmentType, TData>(
+function snapshotToFragmentState<TFragmentType extends FragmentType, TData>(
   environment: IEnvironment,
   fragmentNode: Fragment<TFragmentType, TData>,
   owner: RequestDescriptor,
@@ -314,5 +256,4 @@ function mergeFragmentStates<T>(
 
 module.exports = {
   observeFragment,
-  waitForFragmentData,
 };

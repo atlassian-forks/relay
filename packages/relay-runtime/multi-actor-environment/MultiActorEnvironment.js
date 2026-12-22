@@ -69,30 +69,32 @@ export type MultiActorEnvironmentConfig = Readonly<{
   operationLoader?: ?OperationLoader,
   relayFieldLogger?: ?RelayFieldLogger,
   scheduler?: ?TaskScheduler,
-  shouldProcessClientComponents?: ?boolean,
   treatMissingFieldsAsNull?: boolean,
   deferDeduplicatedFields?: boolean,
 }>;
 
 class MultiActorEnvironment implements IMultiActorEnvironment {
-  +_actorEnvironments: Map<ActorIdentifier, IActorEnvironment>;
-  +_createConfigNameForActor: ?(actorIdentifier: ActorIdentifier) => string;
-  +_createNetworkForActor: (actorIdentifier: ActorIdentifier) => INetwork;
-  +_createStoreForActor: ?(actorIdentifier: ActorIdentifier) => Store;
-  +_defaultRenderPolicy: RenderPolicy;
-  +_getDataID: GetDataID;
-  +_handlerProvider: HandlerProvider;
-  +_isServer: boolean;
-  +_logFn: LogFunction;
-  +_missingFieldHandlers: ReadonlyArray<MissingFieldHandler>;
-  +_normalizeResponse: NormalizeResponseFunction;
-  +_operationExecutions: Map<string, ActiveState>;
-  +_operationLoader: ?OperationLoader;
-  +_relayFieldLogger: RelayFieldLogger;
-  +_scheduler: ?TaskScheduler;
-  +_shouldProcessClientComponents: ?boolean;
-  +_treatMissingFieldsAsNull: boolean;
-  +_deferDeduplicatedFields: boolean;
+  readonly _actorEnvironments: Map<ActorIdentifier, IActorEnvironment>;
+  readonly _createConfigNameForActor: ?(
+    actorIdentifier: ActorIdentifier,
+  ) => string;
+  readonly _createNetworkForActor: (
+    actorIdentifier: ActorIdentifier,
+  ) => INetwork;
+  readonly _createStoreForActor: ?(actorIdentifier: ActorIdentifier) => Store;
+  readonly _defaultRenderPolicy: RenderPolicy;
+  readonly _getDataID: GetDataID;
+  readonly _handlerProvider: HandlerProvider;
+  readonly _isServer: boolean;
+  readonly _logFn: LogFunction;
+  readonly _missingFieldHandlers: ReadonlyArray<MissingFieldHandler>;
+  readonly _normalizeResponse: NormalizeResponseFunction;
+  readonly _operationExecutions: Map<string, ActiveState>;
+  readonly _operationLoader: ?OperationLoader;
+  readonly _relayFieldLogger: RelayFieldLogger;
+  readonly _scheduler: ?TaskScheduler;
+  readonly _treatMissingFieldsAsNull: boolean;
+  readonly _deferDeduplicatedFields: boolean;
 
   constructor(config: MultiActorEnvironmentConfig) {
     this._actorEnvironments = new Map();
@@ -106,7 +108,6 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
     this._logFn = config.logFn ?? emptyFunction;
     this._operationExecutions = new Map();
     this._relayFieldLogger = config.relayFieldLogger ?? defaultRelayFieldLogger;
-    this._shouldProcessClientComponents = config.shouldProcessClientComponents;
     this._treatMissingFieldsAsNull = config.treatMissingFieldsAsNull ?? false;
     this._deferDeduplicatedFields = config.deferDeduplicatedFields ?? false;
     this._isServer = config.isServer ?? false;
@@ -141,6 +142,7 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
         handlerProvider: this._handlerProvider,
         defaultRenderPolicy: this._defaultRenderPolicy,
         missingFieldHandlers: this._missingFieldHandlers,
+        operationLoader: this._operationLoader,
       });
       this._actorEnvironments.set(actorIdentifier, newEnvironment);
       return newEnvironment;
@@ -270,7 +272,7 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
     });
   }
 
-  applyMutation<TMutation: MutationParameters>(
+  applyMutation<TMutation extends MutationParameters>(
     actorEnvironment: IActorEnvironment,
     optimisticConfig: OptimisticResponseConfig<TMutation>,
   ): Disposable {
@@ -336,6 +338,14 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
             operation.request.variables,
             operation.request.cacheConfig || {},
             null,
+            undefined,
+            undefined,
+            undefined,
+            {
+              checkOperation: candidateOperation =>
+                actorEnvironment.check(candidateOperation),
+              parentOperation: operation,
+            },
           ),
       isClientPayload: false,
       operation,
@@ -344,7 +354,7 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
     });
   }
 
-  executeSubscription<TMutation: MutationParameters>(
+  executeSubscription<TMutation extends MutationParameters>(
     actorEnvironment: IActorEnvironment,
     {
       operation,
@@ -371,7 +381,7 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
     });
   }
 
-  executeMutation<TMutation: MutationParameters>(
+  executeMutation<TMutation extends MutationParameters>(
     actorEnvironment: IActorEnvironment,
     {
       operation,
@@ -435,7 +445,7 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
     return this._isServer;
   }
 
-  _execute<TMutation: MutationParameters>(
+  _execute<TMutation extends MutationParameters>(
     actorEnvironment: IActorEnvironment,
     {
       createSource,
@@ -465,7 +475,6 @@ class MultiActorEnvironment implements IMultiActorEnvironment {
           return this.forActor(actorIdentifier).getPublishQueue();
         },
         scheduler: this._scheduler,
-        shouldProcessClientComponents: this._shouldProcessClientComponents,
         sink,
         // NOTE: Some product tests expect `Network.execute` to be called only
         //       when the Observable is executed.

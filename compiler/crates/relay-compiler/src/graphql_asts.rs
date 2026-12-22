@@ -21,9 +21,12 @@ use graphql_ir::FragmentDefinitionName;
 use graphql_ir::OperationDefinitionName;
 use graphql_syntax::ExecutableDefinition;
 use graphql_syntax::ParserFeatures;
+use intern::string_key::StringKey;
+use rayon::iter::IntoParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
 use relay_config::ProjectConfig;
 use relay_config::ProjectName;
+use relay_transforms::MATCH_CONSTANTS;
 
 use crate::artifact_map::ArtifactSourceKey;
 use crate::compiler_state::GraphQLSources;
@@ -33,21 +36,101 @@ use crate::errors::Result;
 use crate::file_source::LocatedGraphQLSource;
 use crate::utils::get_parser_features;
 
+/// Collect the names of fragments spread with a @module directive within the
+/// given selections. When a definition that spreads a fragment with @module is
+/// removed or modified, the spread fragment must be recompiled so that its
+/// $normalization (SplitOperation) artifact can be removed if no longer needed.
+fn collect_module_fragment_spreads_from_selections(
+    selections: &[graphql_syntax::Selection],
+    out: &mut Vec<ExecutableDefinitionName>,
+) {
+    for selection in selections {
+        match selection {
+            graphql_syntax::Selection::FragmentSpread(spread) => {
+                if spread
+                    .directives
+                    .iter()
+                    .any(|d| d.name.value == MATCH_CONSTANTS.module_directive_name.0)
+                {
+                    out.push(FragmentDefinitionName(spread.name.value).into());
+                }
+            }
+            graphql_syntax::Selection::InlineFragment(inline_fragment) => {
+                collect_module_fragment_spreads_from_selections(
+                    &inline_fragment.selections.items,
+                    out,
+                );
+            }
+            graphql_syntax::Selection::LinkedField(field) => {
+                collect_module_fragment_spreads_from_selections(&field.selections.items, out);
+            }
+            graphql_syntax::Selection::ScalarField(_) => {}
+        }
+    }
+}
+
+fn collect_fragment_spread_names(
+    selections: &[graphql_syntax::Selection],
+    out: &mut HashSet<StringKey>,
+) {
+    for selection in selections {
+        match selection {
+            graphql_syntax::Selection::FragmentSpread(spread) => {
+                out.insert(spread.name.value);
+            }
+            graphql_syntax::Selection::InlineFragment(inline_fragment) => {
+                collect_fragment_spread_names(&inline_fragment.selections.items, out);
+            }
+            graphql_syntax::Selection::LinkedField(field) => {
+                collect_fragment_spread_names(&field.selections.items, out);
+            }
+            graphql_syntax::Selection::ScalarField(_) => {}
+        }
+    }
+}
+
+fn definition_selections(definition: &ExecutableDefinition) -> &[graphql_syntax::Selection] {
+    match definition {
+        ExecutableDefinition::Operation(operation) => &operation.selections.items,
+        ExecutableDefinition::Fragment(fragment) => &fragment.selections.items,
+    }
+}
+
 /// A collection of GraphQL abstract syntax trees (ASTs) for a set of files.
 ///
-/// This struct contains a map of file paths to their corresponding GraphQL ASTs,
-/// as well as sets of pending and removed definition names.
+/// Stores definitions both per-file (for per-file lookup) and in a pre-flattened
+/// Vec (for efficient access to all definitions). `get_all_executable_definitions`
+/// returns a borrowed slice instead of cloning ~222K definitions each time.
 #[derive(Debug)]
 pub struct GraphQLAsts {
     /// A map of file paths to their corresponding GraphQL ASTs.
     asts: FnvHashMap<PathBuf, Vec<ExecutableDefinition>>,
+    /// Pre-flattened Vec of all definitions across all files. Avoids expensive
+    /// per-call cloning in `get_all_executable_definitions`.
+    all_definitions: Vec<ExecutableDefinition>,
     /// Names of fragments and operations that are updated or created.
     pub pending_definition_names: ExecutableDefinitionNameSet,
     /// Names of fragments and operations that are deleted.
     pub removed_definition_names: Vec<ArtifactSourceKey>,
+    /// Names of fragments that a changed or deleted definition no longer spreads.
+    pub removed_spread_names: ExecutableDefinitionNameSet,
 }
 
 impl GraphQLAsts {
+    /// Drops the ASTs in parallel; a large project holds hundreds of thousands
+    /// of definitions, twice.
+    pub fn drop_in_parallel(self) {
+        let Self {
+            asts,
+            all_definitions,
+            ..
+        } = self;
+        rayon::join(
+            || asts.into_par_iter().for_each(drop),
+            || all_definitions.into_par_iter().for_each(drop),
+        );
+    }
+
     pub fn get_executable_definitions_for_file(
         &self,
         file_path: &Path,
@@ -55,8 +138,8 @@ impl GraphQLAsts {
         self.asts.get(file_path)
     }
 
-    pub fn get_all_executable_definitions(&self) -> Vec<ExecutableDefinition> {
-        self.asts.values().flatten().cloned().collect()
+    pub fn get_all_executable_definitions(&self) -> &[ExecutableDefinition] {
+        &self.all_definitions
     }
 
     pub fn from_graphql_sources_map(
@@ -110,6 +193,7 @@ impl GraphQLAsts {
         let mut asts: FnvHashMap<PathBuf, Vec<ExecutableDefinition>> = Default::default();
         let mut pending_definition_names: ExecutableDefinitionNameSet = HashSet::default();
         let mut removed_definition_names = Vec::new();
+        let mut removed_spread_names: ExecutableDefinitionNameSet = HashSet::default();
 
         if let Some(dirty_definitions) = dirty_definitions {
             pending_definition_names.extend(dirty_definitions);
@@ -176,11 +260,13 @@ impl GraphQLAsts {
             local_pending_definition_names,
             local_syntax_errors,
             local_removed_definition_names,
+            local_removed_spread_names,
         } in pending_results
         {
             pending_definition_names.extend(local_pending_definition_names);
             syntax_errors.extend(local_syntax_errors);
             removed_definition_names.extend(local_removed_definition_names);
+            removed_spread_names.extend(local_removed_spread_names);
             asts.insert(file_name.clone(), definitions_for_file);
         }
 
@@ -198,10 +284,19 @@ impl GraphQLAsts {
         }
 
         if syntax_errors.is_empty() {
+            // Pre-flatten all definitions to avoid cloning on every call to
+            // get_all_executable_definitions(). This trades memory for avoiding
+            // ~222K deep clones per build on the intern project.
+            let all_definitions = asts
+                .par_iter()
+                .flat_map_iter(|(_, definitions)| definitions.iter().cloned())
+                .collect();
             Ok(Self {
                 asts,
+                all_definitions,
                 pending_definition_names,
                 removed_definition_names,
+                removed_spread_names,
             })
         } else {
             Err(Error::DiagnosticsError {
@@ -217,6 +312,7 @@ struct PendingSourceResult<'a> {
     local_pending_definition_names: Vec<ExecutableDefinitionName>,
     local_syntax_errors: Vec<Diagnostic>,
     local_removed_definition_names: Vec<ArtifactSourceKey>,
+    local_removed_spread_names: Vec<ExecutableDefinitionName>,
 }
 
 fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
@@ -229,6 +325,7 @@ fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
     let mut local_pending_definition_names: Vec<ExecutableDefinitionName> = vec![];
     let mut local_syntax_errors = vec![];
     let mut local_removed_definition_names = vec![];
+    let mut local_removed_spread_names = vec![];
     for LocatedGraphQLSource {
         index,
         graphql_source,
@@ -265,6 +362,10 @@ fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
     // and collect definition names that are removed from that file.
     // (A definition moved to another file is considered as a deletion and a new source)
     if let Some(processed_graphql_sources) = graphql_sources.processed.get(file_name) {
+        let mut spread_names = HashSet::new();
+        for definition in &definitions_for_file {
+            collect_fragment_spread_names(definition_selections(definition), &mut spread_names);
+        }
         for LocatedGraphQLSource {
             index,
             graphql_source,
@@ -278,16 +379,23 @@ fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
                 parser_features,
             ) {
                 for def in document.definitions {
+                    let mut old_spreads = HashSet::new();
+                    collect_fragment_spread_names(definition_selections(&def), &mut old_spreads);
+                    local_removed_spread_names.extend(
+                        old_spreads.difference(&spread_names).map(|name| {
+                            ExecutableDefinitionName::from(FragmentDefinitionName(*name))
+                        }),
+                    );
                     match def {
                         ExecutableDefinition::Operation(operation) => {
-                            if !(definitions_for_file.iter().any(|def| {
+                            let still_exists = definitions_for_file.iter().any(|def| {
                                 if let ExecutableDefinition::Operation(op) = def {
                                     op.name == operation.name
                                 } else {
                                     false
                                 }
-                            })) && let Some(operation_name) = operation.name
-                            {
+                            });
+                            if !still_exists && let Some(operation_name) = operation.name {
                                 local_removed_definition_names.push(
                                     ArtifactSourceKey::ExecutableDefinition(
                                         ExecutableDefinitionName::OperationDefinitionName(
@@ -296,15 +404,25 @@ fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
                                     ),
                                 );
                             }
+                            // When a definition is removed or modified, any
+                            // fragments it previously spread with @module may
+                            // need to be recompiled so that the
+                            // SplitOperation ($normalization) artifact can be
+                            // removed if no longer needed.
+                            collect_module_fragment_spreads_from_selections(
+                                &operation.selections.items,
+                                &mut local_pending_definition_names,
+                            );
                         }
                         ExecutableDefinition::Fragment(fragment) => {
-                            if !(definitions_for_file.iter().any(|def| {
+                            let still_exists = definitions_for_file.iter().any(|def| {
                                 if let ExecutableDefinition::Fragment(frag) = def {
                                     frag.name == fragment.name
                                 } else {
                                     false
                                 }
-                            })) {
+                            });
+                            if !still_exists {
                                 local_removed_definition_names.push(
                                     ArtifactSourceKey::ExecutableDefinition(
                                         ExecutableDefinitionName::FragmentDefinitionName(
@@ -313,6 +431,15 @@ fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
                                     ),
                                 );
                             }
+                            // When a definition is removed or modified, any
+                            // fragments it previously spread with @module may
+                            // need to be recompiled so that the
+                            // SplitOperation ($normalization) artifact can be
+                            // removed if no longer needed.
+                            collect_module_fragment_spreads_from_selections(
+                                &fragment.selections.items,
+                                &mut local_pending_definition_names,
+                            );
                         }
                     }
                 }
@@ -325,5 +452,6 @@ fn parse_pending_graphql_source_and_collect_removed_definitions<'a>(
         local_pending_definition_names,
         local_syntax_errors,
         local_removed_definition_names,
+        local_removed_spread_names,
     }
 }

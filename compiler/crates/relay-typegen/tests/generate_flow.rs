@@ -31,6 +31,8 @@ use relay_codegen::JsModuleFormat;
 use relay_codegen::print_provided_variables;
 use relay_config::CustomType;
 use relay_config::CustomTypeImport;
+use relay_config::ModuleImportConfig;
+use relay_config::ModuleProvider;
 use relay_config::ProjectConfig;
 use relay_config::ProjectName;
 use relay_test_schema::get_test_schema;
@@ -42,7 +44,24 @@ use relay_typegen::TypegenLanguage;
 
 type FnvIndexMap<K, V> = IndexMap<K, V, FnvBuildHasher>;
 
+fn typename_discriminated_unions_flag(fixture: &Fixture<'_>) -> FeatureFlag {
+    match fixture.file_name {
+        "typename-discriminated-unions.graphql" => FeatureFlag::Limited {
+            allowlist: [
+                "TypenameDiscriminatedUnionsSingleArmEnabled".intern(),
+                "TypenameDiscriminatedUnionsCommonFieldEnabled".intern(),
+                "TypenameDiscriminatedUnionsNestedEnabledQuery".intern(),
+                "TypenameDiscriminatedUnionsNamedFragmentEnabled".intern(),
+            ]
+            .into_iter()
+            .collect(),
+        },
+        _ => FeatureFlag::Enabled,
+    }
+}
+
 pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> {
+    let enable_relay_rsc = fixture.content.contains("# relay:enable_relay_rsc");
     let parts = fixture.content.split("%extensions%").collect::<Vec<_>>();
     let (source, schema) = match parts.as_slice() {
         [source, extensions] => (source, get_test_schema_with_extensions(extensions)),
@@ -62,6 +81,7 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
                 "noInlineFragment_address".intern(),
                 "noInlineFragment_user".intern(),
                 "MarkdownUserNameRenderer_name".intern(),
+                "PlainUserNameRendererNestedFragment_name".intern(),
                 "Test_userRenderer".intern(),
                 "PlainUserNameRenderer_name".intern(),
             ]
@@ -69,7 +89,17 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
             .collect(),
         },
         relay_resolver_enable_interface_output_type: FeatureFlag::Enabled,
-        actor_change_support: FeatureFlag::Enabled,
+        dedupe_common_structures_in_raw_response_types: match fixture.file_name {
+            "query-with-deduplicated-raw-response-type.graphql"
+            | "query-with-disabled-deduplicated-raw-response-type.graphql" => FeatureFlag::Enabled,
+            _ => FeatureFlag::Disabled,
+        },
+        disable_deduping_common_structures_in_raw_response_types: match fixture.file_name {
+            "query-with-disabled-deduplicated-raw-response-type.graphql" => FeatureFlag::Enabled,
+            _ => FeatureFlag::Disabled,
+        },
+        enable_relay_rsc,
+        enable_typename_discriminated_unions: typename_discriminated_unions_flag(fixture),
         ..Default::default()
     };
     let ir = build_ir_in_relay_mode(&schema, &ast.definitions, &feature_flags)
@@ -122,11 +152,31 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
     let project_config = ProjectConfig {
         name: ProjectName::default(),
         js_module_format: JsModuleFormat::Haste,
+        module_import_config: if enable_relay_rsc {
+            ModuleImportConfig {
+                dynamic_module_provider: Some(ModuleProvider::Custom {
+                    statement: "() => import('<$module>')".intern(),
+                }),
+                ..Default::default()
+            }
+        } else {
+            ModuleImportConfig::default()
+        },
         feature_flags: Arc::new(feature_flags),
         typegen_config: TypegenConfig {
             language: TypegenLanguage::Flow,
             custom_scalar_types,
             custom_error_type,
+            rsc_node_type: if fixture.content.contains("# relay:rsc_node_type = unknown") {
+                Some(CustomType::Name("unknown".intern()))
+            } else if fixture.content.contains("# relay:rsc_node_type") {
+                Some(CustomType::Path(CustomTypeImport {
+                    name: "ReactNode".intern(),
+                    path: "react".into(),
+                }))
+            } else {
+                TypegenConfig::default().rsc_node_type
+            },
             ..Default::default()
         },
         ..Default::default()

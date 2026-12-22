@@ -23,6 +23,7 @@ import type {
 } from 'relay-runtime';
 
 const getConnectionState = require('./getConnectionState');
+const getFragmentInternalData = require('./getFragmentInternalData');
 const useFetchTrackingRef = require('./useFetchTrackingRef');
 const useIsMountedRef = require('./useIsMountedRef');
 const useIsOperationNodeActive = require('./useIsOperationNodeActive');
@@ -40,10 +41,10 @@ const {
 } = require('relay-runtime');
 const warning = require('warning');
 
-export type LoadMoreFn<TVariables: Variables> = (
+export type LoadMoreFn<TVariables extends Variables> = (
   count: number,
   options?: {
-    onComplete?: (Error | null) => void,
+    onComplete?: (v: Error | null) => void,
     UNSTABLE_extraVariables?: Partial<TVariables>,
   },
 ) => Disposable;
@@ -62,21 +63,19 @@ export type UseLoadMoreFunctionArgs = {
   onReset: () => void,
 };
 
-hook useLoadMoreFunction<TVariables: Variables>(
+hook useLoadMoreFunction<TVariables extends Variables>(
   args: UseLoadMoreFunctionArgs,
 ): [LoadMoreFn<TVariables>, boolean, () => void] {
   if (RelayFeatureFlags.ENABLE_ACTIVITY_COMPATIBILITY) {
-    // $FlowFixMe[react-rule-hook] - the condition is static
-    // $FlowFixMe[react-rule-hook-conditional]
+    // $FlowFixMe[react-rule-hook-conditional] - the condition is static
     // $FlowFixMe[incompatible-type]
     return useLoadMoreFunction_EXPERIMENTAL(args);
   }
-  // $FlowFixMe[react-rule-hook] - the condition is static
-  // $FlowFixMe[react-rule-hook-conditional]
+  // $FlowFixMe[react-rule-hook-conditional] - the condition is static
   return useLoadMoreFunction_CURRENT(args);
 }
 
-hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
+hook useLoadMoreFunction_CURRENT<TVariables extends Variables>(
   args: UseLoadMoreFunctionArgs,
 ): [LoadMoreFn<TVariables>, boolean, () => void] {
   const {
@@ -100,11 +99,17 @@ hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
     fragmentNode,
     componentDisplayName,
   );
+  // When @catch wraps the fragment root in a Result envelope, look inside
+  // .value for the connection / identifier fields.
+  const internalFragmentData = getFragmentInternalData(
+    fragmentNode,
+    fragmentData,
+  );
   const identifierValue =
     identifierInfo?.identifierField != null &&
-    fragmentData != null &&
-    typeof fragmentData === 'object'
-      ? fragmentData[identifierInfo.identifierField]
+    internalFragmentData != null &&
+    typeof internalFragmentData === 'object'
+      ? internalFragmentData[identifierInfo.identifierField]
       : null;
 
   const isMountedRef = useIsMountedRef();
@@ -130,7 +135,7 @@ hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
   const {cursor, hasMore} = getConnectionState(
     direction,
     fragmentNode,
-    fragmentData,
+    internalFragmentData,
     connectionPathInFragmentData,
   );
 
@@ -141,14 +146,14 @@ hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
     };
   }, [disposeFetch]);
 
-  const isRequestInvalid = fragmentData == null || isParentQueryActive;
+  const isRequestInvalid = internalFragmentData == null || isParentQueryActive;
 
   const loadMore = useCallback(
     (
       count: number,
       options: void | {
         UNSTABLE_extraVariables?: Partial<TVariables>,
-        onComplete?: (Error | null) => void,
+        onComplete?: (v: Error | null) => void,
       },
     ) => {
       // TODO(T41131846): Fetch/Caching policies for loadMore
@@ -237,10 +242,13 @@ hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
           identifierValue;
       }
 
+      const {keepProvidedVariables} = fragmentSelector.owner.cacheConfig ?? {};
       const paginationQuery = createOperationDescriptor(
         paginationRequest,
         paginationVariables,
-        {force: true},
+        keepProvidedVariables === true
+          ? {force: true, keepProvidedVariables}
+          : {force: true},
       );
       fetchQuery(environment, paginationQuery).subscribe({
         ...observer,
@@ -263,6 +271,13 @@ hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
     },
     // NOTE: We disable react-hooks-deps warning because all values
     // inside paginationMetadata are static
+    // NOTE: `fragmentIdentifier` stands in for `fragmentRef`. The identifier
+    // encodes everything `getSelector` derives from the ref (owner identifier,
+    // fragment variables, data IDs), so refs sharing an identifier are
+    // interchangeable here. Depending on the ref itself would rebuild this
+    // callback on every render after a refetch, because
+    // `useRefetchableFragmentInternal` re-reads the refetched ref from a fresh
+    // `readFragmentInternal` call each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       environment,
@@ -275,7 +290,7 @@ hook useLoadMoreFunction_CURRENT<TVariables: Variables>(
       isFetchingRef,
       isRequestInvalid,
       fragmentNode.name,
-      fragmentRef,
+      fragmentIdentifier,
       componentDisplayName,
     ],
   );

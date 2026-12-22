@@ -43,17 +43,17 @@ const {
 injectPromisePolyfill__DEPRECATED();
 disallowWarnings();
 
-function runWithFeatureFlags(setFlags: (typeof RelayFeatureFlags) => void) {
+function runWithFeatureFlags(setFlags: (v: typeof RelayFeatureFlags) => void) {
   describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
     'execute() a query with nested @match',
     environmentType => {
       describe(environmentType, () => {
         let callbacks: {
-          +complete: JestMockFn<ReadonlyArray<unknown>, unknown>,
-          +error: JestMockFn<ReadonlyArray<Error>, unknown>,
-          +next: JestMockFn<ReadonlyArray<unknown>, unknown>,
-          +start?: JestMockFn<ReadonlyArray<unknown>, unknown>,
-          +unsubscribe?: JestMockFn<ReadonlyArray<unknown>, unknown>,
+          readonly complete: JestMockFn<ReadonlyArray<unknown>, unknown>,
+          readonly error: JestMockFn<ReadonlyArray<Error>, unknown>,
+          readonly next: JestMockFn<ReadonlyArray<unknown>, unknown>,
+          readonly start?: JestMockFn<ReadonlyArray<unknown>, unknown>,
+          readonly unsubscribe?: JestMockFn<ReadonlyArray<unknown>, unknown>,
         };
         let complete;
         let dataSource;

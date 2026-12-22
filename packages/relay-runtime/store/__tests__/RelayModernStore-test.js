@@ -42,6 +42,7 @@ const {createReaderSelector} = require('../RelayModernSelector');
 const RelayModernStore = require('../RelayModernStore');
 const RelayOptimisticRecordSource = require('../RelayOptimisticRecordSource');
 const RelayRecordSource = require('../RelayRecordSource');
+const RelayReferenceMarker = require('../RelayReferenceMarker');
 const {
   INVALIDATED_AT_KEY,
   REF_KEY,
@@ -199,14 +200,17 @@ function cloneEventWithSets(event: LogEvent) {
         });
 
         it('frees data when disposed', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose} = store.retain(
             createOperationDescriptor(UserQuery, {id: '4', size: 32}),
           );
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           dispose();
           expect(data).toEqual(initialData);
           jest.runAllTimers();
-          expect(source.toJSON()).toEqual({});
+          expect(source.toJSON()).toEqual({
+            [ROOT_ID]: {__id: ROOT_ID, __typename: ROOT_TYPE},
+          });
         });
 
         it('only collects unreferenced data', () => {
@@ -239,12 +243,13 @@ function cloneEventWithSets(event: LogEvent) {
             },
           });
           store.publish(nextSource);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose} = store.retain(
             createOperationDescriptor(UserQuery, {id: '4', size: 32}),
           );
           store.retain(createOperationDescriptor(JoeQuery, {id: '842472'}));
 
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           dispose(); // release one of the holds but not the other
           jest.runAllTimers();
           expect(source.toJSON()).toEqual(nextSource.toJSON());
@@ -863,7 +868,6 @@ function cloneEventWithSets(event: LogEvent) {
           );
           const snapshot = store.lookup(selector);
           const callback = jest.fn<[Snapshot], void>();
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose} = store.subscribe(snapshot, callback);
           // Publish a change to profilePicture.uri
           const nextSource = getRecordSourceImplementation({
@@ -873,6 +877,8 @@ function cloneEventWithSets(event: LogEvent) {
             },
           });
           store.publish(nextSource);
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           dispose();
           store.notify();
           expect(callback).not.toBeCalled();
@@ -2254,8 +2260,10 @@ function cloneEventWithSets(event: LogEvent) {
           disposable.dispose();
           jest.runAllTimers();
 
-          // After gc and immediate removal, the store is empty.
-          expect(source.toJSON()).toEqual({});
+          // After gc and immediate removal, only an empty root record is left.
+          expect(source.toJSON()).toEqual({
+            [ROOT_ID]: {__id: ROOT_ID, __typename: ROOT_TYPE},
+          });
         });
 
         it('keeps published data retained in the release buffer if the data is not stale', () => {
@@ -2507,7 +2515,6 @@ function cloneEventWithSets(event: LogEvent) {
             [ROOT_ID]: {
               __id: ROOT_ID,
               __typename: ROOT_TYPE,
-              // $FlowFixMe[invalid-computed-prop]
               [`node(id:"${nodeID}")`]: {__ref: nodeID},
             },
           });
@@ -2535,31 +2542,35 @@ function cloneEventWithSets(event: LogEvent) {
         });
 
         it('calls the gc scheduler function when GC should run', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose} = writeAndRetainNode('a');
           expect(schedulerQueue.length).toBe(0);
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           dispose();
           expect(schedulerQueue.length).toBe(1);
           schedulerQueue.length = 0;
         });
 
         it('runs GC with full cleanup mode when no retains left', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose: disposeA} = writeAndRetainNode('a');
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose: disposeB} = writeAndRetainNode('b');
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           disposeA();
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           disposeB();
           expect(getStoreRecordIDs()).toEqual(['a', 'b', 'client:root']);
           // nothing retained, prunes the store in one scheduler job
           runNextScheduledJob();
-          expect(getStoreRecordIDs()).toEqual([]);
+          expect(getStoreRecordIDs()).toEqual([ROOT_ID]);
         });
 
         it('runs GC with partial cleanup when some retain is left', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose: disposeA} = writeAndRetainNode('a');
           writeAndRetainNode('b');
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           disposeA();
           expect(getStoreRecordIDs()).toEqual(['a', 'b', 'client:root']);
           // mark first operation
@@ -2571,10 +2582,11 @@ function cloneEventWithSets(event: LogEvent) {
         });
 
         it('GC pauses during optimistic updates.', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose: disposeA} = writeAndRetainNode('a');
           writeAndRetainNode('b');
           expect(getStoreRecordIDs()).toEqual(['a', 'b', 'client:root']);
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           disposeA();
           // mark first operation
           runNextScheduledJob();
@@ -2592,10 +2604,11 @@ function cloneEventWithSets(event: LogEvent) {
         });
 
         it('GC pauses after holdGC', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose: disposeA} = writeAndRetainNode('a');
           writeAndRetainNode('b');
           expect(getStoreRecordIDs()).toEqual(['a', 'b', 'client:root']);
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           disposeA();
           // mark first operation
           runNextScheduledJob();
@@ -2612,10 +2625,49 @@ function cloneEventWithSets(event: LogEvent) {
           expect(getStoreRecordIDs()).toEqual(['b', 'client:root']);
         });
 
+        it('schedules GC again after a collection throws', () => {
+          const retainA = writeAndRetainNode('a');
+          writeAndRetainNode('b');
+          const mark = jest
+            .spyOn(RelayReferenceMarker, 'mark')
+            .mockImplementationOnce(() => {
+              throw new Error('Marking failed');
+            });
+          retainA.dispose();
+          expect(() => runNextScheduledJob()).toThrow('Marking failed');
+          mark.mockRestore();
+
+          writeAndRetainNode('c').dispose();
+          expect(schedulerQueue.length).toBe(1);
+          runNextScheduledJob(); // mark the remaining operation
+          runNextScheduledJob(); // sweep
+          expect(getStoreRecordIDs()).toEqual(['b', 'client:root']);
+        });
+
+        it('keeps the collection a throwing step scheduled in its place', () => {
+          const retainA = writeAndRetainNode('a');
+          writeAndRetainNode('b');
+          const mark = jest
+            .spyOn(RelayReferenceMarker, 'mark')
+            .mockImplementationOnce(() => {
+              // E.g. an operation loader that holds GC, then fails.
+              store.holdGC().dispose();
+              throw new Error('Marking failed');
+            });
+          retainA.dispose();
+          expect(() => runNextScheduledJob()).toThrow('Marking failed');
+          mark.mockRestore();
+          while (schedulerQueue.length > 0) {
+            runNextScheduledJob();
+          }
+          expect(getStoreRecordIDs()).toEqual(['b', 'client:root']);
+        });
+
         it('restarts GC when data is written halfway through', () => {
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose: disposeA} = writeAndRetainNode('a');
           writeAndRetainNode('b');
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           disposeA();
           expect(getStoreRecordIDs()).toEqual(['a', 'b', 'client:root']);
           // mark first operation
@@ -2630,6 +2682,62 @@ function cloneEventWithSets(event: LogEvent) {
           // sweep
           runNextScheduledJob();
           expect(getStoreRecordIDs()).toEqual(['b', 'c', 'client:root']);
+        });
+
+        describe('shouldScheduleGCAfterPublish_EXPERIMENTAL', () => {
+          let shouldScheduleGC;
+
+          function publishUnretainedNode(nodeID: string) {
+            store.publish(
+              getRecordSourceImplementation({
+                [nodeID]: {__id: nodeID, __typename: 'User'},
+              }),
+            );
+            store.notify();
+          }
+
+          beforeEach(() => {
+            shouldScheduleGC = jest.fn(() => false);
+            store = new RelayModernStore(source, {
+              gcReleaseBufferSize: 0,
+              gcScheduler: mockScheduler,
+              queryCacheExpirationTime: 0,
+              shouldScheduleGCAfterPublish_EXPERIMENTAL: shouldScheduleGC,
+            });
+          });
+
+          it('is called once per publish', () => {
+            publishUnretainedNode('a');
+            expect(shouldScheduleGC).toHaveBeenCalledTimes(1);
+            publishUnretainedNode('b');
+            expect(shouldScheduleGC).toHaveBeenCalledTimes(2);
+          });
+
+          it('does not schedule GC when it returns false', () => {
+            publishUnretainedNode('a');
+            expect(schedulerQueue.length).toBe(0);
+            expect(getStoreRecordIDs()).toEqual(['a', 'client:root']);
+          });
+
+          it('schedules a GC that keeps retained data when it returns true', () => {
+            writeAndRetainNode('a');
+            shouldScheduleGC.mockReturnValue(true);
+            publishUnretainedNode('b');
+            expect(schedulerQueue.length).toBe(1);
+            runNextScheduledJob(); // mark operation one
+            runNextScheduledJob(); // sweep
+            expect(getStoreRecordIDs()).toEqual(['a', 'client:root']);
+          });
+
+          it('waits for holdGC to be released', () => {
+            const gcHold = store.holdGC();
+            shouldScheduleGC.mockReturnValue(true);
+            publishUnretainedNode('a');
+            expect(schedulerQueue.length).toBe(0);
+            gcHold.dispose();
+            runNextScheduledJob();
+            expect(getStoreRecordIDs()).toEqual([ROOT_ID]);
+          });
         });
       });
 
@@ -2684,17 +2792,20 @@ function cloneEventWithSets(event: LogEvent) {
 
         it('prevents data from being collected with disabled GC, and reruns GC when it is enabled', () => {
           const gcHold = store.holdGC();
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose} = store.retain(
             createOperationDescriptor(UserQuery, {id: '4', size: 32}),
           );
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           dispose();
           expect(data).toEqual(initialData);
           jest.runAllTimers();
           expect(source.toJSON()).toEqual(initialData);
           gcHold.dispose();
           jest.runAllTimers();
-          expect(source.toJSON()).toEqual({});
+          expect(source.toJSON()).toEqual({
+            [ROOT_ID]: {__id: ROOT_ID, __typename: ROOT_TYPE},
+          });
         });
       });
     });

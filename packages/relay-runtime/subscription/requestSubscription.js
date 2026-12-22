@@ -32,28 +32,31 @@ const {createReaderSelector} = require('../store/RelayModernSelector');
 const warning = require('warning');
 
 export type SubscriptionParameters = {
-  +response: {...},
-  +variables: {...},
-  +rawResponse?: {...},
+  readonly response: {...},
+  readonly variables: {...},
+  readonly rawResponse?: {...},
 };
 
 /**
  * Updated Flow type that makes use of typed graphql tagged literals with
  * type information.
  */
-export type GraphQLSubscriptionConfig<TVariables, TData, TRawResponse> =
-  Readonly<{
-    configs?: Array<DeclarativeMutationConfig>,
-    cacheConfig?: CacheConfig,
-    subscription: GraphQLSubscription<TVariables, TData, TRawResponse>,
-    variables: NoInfer<TVariables>,
-    onCompleted?: ?() => void,
-    onError?: ?(error: Error) => void,
-    onNext?: ?(response: ?TData) => void,
-    updater?: ?SelectorStoreUpdater<TData>,
-  }>;
+export type GraphQLSubscriptionConfig<
+  TVariables extends Variables,
+  TData,
+  TRawResponse,
+> = Readonly<{
+  configs?: Array<DeclarativeMutationConfig>,
+  cacheConfig?: CacheConfig,
+  subscription: GraphQLSubscription<TVariables, TData, TRawResponse>,
+  variables: NoInfer<TVariables>,
+  onCompleted?: ?() => void,
+  onError?: ?(error: Error) => void,
+  onNext?: ?(response: ?TData) => void,
+  updater?: ?SelectorStoreUpdater<TData>,
+}>;
 
-function requestSubscription<TVariables: Variables, TData, TRawResponse>(
+function requestSubscription<TVariables extends Variables, TData, TRawResponse>(
   environment: IEnvironment,
   config: GraphQLSubscriptionConfig<TVariables, TData, TRawResponse>,
 ): Disposable {

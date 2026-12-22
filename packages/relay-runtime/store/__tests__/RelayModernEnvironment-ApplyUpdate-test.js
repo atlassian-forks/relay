@@ -111,7 +111,6 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         const snapshot = environment.lookup(selector);
         environment.subscribe(snapshot, callback);
 
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         const {dispose} = environment.applyUpdate({
           storeUpdater: proxyStore => {
             const zuck = proxyStore.create('4', 'User');
@@ -119,6 +118,8 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           },
         });
         callback.mockClear();
+        /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+         * unsoundness in flow */
         dispose();
         expect(callback.mock.calls.length).toBe(1);
         expect(callback.mock.calls[0][0].data).toEqual(undefined);
@@ -303,7 +304,6 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           const snapshot = environment.lookup(selector);
           environment.subscribe(snapshot, callback);
 
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           const {dispose} = environment.applyUpdate({
             storeUpdater: proxyStore => {
               const zuck = proxyStore.create('4', 'User');
@@ -317,6 +317,8 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
 
           callback.mockClear();
 
+          /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+           * typing unsoundness in flow */
           dispose();
 
           // Verify task was scheduled and run it

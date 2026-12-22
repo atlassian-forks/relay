@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<7ac21c7196269f825284805531295306>>
+ * @generated SignedSource<<04dfb85ac7af5c0821d740dc74c31322>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -24,56 +23,56 @@ import {RelayReaderExecResolversTest_user_one as queryRelayReaderExecResolversTe
 import type { TestResolverContextType } from "../../../mutations/__tests__/TestResolverContextType";
 // Type assertion validating that `queryRelayReaderExecResolversTestUserOneResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(queryRelayReaderExecResolversTestUserOneResolverType: (
+(queryRelayReaderExecResolversTestUserOneResolverType as (
   args: void,
   context: TestResolverContextType,
-) => ?{|
-  +id: DataID,
-|});
+) => ?{
+  readonly id: DataID,
+});
 import {best_friend as relayReaderExecResolversTestUserBestFriendResolverType} from "../RelayReader-ExecResolvers-test.js";
 // Type assertion validating that `relayReaderExecResolversTestUserBestFriendResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(relayReaderExecResolversTestUserBestFriendResolverType: (
+(relayReaderExecResolversTestUserBestFriendResolverType as (
   __relay_model_instance: RelayReaderExecResolversTestUser____relay_model_instance$data['__relay_model_instance'],
   args: void,
   context: TestResolverContextType,
-) => ?{|
-  +id: DataID,
-|});
+) => ?{
+  readonly id: DataID,
+});
 import {friends as relayReaderExecResolversTestUserFriendsResolverType} from "../RelayReader-ExecResolvers-test.js";
 // Type assertion validating that `relayReaderExecResolversTestUserFriendsResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(relayReaderExecResolversTestUserFriendsResolverType: (
+(relayReaderExecResolversTestUserFriendsResolverType as (
   __relay_model_instance: RelayReaderExecResolversTestUser____relay_model_instance$data['__relay_model_instance'],
   args: void,
   context: TestResolverContextType,
-) => ?ReadonlyArray<?{|
-  +id: DataID,
-|}>);
+) => ?ReadonlyArray<?{
+  readonly id: DataID,
+}>);
 import {name as relayReaderExecResolversTestUserNameResolverType} from "../RelayReader-ExecResolvers-test.js";
 // Type assertion validating that `relayReaderExecResolversTestUserNameResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(relayReaderExecResolversTestUserNameResolverType: (
+(relayReaderExecResolversTestUserNameResolverType as (
   __relay_model_instance: RelayReaderExecResolversTestUser____relay_model_instance$data['__relay_model_instance'],
   args: void,
   context: TestResolverContextType,
 ) => ?string);
-export type RelayReaderExecResolversTestQuery$variables = {||};
-export type RelayReaderExecResolversTestQuery$data = {|
-  +RelayReaderExecResolversTest_user_one: ?{|
-    +best_friend: ?{|
-      +name: ?string,
-    |},
-    +friends: ?ReadonlyArray<?{|
-      +name: ?string,
-    |}>,
-    +name: ?string,
-  |},
-|};
-export type RelayReaderExecResolversTestQuery = {|
+export type RelayReaderExecResolversTestQuery$variables = {};
+export type RelayReaderExecResolversTestQuery$data = {
+  readonly RelayReaderExecResolversTest_user_one: ?{
+    readonly best_friend: ?{
+      readonly name: ?string,
+    },
+    readonly friends: ?ReadonlyArray<?{
+      readonly name: ?string,
+    }>,
+    readonly name: ?string,
+  },
+};
+export type RelayReaderExecResolversTestQuery = {
   response: RelayReaderExecResolversTestQuery$data,
   variables: RelayReaderExecResolversTestQuery$variables,
-|};
+};
 */
 
 var node/*: ClientRequest*/ = (function(){
@@ -88,13 +87,18 @@ v1 = {
   "name": "RelayReaderExecResolversTestUser____relay_model_instance"
 },
 v2 = {
+  "RelayReaderExecResolversTestUser": {
+    "resolverModule": require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser
+  }
+},
+v3 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
   "name": "id",
   "storageKey": null
 },
-v3 = {
+v4 = {
   "kind": "InlineFragment",
   "selections": [
     {
@@ -110,7 +114,7 @@ v3 = {
       "fragment": {
         "kind": "InlineFragment",
         "selections": [
-          (v2/*: any*/)
+          (v3/*:: as any*/)
         ],
         "type": "RelayReaderExecResolversTestUser",
         "abstractKey": null
@@ -120,7 +124,7 @@ v3 = {
   "type": "RelayReaderExecResolversTestUser",
   "abstractKey": null
 },
-v4 = {
+v5 = {
   "name": "name",
   "args": null,
   "kind": "RelayResolver",
@@ -130,11 +134,11 @@ v4 = {
     "resolverFunction": require('../RelayReader-ExecResolvers-test').name,
     "rootFragment": null
   },
-  "fragment": (v3/*: any*/)
+  "fragment": (v4/*:: as any*/)
 },
-v5 = [
-  (v4/*: any*/),
-  (v2/*: any*/)
+v6 = [
+  (v5/*:: as any*/),
+  (v3/*:: as any*/)
 ];
 return {
   "fragment": {
@@ -152,13 +156,14 @@ return {
           "RelayReaderExecResolversTestUser": {
             "alias": null,
             "args": null,
-            "fragment": (v0/*: any*/),
+            "fragment": (v0/*:: as any*/),
             "kind": "RelayResolver",
             "name": "__relay_model_instance",
             "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser__id.graphql'), require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser, 'id', true),
             "path": "RelayReaderExecResolversTest_user_one.__relay_model_instance"
           }
         },
+        "serverObjectOperations": null,
         "backingField": {
           "alias": null,
           "args": null,
@@ -179,7 +184,7 @@ return {
             {
               "alias": null,
               "args": null,
-              "fragment": (v1/*: any*/),
+              "fragment": (v1/*:: as any*/),
               "kind": "RelayResolver",
               "name": "name",
               "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser____relay_model_instance.graphql'), require('../RelayReader-ExecResolvers-test').name, '__relay_model_instance', true),
@@ -192,17 +197,18 @@ return {
                 "RelayReaderExecResolversTestUser": {
                   "alias": null,
                   "args": null,
-                  "fragment": (v0/*: any*/),
+                  "fragment": (v0/*:: as any*/),
                   "kind": "RelayResolver",
                   "name": "__relay_model_instance",
                   "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser__id.graphql'), require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser, 'id', true),
                   "path": "RelayReaderExecResolversTest_user_one.best_friend.__relay_model_instance"
                 }
               },
+              "serverObjectOperations": null,
               "backingField": {
                 "alias": null,
                 "args": null,
-                "fragment": (v1/*: any*/),
+                "fragment": (v1/*:: as any*/),
                 "kind": "RelayResolver",
                 "name": "best_friend",
                 "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser____relay_model_instance.graphql'), require('../RelayReader-ExecResolvers-test').best_friend, '__relay_model_instance', true),
@@ -219,7 +225,7 @@ return {
                   {
                     "alias": null,
                     "args": null,
-                    "fragment": (v1/*: any*/),
+                    "fragment": (v1/*:: as any*/),
                     "kind": "RelayResolver",
                     "name": "name",
                     "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser____relay_model_instance.graphql'), require('../RelayReader-ExecResolvers-test').name, '__relay_model_instance', true),
@@ -236,17 +242,18 @@ return {
                 "RelayReaderExecResolversTestUser": {
                   "alias": null,
                   "args": null,
-                  "fragment": (v0/*: any*/),
+                  "fragment": (v0/*:: as any*/),
                   "kind": "RelayResolver",
                   "name": "__relay_model_instance",
                   "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser__id.graphql'), require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser, 'id', true),
                   "path": "RelayReaderExecResolversTest_user_one.friends.__relay_model_instance"
                 }
               },
+              "serverObjectOperations": null,
               "backingField": {
                 "alias": null,
                 "args": null,
-                "fragment": (v1/*: any*/),
+                "fragment": (v1/*:: as any*/),
                 "kind": "RelayResolver",
                 "name": "friends",
                 "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser____relay_model_instance.graphql'), require('../RelayReader-ExecResolvers-test').friends, '__relay_model_instance', true),
@@ -263,7 +270,7 @@ return {
                   {
                     "alias": null,
                     "args": null,
-                    "fragment": (v1/*: any*/),
+                    "fragment": (v1/*:: as any*/),
                     "kind": "RelayResolver",
                     "name": "name",
                     "resolverModule": require('relay-runtime/experimental').resolverDataInjector(require('./RelayReaderExecResolversTestUser____relay_model_instance.graphql'), require('../RelayReader-ExecResolvers-test').name, '__relay_model_instance', true),
@@ -289,11 +296,7 @@ return {
     "selections": [
       {
         "kind": "ClientEdgeToClientObject",
-        "modelResolvers": {
-          "RelayReaderExecResolversTestUser": {
-            "resolverModule": require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser
-          }
-        },
+        "modelResolvers": (v2/*:: as any*/),
         "backingField": {
           "name": "RelayReaderExecResolversTest_user_one",
           "args": null,
@@ -314,14 +317,10 @@ return {
           "name": "RelayReaderExecResolversTest_user_one",
           "plural": false,
           "selections": [
-            (v4/*: any*/),
+            (v5/*:: as any*/),
             {
               "kind": "ClientEdgeToClientObject",
-              "modelResolvers": {
-                "RelayReaderExecResolversTestUser": {
-                  "resolverModule": require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser
-                }
-              },
+              "modelResolvers": (v2/*:: as any*/),
               "backingField": {
                 "name": "best_friend",
                 "args": null,
@@ -332,7 +331,7 @@ return {
                   "resolverFunction": require('../RelayReader-ExecResolvers-test').best_friend,
                   "rootFragment": null
                 },
-                "fragment": (v3/*: any*/)
+                "fragment": (v4/*:: as any*/)
               },
               "linkedField": {
                 "alias": null,
@@ -341,17 +340,13 @@ return {
                 "kind": "LinkedField",
                 "name": "best_friend",
                 "plural": false,
-                "selections": (v5/*: any*/),
+                "selections": (v6/*:: as any*/),
                 "storageKey": null
               }
             },
             {
               "kind": "ClientEdgeToClientObject",
-              "modelResolvers": {
-                "RelayReaderExecResolversTestUser": {
-                  "resolverModule": require('../RelayReader-ExecResolvers-test').RelayReaderExecResolversTestUser
-                }
-              },
+              "modelResolvers": (v2/*:: as any*/),
               "backingField": {
                 "name": "friends",
                 "args": null,
@@ -362,7 +357,7 @@ return {
                   "resolverFunction": require('../RelayReader-ExecResolvers-test').friends,
                   "rootFragment": null
                 },
-                "fragment": (v3/*: any*/)
+                "fragment": (v4/*:: as any*/)
               },
               "linkedField": {
                 "alias": null,
@@ -371,17 +366,17 @@ return {
                 "kind": "LinkedField",
                 "name": "friends",
                 "plural": true,
-                "selections": (v5/*: any*/),
+                "selections": (v6/*:: as any*/),
                 "storageKey": null
               }
             },
-            (v2/*: any*/)
+            (v3/*:: as any*/)
           ],
           "storageKey": null
         }
       }
     ],
-    "exec_time_resolvers_enabled_provider": require('./../relayReaderTestExecTimeResolversTrueProvider')
+    "exec_time_resolvers_enabled_provider": require('../relayReaderTestExecTimeResolversTrueProvider')
   },
   "params": {
     "cacheID": "bd1a2a7e4d80e5e5a017a7ff107bd87f",
@@ -395,10 +390,14 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "de0d2442f1700c6fe635c62a4d645b91";
+  (node/*:: as any*/).hash = "de0d2442f1700c6fe635c62a4d645b91";
 }
 
-module.exports = ((node/*: any*/)/*: ClientQuery<
+if (node.operation.exec_time_resolvers_enabled_provider?.get() === true) {
+  (node.params.metadata/*:: as any*/).operation = node.operation;
+}
+
+module.exports = ((node/*:: as any*/)/*:: as ClientQuery<
   RelayReaderExecResolversTestQuery$variables,
   RelayReaderExecResolversTestQuery$data,
 >*/);

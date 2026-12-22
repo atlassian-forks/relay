@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<0293a0c9a7d6f43f6ee18d498db221ee>>
+ * @generated SignedSource<<d12b49d8df6e08d97257955f142bea68>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -24,22 +23,22 @@ import {cat as queryCatResolverType} from "../../../relay-runtime/store/__tests_
 import type { TestResolverContextType } from "../../../relay-runtime/mutations/__tests__/TestResolverContextType";
 // Type assertion validating that `queryCatResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(queryCatResolverType: (
+(queryCatResolverType as (
   args: void,
   context: TestResolverContextType,
-) => ?{|
-  +id: DataID,
-|});
-export type RelayResolverInterfaceTestCatLegsQuery$variables = {||};
-export type RelayResolverInterfaceTestCatLegsQuery$data = {|
-  +cat: ?{|
-    +$fragmentSpreads: RelayResolverInterfaceTestAnimalLegsFragment$fragmentType,
-  |},
-|};
-export type RelayResolverInterfaceTestCatLegsQuery = {|
+) => ?{
+  readonly id: DataID,
+});
+export type RelayResolverInterfaceTestCatLegsQuery$variables = {};
+export type RelayResolverInterfaceTestCatLegsQuery$data = {
+  readonly cat: ?{
+    readonly $fragmentSpreads: RelayResolverInterfaceTestAnimalLegsFragment$fragmentType,
+  },
+};
+export type RelayResolverInterfaceTestCatLegsQuery = {
   response: RelayResolverInterfaceTestCatLegsQuery$data,
   variables: RelayResolverInterfaceTestCatLegsQuery$variables,
-|};
+};
 */
 
 var node/*: ClientRequest*/ = (function(){
@@ -49,10 +48,7 @@ var v0 = {
   "kind": "ScalarField",
   "name": "id",
   "storageKey": null
-},
-v1 = [
-  (v0/*: any*/)
-];
+};
 return {
   "fragment": {
     "argumentDefinitions": [],
@@ -80,6 +76,7 @@ return {
             "path": "cat.__relay_model_instance"
           }
         },
+        "serverObjectOperations": null,
         "backingField": {
           "alias": null,
           "args": null,
@@ -141,20 +138,6 @@ return {
                   "kind": "InlineFragment",
                   "selections": [
                     {
-                      "alias": null,
-                      "args": null,
-                      "kind": "ScalarField",
-                      "name": "legs",
-                      "storageKey": null
-                    }
-                  ],
-                  "type": "Chicken",
-                  "abstractKey": null
-                },
-                {
-                  "kind": "InlineFragment",
-                  "selections": [
-                    {
                       "name": "legs",
                       "args": null,
                       "fragment": {
@@ -165,7 +148,9 @@ return {
                             "args": null,
                             "fragment": {
                               "kind": "InlineFragment",
-                              "selections": (v1/*: any*/),
+                              "selections": [
+                                (v0/*:: as any*/)
+                              ],
                               "type": "Cat",
                               "abstractKey": null
                             },
@@ -184,46 +169,12 @@ return {
                   ],
                   "type": "Cat",
                   "abstractKey": null
-                },
-                {
-                  "kind": "InlineFragment",
-                  "selections": [
-                    {
-                      "name": "legs",
-                      "args": null,
-                      "fragment": {
-                        "kind": "InlineFragment",
-                        "selections": [
-                          {
-                            "name": "__relay_model_instance",
-                            "args": null,
-                            "fragment": {
-                              "kind": "InlineFragment",
-                              "selections": (v1/*: any*/),
-                              "type": "Fish",
-                              "abstractKey": null
-                            },
-                            "kind": "RelayResolver",
-                            "storageKey": null,
-                            "isOutputType": false
-                          }
-                        ],
-                        "type": "Fish",
-                        "abstractKey": null
-                      },
-                      "kind": "RelayResolver",
-                      "storageKey": null,
-                      "isOutputType": true
-                    }
-                  ],
-                  "type": "Fish",
-                  "abstractKey": null
                 }
               ],
               "type": "IAnimal",
               "abstractKey": "__isIAnimal"
             },
-            (v0/*: any*/)
+            (v0/*:: as any*/)
           ],
           "storageKey": null
         }
@@ -249,10 +200,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "bfa07f8bbeb86466f11b1e960da49893";
+  (node/*:: as any*/).hash = "bfa07f8bbeb86466f11b1e960da49893";
 }
 
-module.exports = ((node/*: any*/)/*: ClientQuery<
+module.exports = ((node/*:: as any*/)/*:: as ClientQuery<
   RelayResolverInterfaceTestCatLegsQuery$variables,
   RelayResolverInterfaceTestCatLegsQuery$data,
 >*/);

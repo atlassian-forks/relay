@@ -6,11 +6,13 @@
  */
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use common::ArgumentName;
 use common::Diagnostic;
 use common::DiagnosticsResult;
 use common::DirectiveName;
+use common::FeatureFlag;
 use common::InterfaceName;
 use common::Location;
 use common::Named;
@@ -25,6 +27,7 @@ use docblock_shared::IMPORT_NAME_ARGUMENT_NAME;
 use docblock_shared::IMPORT_PATH_ARGUMENT_NAME;
 use docblock_shared::INJECT_FRAGMENT_DATA_ARGUMENT_NAME;
 use docblock_shared::LIVE_ARGUMENT_NAME;
+use docblock_shared::MAY_WATERFALL_ARGUMENT_NAME;
 use docblock_shared::RELAY_RESOLVER_DIRECTIVE_NAME;
 use docblock_shared::RELAY_RESOLVER_MODEL_DIRECTIVE_NAME;
 use docblock_shared::RELAY_RESOLVER_MODEL_GENERATED_ID_FIELD_DIRECTIVE_NAME;
@@ -32,11 +35,14 @@ use docblock_shared::RELAY_RESOLVER_MODEL_INSTANCE_FIELD;
 use docblock_shared::RELAY_RESOLVER_SOURCE_HASH;
 use docblock_shared::RELAY_RESOLVER_SOURCE_HASH_VALUE;
 use docblock_shared::RELAY_RESOLVER_WEAK_OBJECT_DIRECTIVE;
+use docblock_shared::RELAY_RSC_VALUE_SCALAR_NAME;
 use docblock_shared::RESOLVER_PROPERTY_LOOKUP_NAME;
 use docblock_shared::RESOLVER_VALUE_SCALAR_NAME;
 use docblock_shared::RETURN_FRAGMENT_ARGUMENT_NAME;
 use docblock_shared::ResolverSourceHash;
+use docblock_shared::SEMANTIC_NON_NULL_FIELD;
 use docblock_shared::TYPE_CONFIRMED_ARGUMENT_NAME;
+use docblock_shared::relay_rsc_component_export_name;
 use graphql_ir::FragmentDefinitionName;
 use graphql_syntax::BooleanNode;
 use graphql_syntax::ConstantArgument;
@@ -44,7 +50,6 @@ use graphql_syntax::ConstantDirective;
 use graphql_syntax::ConstantValue;
 use graphql_syntax::DefaultValue;
 use graphql_syntax::FieldDefinition;
-use graphql_syntax::FieldDefinitionStub;
 use graphql_syntax::Identifier;
 use graphql_syntax::InputValueDefinition;
 use graphql_syntax::InterfaceTypeExtension;
@@ -60,9 +65,9 @@ use graphql_syntax::Token;
 use graphql_syntax::TokenKind;
 use graphql_syntax::TypeAnnotation;
 use graphql_syntax::TypeSystemDefinition;
+use intern::Lookup;
 use intern::string_key::Intern;
 use intern::string_key::StringKey;
-use lazy_static::lazy_static;
 use relay_config::ProjectName;
 use relay_config::SchemaConfig;
 use relay_schema::CUSTOM_SCALAR_DIRECTIVE_NAME;
@@ -79,16 +84,14 @@ use schema::suggestion_list::GraphQLSuggestions;
 use crate::errors::ErrorMessagesWithData;
 use crate::errors::SchemaValidationErrorMessages;
 
-lazy_static! {
-    static ref INT_TYPE: StringKey = "Int".intern();
-    static ref ID_TYPE: StringKey = "ID".intern();
-    static ref OBJECT_DEFINITION_OUTPUT_TYPE_DIRECTIVE_NAME: DirectiveName =
-        DirectiveName("RelayOutputType".intern());
-    static ref DEPRECATED_RESOLVER_DIRECTIVE_NAME: DirectiveName =
-        DirectiveName("deprecated".intern());
-    static ref DEPRECATED_REASON_ARGUMENT_NAME: ArgumentName = ArgumentName("reason".intern());
-    static ref MODEL_CUSTOM_SCALAR_TYPE_SUFFIX: StringKey = "Model".intern();
-}
+static ID_TYPE: LazyLock<StringKey> = LazyLock::new(|| "ID".intern());
+static OBJECT_DEFINITION_OUTPUT_TYPE_DIRECTIVE_NAME: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("RelayOutputType".intern()));
+static DEPRECATED_RESOLVER_DIRECTIVE_NAME: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("deprecated".intern()));
+static DEPRECATED_REASON_ARGUMENT_NAME: LazyLock<ArgumentName> =
+    LazyLock::new(|| ArgumentName("reason".intern()));
+static MODEL_CUSTOM_SCALAR_TYPE_SUFFIX: LazyLock<StringKey> = LazyLock::new(|| "Model".intern());
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolverTypeDocblockIr {
@@ -97,10 +100,17 @@ pub enum ResolverTypeDocblockIr {
 }
 
 impl ResolverTypeDocblockIr {
-    pub fn to_graphql_schema_ast(&self, schema_config: &SchemaConfig) -> SchemaDocument {
+    pub fn to_graphql_schema_ast(
+        &self,
+        schema_config: &SchemaConfig,
+        semantic_non_null_model_id: &FeatureFlag,
+    ) -> SchemaDocument {
         let definitions = match self {
             ResolverTypeDocblockIr::StrongObjectResolver(strong_object_resolver) => {
-                vec![strong_object_resolver.type_definition(schema_config)]
+                vec![
+                    strong_object_resolver
+                        .type_definition(schema_config, semantic_non_null_model_id),
+                ]
             }
             ResolverTypeDocblockIr::WeakObjectType(weak_object) => vec![
                 weak_object.instance_scalar_type_definition(),
@@ -122,7 +132,6 @@ impl ResolverTypeDocblockIr {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolverFieldDocblockIr {
-    LegacyVerboseResolver(LegacyVerboseResolverIr),
     TerseRelayResolver(TerseRelayResolverIr),
 }
 
@@ -140,9 +149,6 @@ impl ResolverFieldDocblockIr {
         };
 
         let schema_doc = match self {
-            ResolverFieldDocblockIr::LegacyVerboseResolver(relay_resolver) => {
-                relay_resolver.to_graphql_schema_ast(project_config)
-            }
             ResolverFieldDocblockIr::TerseRelayResolver(relay_resolver) => {
                 relay_resolver.to_graphql_schema_ast(project_config)
             }
@@ -151,7 +157,6 @@ impl ResolverFieldDocblockIr {
     }
     pub fn location(&self) -> Location {
         match self {
-            Self::LegacyVerboseResolver(strong_object) => strong_object.location(),
             Self::TerseRelayResolver(weak_object) => weak_object.location(),
         }
     }
@@ -166,9 +171,6 @@ pub enum DocblockIr {
 impl DocblockIr {
     pub(crate) fn get_variant_name(&self) -> &'static str {
         match self {
-            Self::Field(ResolverFieldDocblockIr::LegacyVerboseResolver(_)) => {
-                "legacy resolver declaration"
-            }
             Self::Field(ResolverFieldDocblockIr::TerseRelayResolver(_)) => {
                 "terse resolver declaration"
             }
@@ -194,9 +196,15 @@ impl DocblockIr {
         project_name: ProjectName,
         schema: &SDLSchema,
         schema_config: &SchemaConfig,
+        semantic_non_null_model_id: &FeatureFlag,
     ) -> DiagnosticsResult<String> {
         Ok(self
-            .to_graphql_schema_ast(project_name, schema, schema_config)?
+            .to_graphql_schema_ast(
+                project_name,
+                schema,
+                schema_config,
+                semantic_non_null_model_id,
+            )?
             .definitions
             .iter()
             .map(|definition| format!("{}", definition))
@@ -216,9 +224,12 @@ impl DocblockIr {
         project_name: ProjectName,
         schema: &SDLSchema,
         schema_config: &SchemaConfig,
+        semantic_non_null_model_id: &FeatureFlag,
     ) -> DiagnosticsResult<SchemaDocument> {
         match self {
-            DocblockIr::Type(type_) => Ok(type_.to_graphql_schema_ast(schema_config)),
+            DocblockIr::Type(type_) => {
+                Ok(type_.to_graphql_schema_ast(schema_config, semantic_non_null_model_id))
+            }
             DocblockIr::Field(field) => {
                 field.to_graphql_schema_ast(project_name, schema, schema_config)
             }
@@ -292,21 +303,6 @@ impl TryFrom<IrField> for UnpopulatedIrField {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum On {
-    Type(PopulatedIrField),
-    Interface(PopulatedIrField),
-}
-
-impl On {
-    pub fn type_name(&self) -> StringKey {
-        match self {
-            On::Type(field) => field.value.item,
-            On::Interface(field) => field.value.item,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Argument {
     pub name: Identifier,
     pub type_: TypeAnnotation,
@@ -323,16 +319,12 @@ impl Named for Argument {
 #[derive(Debug, PartialEq, Clone)]
 pub enum OutputType {
     Pending(WithLocation<TypeAnnotation>),
-    EdgeTo(WithLocation<TypeAnnotation>),
-    Output(WithLocation<TypeAnnotation>),
 }
 
 impl OutputType {
     pub fn inner(&self) -> &WithLocation<TypeAnnotation> {
         match self {
             Self::Pending(inner) => inner,
-            Self::EdgeTo(inner) => inner,
-            Self::Output(inner) => inner,
         }
     }
 }
@@ -375,9 +367,20 @@ trait ResolverIr: Sized {
     fn named_import(&self) -> Option<StringKey>;
     fn source_hash(&self) -> ResolverSourceHash;
     fn semantic_non_null(&self) -> Option<ConstantDirective>;
+    fn cell(&self) -> Option<ConstantDirective> {
+        None
+    }
     fn type_confirmed(&self) -> bool;
     fn property_lookup_name(&self) -> Option<WithLocation<StringKey>>;
     fn return_fragment(&self) -> Option<WithLocation<FragmentDefinitionName>>;
+
+    /// Whether the resolver declared `@mayWaterfall`, i.e. it may return a
+    /// pointer to a different server object than the one it shadows. Only
+    /// meaningful for shadow resolvers (`@returnFragment`); every other resolver
+    /// kind can never waterfall, so this defaults to `None`.
+    fn may_waterfall(&self) -> Option<UnpopulatedIrField> {
+        None
+    }
 
     fn to_graphql_schema_ast(
         self,
@@ -416,6 +419,10 @@ trait ResolverIr: Sized {
 
         if let Some(semantic_non_null) = self.semantic_non_null() {
             directives.push(semantic_non_null)
+        }
+
+        if let Some(cell) = self.cell() {
+            directives.push(cell)
         }
 
         directives
@@ -532,6 +539,12 @@ trait ResolverIr: Sized {
                 return_fragment.map(|x| x.0),
             ));
         }
+        if let Some(may_waterfall) = self.may_waterfall() {
+            arguments.push(true_argument(
+                MAY_WATERFALL_ARGUMENT_NAME.0,
+                may_waterfall.key_location,
+            ));
+        }
         let schema = project_config.schema;
 
         if let Some(output_type) = self.output_type() {
@@ -574,11 +587,6 @@ trait ResolverIr: Sized {
                         ))
                     }
                 }
-                OutputType::EdgeTo(_) => {}
-                OutputType::Output(type_) => arguments.push(true_argument(
-                    HAS_OUTPUT_TYPE_ARGUMENT_NAME.0,
-                    type_.location,
-                )),
             }
         }
 
@@ -711,38 +719,6 @@ trait ResolverTypeDefinitionIr: ResolverIr {
             .is_none()
     }
 
-    // When defining a resolver on an object or interface, we must be sure that this
-    // field is not defined on any parent interface because this could lead to a case where
-    // someone tries to read the field in an fragment on that interface. In order to support
-    // that, our runtime would need to dynamically figure out which resolver it
-    // should read from, or if it should even read from a resolver at all.
-    //
-    // Until we decide to support that behavior we'll make it a compiler error.
-    fn validate_singular_implementation(
-        &self,
-        project_config: ResolverProjectConfig<'_, '_>,
-        interfaces: &[InterfaceID],
-    ) -> DiagnosticsResult<()> {
-        let schema = project_config.schema;
-
-        for interface_id in interfaces {
-            let interface = schema.interface(*interface_id);
-            for field_id in &interface.fields {
-                let field = schema.field(*field_id);
-                if field.name() == self.field_name().value {
-                    return Err(vec![Diagnostic::error(
-                        SchemaValidationErrorMessages::ResolverImplementingInterfaceField {
-                            field_name: self.field_name().value,
-                            interface_name: interface.name(),
-                        },
-                        self.location().with_span(self.field_name().span),
-                    )]);
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn object_definitions(
         &self,
         object: &Object,
@@ -777,10 +753,33 @@ trait ResolverTypeDefinitionIr: ResolverIr {
             |output_type| output_type.inner().item.clone(),
         );
 
+        let is_rsc_resolver_field = matches!(
+            &edge_to,
+            TypeAnnotation::Named(type_) if type_.name.value == RELAY_RSC_VALUE_SCALAR_NAME.0
+        );
         let args = match (self.fragment_argument_definitions(), self.field_arguments()) {
             (None, None) => None,
             (None, Some(b)) => Some(b.clone()),
             (Some(a), None) => Some(a),
+            (Some(mut a), Some(b)) if is_rsc_resolver_field => {
+                for field_argument in &b.items {
+                    if let Some(fragment_argument) = a
+                        .items
+                        .iter_mut()
+                        .find(|argument| argument.name.value == field_argument.name.value)
+                    {
+                        let default_value = field_argument
+                            .default_value
+                            .clone()
+                            .or_else(|| fragment_argument.default_value.clone());
+                        *fragment_argument = field_argument.clone();
+                        fragment_argument.default_value = default_value;
+                    } else {
+                        a.items.push(field_argument.clone());
+                    }
+                }
+                Some(a)
+            }
             (Some(a), Some(b)) => Some(List::generated(
                 a.items
                     .into_iter()
@@ -834,6 +833,10 @@ pub struct TerseRelayResolverIr {
     pub deprecated: Option<IrField>,
     pub semantic_non_null: Option<ConstantDirective>,
     pub live: Option<UnpopulatedIrField>,
+    /// The `@mayWaterfall` docblock tag: this shadow resolver may return a
+    /// pointer to a different server object, so consumers must acknowledge the
+    /// possible refetch with `@waterfall`. Only valid alongside `@returnFragment`.
+    pub may_waterfall: Option<UnpopulatedIrField>,
     pub location: Location,
     pub fragment_arguments: Option<Vec<Argument>>,
     pub source_hash: ResolverSourceHash,
@@ -931,12 +934,26 @@ impl ResolverIr for TerseRelayResolverIr {
         self.semantic_non_null.clone()
     }
 
+    fn cell(&self) -> Option<ConstantDirective> {
+        self.field.directives.named("cell".intern()).cloned()
+    }
+
     fn live(&self) -> Option<UnpopulatedIrField> {
         self.live
     }
 
     fn named_import(&self) -> Option<StringKey> {
-        Some(self.field.name.value)
+        let field_name = self.field.name.value;
+        let is_rsc_field = self.field.type_.inner().name.value == RELAY_RSC_VALUE_SCALAR_NAME.0;
+        if !is_rsc_field {
+            return Some(field_name);
+        }
+        // An RSC field is rendered as a component, so its export is named
+        // like one; Relay RSC validation reports a name that maps to none.
+        Some(
+            relay_rsc_component_export_name(field_name.lookup())
+                .map_or(field_name, |export_name| export_name.intern()),
+        )
     }
 
     fn source_hash(&self) -> ResolverSourceHash {
@@ -953,6 +970,10 @@ impl ResolverIr for TerseRelayResolverIr {
 
     fn return_fragment(&self) -> Option<WithLocation<FragmentDefinitionName>> {
         self.return_fragment
+    }
+
+    fn may_waterfall(&self) -> Option<UnpopulatedIrField> {
+        self.may_waterfall
     }
 }
 
@@ -978,207 +999,6 @@ impl ResolverTypeDefinitionIr for TerseRelayResolverIr {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct LegacyVerboseResolverIr {
-    pub field: FieldDefinitionStub,
-    pub on: On,
-    pub root_fragment: Option<WithLocation<FragmentDefinitionName>>,
-    pub return_fragment: Option<WithLocation<FragmentDefinitionName>>,
-    pub output_type: Option<OutputType>,
-    pub description: Option<WithLocation<StringKey>>,
-    pub hack_source: Option<WithLocation<StringKey>>,
-    pub deprecated: Option<IrField>,
-    pub semantic_non_null: Option<ConstantDirective>,
-    pub live: Option<UnpopulatedIrField>,
-    pub location: Location,
-    pub fragment_arguments: Option<Vec<Argument>>,
-    pub source_hash: ResolverSourceHash,
-}
-
-impl ResolverIr for LegacyVerboseResolverIr {
-    fn field_definitions(
-        self,
-        project_config: ResolverProjectConfig<'_, '_>,
-    ) -> DiagnosticsResult<Vec<TypeSystemDefinition>> {
-        let schema = project_config.schema;
-
-        let name = self
-            .field_name()
-            .name_with_location(self.location.source_location());
-        if name.item == project_config.schema_config.node_interface_id_field {
-            return Err(vec![Diagnostic::error(
-                SchemaValidationErrorMessages::ResolversCantImplementId {
-                    id_field_name: name.item,
-                },
-                name.location,
-            )]);
-        }
-
-        if let Some(OutputType::EdgeTo(edge_to_with_location)) = &self.output_type {
-            if let TypeAnnotation::List(edge_to_type) = &edge_to_with_location.item {
-                if let Some(false) = schema
-                    .get_type(edge_to_type.type_.inner().name.value)
-                    .map(|t| schema.is_extension_type(t))
-                {
-                    return Err(vec![Diagnostic::error(
-                        SchemaValidationErrorMessages::ClientEdgeToPluralServerType,
-                        edge_to_with_location.location,
-                    )]);
-                }
-            }
-        }
-        match self.on {
-            On::Type(PopulatedIrField {
-                key_location,
-                value,
-            }) => {
-                if let Some(type_) = schema.get_type(value.item) {
-                    match type_ {
-                        Type::Object(object_id) => {
-                            let object = schema.object(object_id);
-                            self.validate_singular_implementation(
-                                project_config,
-                                &object.interfaces,
-                            )?;
-                            return Ok(self.object_definitions(object, project_config));
-                        }
-                        Type::Interface(_) => {
-                            return Err(vec![Diagnostic::error_with_data(
-                                ErrorMessagesWithData::OnTypeForInterface,
-                                key_location,
-                            )]);
-                        }
-                        _ => {}
-                    }
-                }
-                let suggester = GraphQLSuggestions::new(schema);
-                Err(vec![Diagnostic::error_with_data(
-                    ErrorMessagesWithData::InvalidOnType {
-                        type_name: value.item,
-                        suggestions: suggester.object_type_suggestions(value.item),
-                    },
-                    value.location,
-                )])
-            }
-            On::Interface(PopulatedIrField {
-                key_location,
-                value,
-            }) => {
-                if let Some(_type) = schema.get_type(value.item) {
-                    if let Some(interface_type) = _type.get_interface_id() {
-                        self.validate_singular_implementation(
-                            project_config,
-                            &schema.interface(interface_type).interfaces,
-                        )?;
-                        return Ok(self.interface_definitions(
-                            value.map(InterfaceName),
-                            interface_type,
-                            project_config,
-                        ));
-                    } else if _type.is_object() {
-                        return Err(vec![Diagnostic::error_with_data(
-                            ErrorMessagesWithData::OnInterfaceForType,
-                            key_location,
-                        )]);
-                    }
-                }
-                let suggester = GraphQLSuggestions::new(schema);
-                Err(vec![Diagnostic::error_with_data(
-                    ErrorMessagesWithData::InvalidOnInterface {
-                        interface_name: value.item,
-                        suggestions: suggester.interface_type_suggestions(value.item),
-                    },
-                    value.location,
-                )])
-            }
-        }
-    }
-
-    fn location(&self) -> Location {
-        self.location
-    }
-
-    fn id_fragment(&self, _schema_config: &SchemaConfig) -> Option<RootFragment> {
-        None
-    }
-
-    fn root_fragment_name(&self) -> Option<WithLocation<FragmentDefinitionName>> {
-        self.root_fragment
-    }
-
-    fn root_fragment(
-        &self,
-        object: Option<&Object>,
-        project_config: ResolverProjectConfig<'_, '_>,
-    ) -> Option<RootFragment> {
-        self.root_fragment
-            .map(|fragment| RootFragment {
-                fragment,
-                generated: false,
-                inject_fragment_data: None,
-            })
-            .or_else(|| get_root_fragment_for_object(project_config.project_name, object))
-    }
-
-    fn output_type(&self) -> Option<OutputType> {
-        self.output_type.as_ref().cloned()
-    }
-
-    fn deprecated(&self) -> Option<IrField> {
-        self.deprecated
-    }
-
-    fn live(&self) -> Option<UnpopulatedIrField> {
-        self.live
-    }
-
-    fn semantic_non_null(&self) -> Option<ConstantDirective> {
-        self.semantic_non_null.clone()
-    }
-
-    fn named_import(&self) -> Option<StringKey> {
-        Some(self.field.name.value)
-    }
-
-    fn source_hash(&self) -> ResolverSourceHash {
-        self.source_hash
-    }
-
-    fn type_confirmed(&self) -> bool {
-        false
-    }
-
-    fn property_lookup_name(&self) -> Option<WithLocation<StringKey>> {
-        None
-    }
-
-    fn return_fragment(&self) -> Option<WithLocation<FragmentDefinitionName>> {
-        self.return_fragment
-    }
-}
-
-impl ResolverTypeDefinitionIr for LegacyVerboseResolverIr {
-    fn field_name(&self) -> &Identifier {
-        &self.field.name
-    }
-
-    fn field_arguments(&self) -> Option<&List<InputValueDefinition>> {
-        self.field.arguments.as_ref()
-    }
-
-    fn description(&self) -> Option<StringNode> {
-        self.description.map(as_string_node)
-    }
-
-    fn fragment_arguments(&self) -> Option<&Vec<Argument>> {
-        self.fragment_arguments.as_ref()
-    }
-
-    fn hack_source(&self) -> Option<StringNode> {
-        self.hack_source.map(as_string_node)
-    }
-}
-
 /// Relay Resolver ID representing a "model" of a strong object
 #[derive(Debug, Clone, PartialEq)]
 pub struct StrongObjectIr {
@@ -1200,28 +1020,46 @@ pub struct StrongObjectIr {
 }
 
 impl StrongObjectIr {
-    pub fn type_definition(&self, schema_config: &SchemaConfig) -> TypeSystemDefinition {
+    pub fn type_definition(
+        &self,
+        schema_config: &SchemaConfig,
+        semantic_non_null_model_id: &FeatureFlag,
+    ) -> TypeSystemDefinition {
         let span = Span::empty();
+
+        let id_type = TypeAnnotation::Named(NamedTypeAnnotation {
+            name: string_key_as_identifier(*ID_TYPE),
+        });
+        let mut id_directives = vec![ConstantDirective {
+            span,
+            at: dummy_token(span),
+            name: string_key_as_identifier(
+                RELAY_RESOLVER_MODEL_GENERATED_ID_FIELD_DIRECTIVE_NAME.0,
+            ),
+            arguments: None,
+        }];
+        let id_type = if semantic_non_null_model_id.is_enabled_for(self.type_name.value) {
+            id_directives.push(ConstantDirective {
+                span,
+                at: dummy_token(span),
+                name: string_key_as_identifier(*SEMANTIC_NON_NULL_FIELD),
+                arguments: None,
+            });
+            id_type
+        } else {
+            TypeAnnotation::NonNull(Box::new(NonNullTypeAnnotation {
+                span,
+                type_: id_type,
+                exclamation: dummy_token(span),
+            }))
+        };
 
         let fields = vec![
             FieldDefinition {
                 name: string_key_as_identifier(schema_config.node_interface_id_field),
-                type_: TypeAnnotation::NonNull(Box::new(NonNullTypeAnnotation {
-                    span,
-                    type_: TypeAnnotation::Named(NamedTypeAnnotation {
-                        name: string_key_as_identifier(*ID_TYPE),
-                    }),
-                    exclamation: dummy_token(span),
-                })),
+                type_: id_type,
                 arguments: None,
-                directives: vec![ConstantDirective {
-                    span,
-                    at: dummy_token(span),
-                    name: string_key_as_identifier(
-                        RELAY_RESOLVER_MODEL_GENERATED_ID_FIELD_DIRECTIVE_NAME.0,
-                    ),
-                    arguments: None,
-                }],
+                directives: id_directives,
                 description: None,
                 hack_source: None,
                 span,

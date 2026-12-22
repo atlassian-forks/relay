@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<bf7aa50e14b8d3686530e45fcf915180>>
+ * @generated SignedSource<<412af8edc94ba87534c3f7c19eb49207>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,17 +19,17 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type RelayMockPayloadGeneratorTest1Fragment$fragmentType: FragmentType;
-export type RelayMockPayloadGeneratorTest1Fragment$data = {|
-  +firstName?: ?string,
-  +id: string,
-  +lastName?: ?string,
-  +name?: ?string,
-  +websites?: ?ReadonlyArray<?string>,
-  +$fragmentType: RelayMockPayloadGeneratorTest1Fragment$fragmentType,
-|};
+export type RelayMockPayloadGeneratorTest1Fragment$data = {
+  readonly firstName?: ?string,
+  readonly id: string,
+  readonly lastName?: ?string,
+  readonly name?: ?string,
+  readonly websites?: ?ReadonlyArray<?string>,
+  readonly $fragmentType: RelayMockPayloadGeneratorTest1Fragment$fragmentType,
+};
 export type RelayMockPayloadGeneratorTest1Fragment$key = {
-  +$data?: RelayMockPayloadGeneratorTest1Fragment$data,
-  +$fragmentSpreads: RelayMockPayloadGeneratorTest1Fragment$fragmentType,
+  readonly $data?: RelayMockPayloadGeneratorTest1Fragment$data,
+  readonly $fragmentSpreads: RelayMockPayloadGeneratorTest1Fragment$fragmentType,
   ...
 };
 */
@@ -103,10 +102,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "655e53b1e06b621fffd25ad651fdad29";
+  (node/*:: as any*/).hash = "655e53b1e06b621fffd25ad651fdad29";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   RelayMockPayloadGeneratorTest1Fragment$fragmentType,
   RelayMockPayloadGeneratorTest1Fragment$data,
 >*/);

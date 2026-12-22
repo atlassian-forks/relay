@@ -257,7 +257,7 @@ impl<'a, T> AtomicArena<'a, T> {
                 AtomicPtr::new(ptr::null_mut()),
                 AtomicPtr::new(ptr::null_mut()),
             ],
-            bucket_alloc_mutex: parking_lot::const_mutex(()),
+            bucket_alloc_mutex: Mutex::new(()),
         }
     }
 
@@ -361,7 +361,7 @@ impl<'a, T> AtomicArena<'a, T> {
         )
     }
 
-    /// Returns `Ref` to the the added value, which can safely be
+    /// Returns `Ref` to the added value, which can safely be
     /// passed to `get`.  `self.get(self.add(t)) == &t`
     pub fn add(&self, element: T) -> Ref<'a, T> {
         let (biased_index, _) = self.add_get(element);
@@ -655,7 +655,7 @@ impl<T> AtomicArena<'static, T> {
                 AtomicPtr::new(ptr::null_mut()),
                 AtomicPtr::new(p),
             ],
-            bucket_alloc_mutex: parking_lot::const_mutex(()),
+            bucket_alloc_mutex: Mutex::new(()),
         }
     }
 }
@@ -667,8 +667,7 @@ mod tests {
 
     use parking_lot::Condvar;
     use parking_lot::Mutex;
-    use rand::Rng;
-    use rand::rng;
+    use rand::RngExt as _;
 
     use super::*;
 
@@ -807,7 +806,7 @@ mod tests {
             let len = len.clone();
             consumers.push(thread::spawn(move || {
                 const I: u32 = N * 3 / 2;
-                let mut rng = rng();
+                let mut rng = rand::rng();
                 let mut next_poke = 1500;
                 let mut next_seek = 1000;
                 let mut n_seen = 0;
@@ -904,7 +903,7 @@ mod tests {
             let avail = avail.clone();
             let progress = progress.clone();
             consumers.push(thread::spawn(move || {
-                let mut rng = rng();
+                let mut rng = rand::rng();
                 let mut next_poke = 150;
                 let mut next_seek = 10;
                 let mut n_seen = 0;

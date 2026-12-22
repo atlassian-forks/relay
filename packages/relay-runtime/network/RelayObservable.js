@@ -12,20 +12,21 @@
 'use strict';
 
 const isPromise = require('../util/isPromise');
+const RelayFeatureFlags = require('../util/RelayFeatureFlags');
 
 /**
  * A Subscription object is returned from .subscribe(), which can be
  * unsubscribed or checked to see if the resulting subscription has closed.
  */
 export type Subscription = {
-  +unsubscribe: () => void,
-  +closed: boolean,
+  readonly unsubscribe: () => void,
+  readonly closed: boolean,
 };
 
 type SubscriptionFn = {
   (): unknown,
-  +unsubscribe?: void,
-  +closed?: void,
+  readonly unsubscribe?: void,
+  readonly closed?: void,
   ...
 };
 
@@ -33,12 +34,12 @@ type SubscriptionFn = {
  * An Observer is an object of optional callback functions provided to
  * .subscribe(). Each callback function is invoked when that event occurs.
  */
-export type Observer<-T> = {
-  +start?: ?(Subscription) => unknown,
-  +next?: ?(T) => unknown,
-  +error?: ?(Error) => unknown,
-  +complete?: ?() => unknown,
-  +unsubscribe?: ?(Subscription) => unknown,
+export type Observer<in T> = {
+  readonly start?: ?(v: Subscription) => unknown,
+  readonly next?: ?(v: T) => unknown,
+  readonly error?: ?(v: Error) => unknown,
+  readonly complete?: ?() => unknown,
+  readonly unsubscribe?: ?(v: Subscription) => unknown,
 };
 
 /**
@@ -46,11 +47,11 @@ export type Observer<-T> = {
  * The methods are to be called to trigger each event. It also contains a closed
  * field to see if the resulting subscription has closed.
  */
-export type Sink<-T> = {
-  +next: T => void,
-  +error: (Error, isUncaughtThrownError?: boolean) => void,
-  +complete: () => void,
-  +closed: boolean,
+export type Sink<in T> = {
+  readonly next: (v: T) => void,
+  readonly error: (v0: Error, isUncaughtThrownError?: boolean) => void,
+  readonly complete: () => void,
+  readonly closed: boolean,
 };
 
 /**
@@ -59,7 +60,9 @@ export type Sink<-T> = {
  * and may return either a cleanup function or a Subscription instance (for use
  * when composing Observables).
  */
-export type Source<+T> = (Sink<T>) => void | Subscription | SubscriptionFn;
+export type Source<out T> = (
+  v: Sink<T>,
+) => void | Subscription | SubscriptionFn;
 
 /**
  * A Subscribable is an interface describing any object which can be subscribed.
@@ -67,14 +70,14 @@ export type Source<+T> = (Sink<T>) => void | Subscription | SubscriptionFn;
  * Note: A sink may be passed directly to .subscribe() as its observer,
  * allowing for easily composing Subscribables.
  */
-export interface Subscribable<+T> {
+export interface Subscribable<out T> {
   subscribe(observer: Observer<T> | Sink<T>): Subscription;
 }
 
-export type ObservableFromValue<+T> = Subscribable<T> | Promise<T> | T;
+export type ObservableFromValue<out T> = Subscribable<T> | Promise<T> | T;
 
 let hostReportError:
-  | ((Error, isUncaughtThrownError: boolean) => unknown)
+  | ((v0: Error, isUncaughtThrownError: boolean) => unknown)
   | ((_error: Error, _isUncaughtThrownError: boolean) => void) = swallowError;
 
 /**
@@ -88,8 +91,8 @@ let hostReportError:
  *
  * ESObservable: https://github.com/tc39/proposal-observable
  */
-class RelayObservable<+T> implements Subscribable<T> {
-  +_source: Source<T>;
+class RelayObservable<out T> implements Subscribable<T> {
+  readonly _source: Source<T>;
 
   static create<V>(source: Source<V>): RelayObservable<V> {
     return new RelayObservable(source as any);
@@ -132,7 +135,7 @@ class RelayObservable<+T> implements Subscribable<T> {
    *    stack traces.
    */
   static onUnhandledError(
-    callback: (Error, isUncaughtThrownError: boolean) => unknown,
+    callback: (v0: Error, isUncaughtThrownError: boolean) => unknown,
   ): void {
     hostReportError = callback;
   }
@@ -156,7 +159,7 @@ class RelayObservable<+T> implements Subscribable<T> {
    * If the catch handler throws a new error, it will appear as an error event
    * on the resulting Observable.
    */
-  catch<U>(fn: Error => RelayObservable<U>): RelayObservable<T | U> {
+  catch<U>(fn: (v: Error) => RelayObservable<U>): RelayObservable<T | U> {
     return RelayObservable.create(sink => {
       let subscription;
       this.subscribe({
@@ -271,7 +274,22 @@ class RelayObservable<+T> implements Subscribable<T> {
     return RelayObservable.create(sink => {
       let hasValue = false;
       let current: ?Subscription;
-      current = this.subscribe({
+      // When ENABLE_IF_EMPTY_CANCELLATION is set, capture the primary
+      // subscription via `start` rather than the return value of `subscribe`. If
+      // this Observable completes synchronously, the `complete` handler below
+      // runs *during* the `subscribe` call and assigns the alternate's
+      // subscription to `current`; assigning the return value afterwards would
+      // clobber it with the already-closed primary subscription, leaving the
+      // alternate un-unsubscribable and its work (e.g. an in-flight network
+      // request) orphaned until it finishes on its own. `concat` and `catch`
+      // already capture via `start` for this reason. Gated for a gradual
+      // rollout; the default preserves prior behavior.
+      const subscription = this.subscribe({
+        start(sub) {
+          if (RelayFeatureFlags.ENABLE_IF_EMPTY_CANCELLATION) {
+            current = sub;
+          }
+        },
         next(value) {
           hasValue = true;
           sink.next(value);
@@ -285,6 +303,9 @@ class RelayObservable<+T> implements Subscribable<T> {
           }
         },
       });
+      if (!RelayFeatureFlags.ENABLE_IF_EMPTY_CANCELLATION) {
+        current = subscription;
+      }
       return () => {
         current && current.unsubscribe();
       };
@@ -314,7 +335,7 @@ class RelayObservable<+T> implements Subscribable<T> {
    * Returns a new Observerable where each value has been transformed by
    * the mapping function.
    */
-  map<U>(fn: T => U): RelayObservable<U> {
+  map<U>(fn: (v: T) => U): RelayObservable<U> {
     return RelayObservable.create(sink => {
       const subscription = this.subscribe({
         complete: sink.complete,
@@ -339,7 +360,7 @@ class RelayObservable<+T> implements Subscribable<T> {
    * by the mapping function, the results of which returned as a single
    * merged Observable.
    */
-  mergeMap<U>(fn: T => ObservableFromValue<U>): RelayObservable<U> {
+  mergeMap<U>(fn: (v: T) => ObservableFromValue<U>): RelayObservable<U> {
     return RelayObservable.create(sink => {
       const subscriptions = [];
 
@@ -359,11 +380,15 @@ class RelayObservable<+T> implements Subscribable<T> {
         }
       }
 
+      /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+       * unsoundness in flow */
       this.subscribe({
         start,
         next(value) {
           try {
             if (!sink.closed) {
+              /* $FlowFixMe[incompatible-type] Error exposed after fixing this
+               * typing unsoundness in flow */
               RelayObservable.from(fn(value)).subscribe({
                 start,
                 next: sink.next,
@@ -429,7 +454,7 @@ class RelayObservable<+T> implements Subscribable<T> {
    * NOTE: The source Observable is *NOT* canceled when the returned Promise
    * resolves. The Observable is always run to completion.
    */
-  toPromise(): Promise<T | void> {
+  toPromise(): Promise<T | undefined> {
     return new Promise((resolve, reject) => {
       let resolved = false;
       this.subscribe({
@@ -491,7 +516,7 @@ function subscribe<T>(
   // Subscription objects below, however not all flow environments we expect
   // Relay to be used within will support property getters, and many minifier
   // tools still do not support ES5 syntax. Instead, we can use defineProperty.
-  const withClosed: <O>(obj: O) => {...O, +closed: boolean} = (obj =>
+  const withClosed: <O>(obj: O) => {...O, readonly closed: boolean} = (obj =>
     Object.defineProperty(obj, 'closed', {get: () => closed} as any)) as any;
 
   function doCleanup() {

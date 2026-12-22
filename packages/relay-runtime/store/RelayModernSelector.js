@@ -15,7 +15,7 @@ import type {NormalizationSelectableNode} from '../util/NormalizationNode';
 import type {ReaderFragment} from '../util/ReaderNode';
 import type {DataID, Variables} from '../util/RelayRuntimeTypes';
 import type {
-  ClientEdgeTraversalPath,
+  ClientEdgeTraversalInfo,
   NormalizationSelector,
   PluralReaderSelector,
   ReaderSelector,
@@ -25,11 +25,11 @@ import type {
 
 const {getFragmentVariables} = require('./RelayConcreteVariables');
 const {
-  CLIENT_EDGE_TRAVERSAL_PATH,
   FRAGMENT_OWNER_KEY,
   FRAGMENT_POINTER_IS_WITHIN_UNMATCHED_TYPE_REFINEMENT,
   FRAGMENTS_KEY,
   ID_KEY,
+  PARENT_CLIENT_EDGE,
 } = require('./RelayStoreUtils');
 const areEqual = require('areEqual');
 const invariant = require('invariant');
@@ -68,17 +68,23 @@ function getSingularSelector(
   fragment: ReaderFragment,
   item: unknown,
 ): ?SingularReaderSelector {
-  invariant(
-    typeof item === 'object' && item !== null && !Array.isArray(item),
-    'RelayModernSelector: Expected value for fragment `%s` to be an object, got ' +
-      '`%s`.',
-    fragment.name,
-    JSON.stringify(item),
-  );
+  // The check is kept out of the `invariant()` call so that `JSON.stringify()`
+  // only runs when it actually fails: arguments are evaluated eagerly, and
+  // relying on a build transform to strip them would make this hot path slow
+  // wherever that transform is not applied.
+  if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+    invariant(
+      false,
+      'RelayModernSelector: Expected value for fragment `%s` to be an object, got ' +
+        '`%s`.',
+      fragment.name,
+      JSON.stringify(item),
+    );
+  }
   const dataID = item[ID_KEY];
   const fragments = item[FRAGMENTS_KEY];
   const mixedOwner = item[FRAGMENT_OWNER_KEY];
-  const mixedClientEdgeTraversalPath = item[CLIENT_EDGE_TRAVERSAL_PATH];
+  const mixedParentClientEdge = item[PARENT_CLIENT_EDGE];
   if (
     typeof dataID === 'string' &&
     typeof fragments === 'object' &&
@@ -87,12 +93,11 @@ function getSingularSelector(
     fragments[fragment.name] !== null &&
     typeof mixedOwner === 'object' &&
     mixedOwner !== null &&
-    (mixedClientEdgeTraversalPath == null ||
-      Array.isArray(mixedClientEdgeTraversalPath))
+    (mixedParentClientEdge == null || typeof mixedParentClientEdge === 'object')
   ) {
     const owner: RequestDescriptor = mixedOwner as $FlowFixMe;
-    const clientEdgeTraversalPath: ?ClientEdgeTraversalPath =
-      mixedClientEdgeTraversalPath as $FlowFixMe;
+    const parentClientEdge: ?ClientEdgeTraversalInfo =
+      mixedParentClientEdge as $FlowFixMe;
 
     const argumentVariables = fragments[fragment.name];
     const fragmentVariables = getFragmentVariables(
@@ -112,7 +117,7 @@ function getSingularSelector(
       fragmentVariables,
       owner,
       isWithinUnmatchedTypeRefinement,
-      clientEdgeTraversalPath,
+      parentClientEdge,
     );
   }
 
@@ -173,24 +178,30 @@ function getSelector(
   if (item == null) {
     return item;
   } else if (fragment.metadata && fragment.metadata.plural === true) {
-    invariant(
-      Array.isArray(item),
-      'RelayModernSelector: Expected value for fragment `%s` to be an array, got `%s`. ' +
-        'Remove `@relay(plural: true)` from fragment `%s` to allow the prop to be an object.',
-      fragment.name,
-      JSON.stringify(item),
-      fragment.name,
-    );
+    // As in `getSingularSelector()`, the checks stay outside of `invariant()` so
+    // that valid inputs never pay for `JSON.stringify()`.
+    if (!Array.isArray(item)) {
+      invariant(
+        false,
+        'RelayModernSelector: Expected value for fragment `%s` to be an array, got `%s`. ' +
+          'Remove `@relay(plural: true)` from fragment `%s` to allow the prop to be an object.',
+        fragment.name,
+        JSON.stringify(item),
+        fragment.name,
+      );
+    }
     return getPluralSelector(fragment, item);
   } else {
-    invariant(
-      !Array.isArray(item),
-      'RelayModernSelector: Expected value for fragment `%s` to be an object, got `%s`. ' +
-        'Add `@relay(plural: true)` to fragment `%s` to allow the prop to be an array of items.',
-      fragment.name,
-      JSON.stringify(item),
-      fragment.name,
-    );
+    if (Array.isArray(item)) {
+      invariant(
+        false,
+        'RelayModernSelector: Expected value for fragment `%s` to be an object, got `%s`. ' +
+          'Add `@relay(plural: true)` to fragment `%s` to allow the prop to be an array of items.',
+        fragment.name,
+        JSON.stringify(item),
+        fragment.name,
+      );
+    }
     return getSingularSelector(fragment, item);
   }
 }
@@ -209,7 +220,7 @@ function getSelectorsFromObject(
   fragments: {[key: string]: ReaderFragment, ...},
   object: {[key: string]: unknown, ...},
 ): {[key: string]: ?ReaderSelector, ...} {
-  const selectors: {[string]: ?ReaderSelector} = {};
+  const selectors: {[key: string]: ?ReaderSelector} = {};
   for (const key in fragments) {
     if (fragments.hasOwnProperty(key)) {
       const fragment = fragments[key];
@@ -233,7 +244,7 @@ function getDataIDsFromObject(
   fragments: {[key: string]: ReaderFragment, ...},
   object: {[key: string]: unknown, ...},
 ): {[key: string]: ?(DataID | Array<DataID>), ...} {
-  const ids: {[string]: ?(DataID | Array<DataID>)} = {};
+  const ids: {[key: string]: ?(DataID | Array<DataID>)} = {};
   for (const key in fragments) {
     if (fragments.hasOwnProperty(key)) {
       const fragment = fragments[key];
@@ -417,9 +428,9 @@ function areEqualSingularSelectors(
     areEqualOwners(thisSelector.owner, thatSelector.owner) &&
     thisSelector.isWithinUnmatchedTypeRefinement ===
       thatSelector.isWithinUnmatchedTypeRefinement &&
-    areEqualClientEdgeTraversalPaths(
-      thisSelector.clientEdgeTraversalPath,
-      thatSelector.clientEdgeTraversalPath,
+    areEqualParentClientEdges(
+      thisSelector.parentClientEdge,
+      thatSelector.parentClientEdge,
     )
   );
 }
@@ -442,37 +453,20 @@ function areEqualOwners(
   }
 }
 
-function areEqualClientEdgeTraversalPaths(
-  thisPath: ClientEdgeTraversalPath | null,
-  thatPath: ClientEdgeTraversalPath | null,
+function areEqualParentClientEdges(
+  thisEdge: ClientEdgeTraversalInfo | null,
+  thatEdge: ClientEdgeTraversalInfo | null,
 ): boolean {
-  if (thisPath === thatPath) {
+  if (thisEdge === thatEdge) {
     return true;
   }
-  if (
-    thisPath == null ||
-    thatPath == null ||
-    thisPath.length !== thatPath.length
-  ) {
+  if (thisEdge == null || thatEdge == null) {
     return false;
   }
-  let idx = thisPath.length;
-  while (idx--) {
-    const a = thisPath[idx];
-    const b = thatPath[idx];
-    if (a === b) {
-      continue;
-    }
-    if (
-      a == null ||
-      b == null ||
-      a.clientEdgeDestinationID !== b.clientEdgeDestinationID ||
-      a.readerClientEdge !== b.readerClientEdge
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return (
+    thisEdge.clientEdgeDestinationID === thatEdge.clientEdgeDestinationID &&
+    thisEdge.readerClientEdge === thatEdge.readerClientEdge
+  );
 }
 
 /**
@@ -516,10 +510,10 @@ function createReaderSelector(
   variables: Variables,
   request: RequestDescriptor,
   isWithinUnmatchedTypeRefinement: boolean = false,
-  clientEdgeTraversalPath: ?ClientEdgeTraversalPath,
+  parentClientEdge: ?ClientEdgeTraversalInfo,
 ): SingularReaderSelector {
   return {
-    clientEdgeTraversalPath: clientEdgeTraversalPath ?? null,
+    parentClientEdge: parentClientEdge ?? null,
     dataID,
     isWithinUnmatchedTypeRefinement,
     kind: 'SingularReaderSelector',

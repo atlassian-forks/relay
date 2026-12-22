@@ -12,21 +12,25 @@ directive @credentials(
   token: String
 ) on FIELD
 
-directive @live_query(polling_interval: Int, config_id: String) on QUERY
+directive @live_query(config_id: String) on QUERY
 
 directive @client_polling(interval: Int) on QUERY
 
 directive @live on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
 
+directive @live_fragment on FRAGMENT_DEFINITION
+
 directive @customDirective(level: Int!) on FIELD | FRAGMENT_SPREAD
 
 directive @fixme_fat_interface on FIELD
 
-directive @configurable on VARIABLE_DEFINITION
+directive @configurable on VARIABLE_DEFINITION | FRAGMENT_VARIABLE_DEFINITION
 
 directive @_auto_hoisted on VARIABLE_DEFINITION
 
-directive @fb_actor_change on FIELD
+directive @fragment_variable on FRAGMENT_VARIABLE_DEFINITION
+
+directive @operation_variable on VARIABLE_DEFINITION
 
 directive @defer(
   label: String!
@@ -42,7 +46,10 @@ directive @stream(
 
 directive @fetchable(field_name: String!) on OBJECT
 
+directive @vulture(name: String!) on QUERY | FRAGMENT_DEFINITION
+
 type Query {
+  bicycle: Bicycle
   checkinSearchQuery(query: CheckinSearchInput): CheckinSearchResult
   defaultSettings: Settings
   route(waypoints: [WayPoint!]!): Route
@@ -138,6 +145,7 @@ type Mutation {
   ): ViewerNotificationsUpdateAllSeenStateResponsePayload
   setLocation(input: LocationInput): setLocationResponsePayload
   setName(name: String!): User
+  setCommentBody(commentID: ID!, body: CommentBodyInput): Comment
 }
 
 type Subscription {
@@ -157,6 +165,11 @@ input ActorNameChangeInput {
 
 input ApplicationRequestDeleteAllInput {
   deletedRequestIds: [ID]
+}
+
+input CommentBodyInput @oneOf {
+  plain: String
+  markdown: String
 }
 
 input CommentCreateInput {
@@ -250,6 +263,11 @@ type PlainCommentBody {
 
 type MarkdownCommentBody {
   text: Text
+}
+
+type Bicycle implements Node {
+  id: ID!
+  wheels: Int
 }
 
 union CommentBody = PlainCommentBody | MarkdownCommentBody
@@ -977,7 +995,8 @@ type ImplementsImplementsUserNameRenderable implements ImplementsUserNameRendera
   name: String
 }
 
-type ImplementsImplementsUserNameRenderableAndUserNameRenderable implements ImplementsUserNameRenderable & UserNameRenderable {
+type ImplementsImplementsUserNameRenderableAndUserNameRenderable implements ImplementsUserNameRenderable &
+  UserNameRenderable {
   name: String
 }
 
@@ -985,7 +1004,11 @@ input ProfilePictureOptions {
   newName: String
 }
 
-type User implements Named & Node & Actor & HasJsField & AllConcreteTypesImplementNode {
+type User implements Named &
+  Node &
+  Actor &
+  HasJsField &
+  AllConcreteTypesImplementNode {
   actor: Actor
   actors: [Actor]
   actorCount: Int
@@ -1215,4 +1238,17 @@ type Portrayal {
 type FetchableType implements Node @fetchable(field_name: "fetch_id") {
   id: ID!
   fetch_id: ID!
+}
+
+# Interface with a linked field returning an abstract type (Actor).
+# Used to test raw response type generation when the same field is selected both
+# directly on a concrete type (returning User, concrete) and via this interface
+# (returning Actor, abstract). This creates the field-covariance scenario needed
+# to verify that node_selections key normalization prevents spurious union arms.
+interface NodeWithLinkedActor {
+  linked_actor: Actor
+}
+
+extend type User implements NodeWithLinkedActor {
+  linked_actor: User
 }

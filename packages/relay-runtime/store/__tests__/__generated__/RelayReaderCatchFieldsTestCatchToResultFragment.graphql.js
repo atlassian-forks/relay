@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<1734d51c04fd09cd792589bb2f074fe0>>
+ * @generated SignedSource<<1333d78492e195299f69483d7d4bf5f7>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,15 +19,15 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType, Result } from "relay-runtime";
 declare export opaque type RelayReaderCatchFieldsTestCatchToResultFragment$fragmentType: FragmentType;
-export type RelayReaderCatchFieldsTestCatchToResultFragment$data = Result<{|
-  +me: ?{|
-    +firstName: ?string,
-  |},
-  +$fragmentType: RelayReaderCatchFieldsTestCatchToResultFragment$fragmentType,
-|}, unknown>;
+export type RelayReaderCatchFieldsTestCatchToResultFragment$data = Result<{
+  readonly me: ?{
+    readonly firstName: ?string,
+  },
+  readonly $fragmentType: RelayReaderCatchFieldsTestCatchToResultFragment$fragmentType,
+}, unknown>;
 export type RelayReaderCatchFieldsTestCatchToResultFragment$key = {
-  +$data?: RelayReaderCatchFieldsTestCatchToResultFragment$data,
-  +$fragmentSpreads: RelayReaderCatchFieldsTestCatchToResultFragment$fragmentType,
+  readonly $data?: RelayReaderCatchFieldsTestCatchToResultFragment$data,
+  readonly $fragmentSpreads: RelayReaderCatchFieldsTestCatchToResultFragment$fragmentType,
   ...
 };
 */
@@ -65,10 +64,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "c406541b28b1130c58b7f418fafd8a9d";
+  (node/*:: as any*/).hash = "c406541b28b1130c58b7f418fafd8a9d";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   RelayReaderCatchFieldsTestCatchToResultFragment$fragmentType,
   RelayReaderCatchFieldsTestCatchToResultFragment$data,
 >*/);

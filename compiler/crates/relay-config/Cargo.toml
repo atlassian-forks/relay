@@ -11,12 +11,12 @@ license = "MIT"
 [dependencies]
 common = { path = "../common" }
 fnv = "1.0"
-globset = { version = "0.4.13", features = ["serde1"] }
-indexmap = { version = "2.9.0", features = ["arbitrary", "rayon", "serde"] }
+globset = { version = "0.4.21", features = ["serde1"] }
+indexmap = { version = "2.14.2", features = ["arbitrary", "rayon", "serde"] }
 intern = { path = "../intern" }
 pathdiff = "0.2"
-regex = "1.12.2"
-schemars = { version = "1.1.0", features = ["indexmap2"] }
-serde = { version = "1.0.219", features = ["derive", "rc"] }
-serde_json = { version = "1.0.140", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
-strum = { version = "0.27.1", features = ["derive"] }
+regex = "1.13.1"
+schemars = { version = "1.2.3", features = ["indexmap2"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "1.0.154", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
+strum = { version = "0.28.0", features = ["derive"] }

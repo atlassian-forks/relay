@@ -37,8 +37,8 @@ const {
 
 const {
   ACTOR_CHANGE,
-  CLIENT_COMPONENT,
   CLIENT_EDGE_TO_CLIENT_OBJECT,
+  CLIENT_EDGE_TO_SERVER_OBJECT,
   CLIENT_EXTENSION,
   CONDITION,
   CONNECTION,
@@ -48,8 +48,8 @@ const {
   LINKED_FIELD,
   LINKED_HANDLE,
   MODULE_IMPORT,
-  RELAY_RESOLVER,
   RELAY_LIVE_RESOLVER,
+  RELAY_RESOLVER,
   SCALAR_FIELD,
   SCALAR_HANDLE,
   STREAM,
@@ -63,33 +63,33 @@ type ValueResolver = (
   defaultValue?: unknown,
 ) => unknown;
 type Traversable = {
-  +selections: ReadonlyArray<NormalizationSelection>,
-  +typeName: ?string,
-  +isAbstractType: ?boolean,
-  +name: ?string,
-  +alias: ?string,
-  +args: ?{[string]: unknown, ...},
+  readonly selections: ReadonlyArray<NormalizationSelection>,
+  readonly typeName: ?string,
+  readonly isAbstractType: ?boolean,
+  readonly name: ?string,
+  readonly alias: ?string,
+  readonly args: ?{[key: string]: unknown, ...},
 };
-type MockData = {[string]: unknown, ...};
+type MockData = {[key: string]: unknown, ...};
 export type MockResolverContext = {
-  +parentType: ?string,
-  +name: ?string,
-  +alias: ?string,
-  +path: ?ReadonlyArray<string>,
-  +args: ?{[string]: unknown, ...},
+  readonly parentType: ?string,
+  readonly name: ?string,
+  readonly alias: ?string,
+  readonly path: ?ReadonlyArray<string>,
+  readonly args: ?{[key: string]: unknown, ...},
 };
 type MockResolver = (
   context: MockResolverContext,
   generateId: () => number,
 ) => unknown;
-export type MockResolvers = {+[typeName: string]: MockResolver, ...};
+export type MockResolvers = {readonly [typeName: string]: MockResolver, ...};
 
 type SelectionMetadata = {
   [selectionPath: string]: {
-    +type: string,
-    +plural: boolean,
-    +nullable: boolean,
-    +enumValues: ReadonlyArray<string> | null,
+    readonly type: string,
+    readonly plural: boolean,
+    readonly nullable: boolean,
+    readonly enumValues: ReadonlyArray<string> | null,
   },
   ...
 };
@@ -188,11 +188,11 @@ class RelayMockPayloadGenerator {
   _deferredPayloads: Array<GraphQLResponseWithData>;
 
   constructor(options: {
-    +variables: Variables,
-    +mockResolvers: MockResolvers | null,
-    +selectionMetadata: SelectionMetadata | null,
-    +mockClientData: ?boolean,
-    +generateDeferredPayload: ?boolean,
+    readonly variables: Variables,
+    readonly mockResolvers: MockResolvers | null,
+    readonly selectionMetadata: SelectionMetadata | null,
+    readonly mockClientData: ?boolean,
+    readonly generateDeferredPayload: ?boolean,
   }) {
     this._variables = options.variables;
     this._mockResolvers = {
@@ -277,7 +277,6 @@ class RelayMockPayloadGenerator {
           );
           break;
         }
-        // $FlowFixMe[incompatible-type]
         /* $FlowFixMe[invalid-compare] Error discovered during Constant
          * Condition roll out. See https://fburl.com/workplace/4oq3zi07. */
         case CONNECTION: {
@@ -355,17 +354,6 @@ class RelayMockPayloadGenerator {
           break;
         }
 
-        case CLIENT_COMPONENT: {
-          mockData = this._traverseSelections(
-            selection.fragment.selections,
-            typeName,
-            isAbstractType,
-            path,
-            mockData,
-            defaultValues,
-          );
-          break;
-        }
         case FRAGMENT_SPREAD: {
           const prevVariables = this._variables;
           this._variables = __internal.getLocalVariables(
@@ -579,6 +567,7 @@ class RelayMockPayloadGenerator {
           }
           break;
         case CLIENT_EDGE_TO_CLIENT_OBJECT:
+        case CLIENT_EDGE_TO_SERVER_OBJECT:
           mockData = this._traverseSelections(
             [selection.backingField],
             typeName,
@@ -668,7 +657,7 @@ class RelayMockPayloadGenerator {
     mockData: ?MockData,
     defaultValues: ?MockData,
   ): MockData {
-    const data = mockData ?? ({} as {[string]: unknown});
+    const data = mockData ?? ({} as {[key: string]: unknown});
     const applicationName = field.alias ?? field.name;
     if (data.hasOwnProperty(applicationName) && field.name !== TYPENAME_KEY) {
       return data;
@@ -716,7 +705,8 @@ class RelayMockPayloadGenerator {
     if (value === undefined) {
       // Get basic type information: type of the field (Int, Float, String, etc..)
       // And check if it's a plural type
-      const defaultValue = enumValues != null ? enumValues[0] : undefined;
+      const defaultValue =
+        enumValues != null ? (plural ? enumValues : enumValues[0]) : undefined;
 
       value = this._resolveValue(
         // If we don't have schema let's assume that fields with name (id, __id)
@@ -807,6 +797,14 @@ class RelayMockPayloadGenerator {
       if (fieldDefaultValue === null) {
         return null;
       }
+      // `fieldPath` above already indexes plural fields by `index`; the prior
+      // data must be indexed the same way, or the whole array is passed as each
+      // element's previous value and the list double-nests (`[[item]]`).
+      const prevFieldData = field.plural
+        ? index != null && Array.isArray(data[applicationName])
+          ? data[applicationName][index]
+          : null
+        : data[applicationName];
       return this._traverse(
         {
           selections: field.selections,
@@ -817,9 +815,9 @@ class RelayMockPayloadGenerator {
           args,
         },
         fieldPath,
-        typeof data[applicationName] === 'object'
+        typeof prevFieldData === 'object' && prevFieldData !== null
           ? // $FlowFixMe[incompatible-variance]
-            data[applicationName]
+            prevFieldData
           : null,
         // $FlowFixMe[incompatible-type]
         fieldDefaultValue,
@@ -858,7 +856,7 @@ class RelayMockPayloadGenerator {
     fieldName: ?string,
     fieldAlias: ?string,
     path: ReadonlyArray<string>,
-    args: ?{[string]: unknown, ...},
+    args: ?{[key: string]: unknown, ...},
   ): ?MockData {
     let data;
     if (typeName != null && this._mockResolvers[typeName] != null) {
@@ -883,8 +881,8 @@ class RelayMockPayloadGenerator {
   /**
    * Get object with variables for field
    */
-  _getFieldArgs(field: NormalizationField): {[string]: unknown, ...} {
-    const args: {[string]: unknown} = {};
+  _getFieldArgs(field: NormalizationField): {[key: string]: unknown, ...} {
+    const args: {[key: string]: unknown} = {};
     if (field.args != null) {
       field.args.forEach(arg => {
         args[arg.name] = this._getArgValue(arg);
@@ -900,7 +898,7 @@ class RelayMockPayloadGenerator {
       case 'Variable':
         return this._getVariableValue(arg.variableName);
       case 'ObjectValue': {
-        const value: {[string]: unknown} = {};
+        const value: {[key: string]: unknown} = {};
         arg.fields.forEach(field => {
           value[field.name] = this._getArgValue(field);
         });
@@ -924,10 +922,10 @@ class RelayMockPayloadGenerator {
     typeName: ?string,
     selectionPath: ReadonlyArray<string>,
   ): {
-    +type: string,
-    +plural: boolean,
-    +enumValues: ReadonlyArray<string> | null,
-    +nullable: boolean,
+    readonly type: string,
+    readonly plural: boolean,
+    readonly enumValues: ReadonlyArray<string> | null,
+    readonly nullable: boolean,
   } {
     return (
       this._getTypeDetailsForPath(selectionPath) ?? {

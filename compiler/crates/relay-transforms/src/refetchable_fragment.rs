@@ -24,6 +24,7 @@ use common::Named;
 use common::NamedItem;
 use common::WithLocation;
 use fetchable_query_generator::FETCHABLE_QUERY_GENERATOR;
+use fnv::FnvHashMap;
 use graphql_ir::Directive;
 use graphql_ir::FragmentDefinition;
 use graphql_ir::FragmentDefinitionName;
@@ -39,6 +40,7 @@ use node_query_generator::NODE_QUERY_GENERATOR;
 use query_query_generator::QUERY_QUERY_GENERATOR;
 use relay_config::ProjectConfig;
 use relay_config::SchemaConfig;
+use relay_schema::client_implementors::has_client_implementors;
 use schema::SDLSchema;
 use schema::Schema;
 pub use utils::CONSTANTS;
@@ -137,7 +139,10 @@ type ExistingRefetchOperations = StringKeyMap<WithLocation<FragmentDefinitionNam
 pub struct RefetchableFragment<'program, 'pc> {
     connection_constants: ConnectionConstants,
     existing_refetch_operations: ExistingRefetchOperations,
+    // O(1) operation-name lookup to avoid per-fragment linear scans.
+    existing_operations: FnvHashMap<OperationDefinitionName, &'program Arc<OperationDefinition>>,
     for_typegen: bool,
+    infer_variables_visitor: InferVariablesVisitor<'program>,
     program: &'program Program,
     project_config: &'pc ProjectConfig,
 }
@@ -148,10 +153,13 @@ impl<'program, 'pc> RefetchableFragment<'program, 'pc> {
         project_config: &'pc ProjectConfig,
         for_typegen: bool,
     ) -> Self {
+        let existing_operations = program.operations().map(|op| (op.name.item, op)).collect();
         RefetchableFragment {
             connection_constants: Default::default(),
             existing_refetch_operations: Default::default(),
+            existing_operations,
             for_typegen,
+            infer_variables_visitor: InferVariablesVisitor::new(program),
             program,
             project_config,
         }
@@ -162,10 +170,12 @@ impl<'program, 'pc> RefetchableFragment<'program, 'pc> {
         fragment: &Arc<FragmentDefinition>,
     ) -> DiagnosticsResult<Option<(RefetchableDirective, RefetchRoot)>> {
         let refetchable_directive = fragment.directives.named(*REFETCHABLE_NAME);
-        if refetchable_directive.is_some() && self.program.schema.query_type().is_none() {
+        if let Some(directive) = refetchable_directive
+            && self.program.schema.query_type().is_none()
+        {
             return Err(vec![Diagnostic::error(
                 "Unable to use @refetchable directive. The `Query` type is not defined on the schema.",
-                refetchable_directive.unwrap().name.location,
+                directive.name.location,
             )]);
         }
 
@@ -184,12 +194,49 @@ impl<'program, 'pc> RefetchableFragment<'program, 'pc> {
         fragment: &Arc<FragmentDefinition>,
         directive: &Directive,
     ) -> DiagnosticsResult<(RefetchableDirective, RefetchRoot)> {
+        self.transform_refetch_fragment_with_refetchable_directive_impl(fragment, directive, None)
+    }
+
+    /// Like `transform_refetch_fragment_with_refetchable_directive`, but allows
+    /// the caller to provide a custom error to use when no query generator
+    /// matches the fragment's type. This is used by client edges where the
+    /// `@refetchable` is an implementation detail and the default error message
+    /// would reference internal concepts the user never wrote.
+    pub fn transform_refetch_fragment_with_refetchable_directive_and_custom_error(
+        &mut self,
+        fragment: &Arc<FragmentDefinition>,
+        directive: &Directive,
+        unsupported_type_error: Vec<Diagnostic>,
+    ) -> DiagnosticsResult<(RefetchableDirective, RefetchRoot)> {
+        self.transform_refetch_fragment_with_refetchable_directive_impl(
+            fragment,
+            directive,
+            Some(unsupported_type_error),
+        )
+    }
+
+    fn transform_refetch_fragment_with_refetchable_directive_impl(
+        &mut self,
+        fragment: &Arc<FragmentDefinition>,
+        directive: &Directive,
+        unsupported_type_error: Option<Vec<Diagnostic>>,
+    ) -> DiagnosticsResult<(RefetchableDirective, RefetchRoot)> {
         let refetchable_directive =
             RefetchableDirective::from_directive(&self.program.schema, directive)?;
+        if has_client_implementors(&self.program.schema, fragment.type_condition) {
+            return Err(vec![Diagnostic::error(
+                ValidationMessage::RefetchableFragmentOnTypeWithClientImplementors {
+                    fragment_name: fragment.name.item,
+                    type_name: self.program.schema.get_type_name(fragment.type_condition),
+                },
+                fragment.name.location,
+            )]);
+        }
         self.validate_sibling_directives(fragment)?;
         self.validate_refetch_name(fragment, &refetchable_directive)?;
-        let variables_map =
-            InferVariablesVisitor::new(self.program).infer_fragment_variables(fragment);
+        let variables_map = self
+            .infer_variables_visitor
+            .infer_fragment_variables(fragment);
 
         let generators = get_query_generators(&refetchable_directive, self.project_config);
 
@@ -207,18 +254,22 @@ impl<'program, 'pc> RefetchableFragment<'program, 'pc> {
                 return Ok((refetchable_directive, refetch_root));
             }
         }
-        let mut descriptions = String::new();
-        for generator in generators.iter() {
-            writeln!(descriptions, " - {}", generator.description).unwrap();
+        if let Some(error) = unsupported_type_error {
+            Err(error)
+        } else {
+            let mut descriptions = String::new();
+            for generator in generators.iter() {
+                writeln!(descriptions, " - {}", generator.description).unwrap();
+            }
+            descriptions.pop();
+            Err(vec![Diagnostic::error(
+                ValidationMessage::UnsupportedRefetchableFragment {
+                    fragment_name: fragment.name.item,
+                    descriptions,
+                },
+                fragment.name.location,
+            )])
         }
-        descriptions.pop();
-        Err(vec![Diagnostic::error(
-            ValidationMessage::UnsupportedRefetchableFragment {
-                fragment_name: fragment.name.item,
-                descriptions,
-            },
-            fragment.name.location,
-        )])
     }
 
     fn validate_sibling_directives(
@@ -272,8 +323,9 @@ impl<'program, 'pc> RefetchableFragment<'program, 'pc> {
 
         // check for conflict with operations
         if let Some(existing_query) = self
-            .program
-            .operation(refetchable_directive.query_name.item)
+            .existing_operations
+            .get(&refetchable_directive.query_name.item)
+            .copied()
         {
             return Err(vec![
                 Diagnostic::error(

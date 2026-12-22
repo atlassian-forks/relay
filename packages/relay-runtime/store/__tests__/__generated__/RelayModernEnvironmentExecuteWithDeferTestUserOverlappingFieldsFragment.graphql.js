@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<08827e63955ac963705f0636546795e6>>
+ * @generated SignedSource<<03e112780d9eec9aec3aa807f5574838>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,14 +19,14 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$fragmentType: FragmentType;
-export type RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$data = {|
-  +alternate_name: ?string,
-  +name: ?string,
-  +$fragmentType: RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$fragmentType,
-|};
+export type RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$data = {
+  readonly alternate_name: ?string,
+  readonly name: ?string,
+  readonly $fragmentType: RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$fragmentType,
+};
 export type RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$key = {
-  +$data?: RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$data,
-  +$fragmentSpreads: RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$fragmentType,
+  readonly $data?: RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$data,
+  readonly $fragmentSpreads: RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$fragmentType,
   ...
 };
 */
@@ -58,10 +57,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "4b79bfcf55bae011316837b3e3b79a6c";
+  (node/*:: as any*/).hash = "4b79bfcf55bae011316837b3e3b79a6c";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$fragmentType,
   RelayModernEnvironmentExecuteWithDeferTestUserOverlappingFieldsFragment$data,
 >*/);

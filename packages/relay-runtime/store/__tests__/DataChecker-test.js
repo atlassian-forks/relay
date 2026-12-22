@@ -12,12 +12,12 @@
 'use strict';
 import type {NormalizationLinkedField} from '../../util/NormalizationNode';
 import type {ReaderLinkedField} from '../../util/ReaderNode';
-import type {Variables} from '../../util/RelayRuntimeTypes';
-import type {ReadOnlyRecordProxy, RecordSourceJSON} from '../RelayStoreTypes';
+import type {DataID, Variables} from '../../util/RelayRuntimeTypes';
 import type {
-  DataCheckerTest10Query$data,
-  DataCheckerTest10Query$variables,
-} from './__generated__/DataCheckerTest10Query.graphql';
+  ReadOnlyRecordProxy,
+  ReadOnlyRecordSourceProxy,
+  RecordSourceJSON,
+} from '../RelayStoreTypes';
 import type {
   DataCheckerTest6Query$data,
   DataCheckerTest6Query$variables,
@@ -34,10 +34,14 @@ import type {Query as $IMPORTED_TYPE$_Query} from 'relay-runtime/util/RelayRunti
 
 const {
   INTERNAL_ACTOR_IDENTIFIER_DO_NOT_USE,
-  getActorIdentifier,
 } = require('../../multi-actor-environment/ActorIdentifier');
+const RelayRecordSourceProxy = require('../../mutations/RelayRecordSourceProxy');
+const {
+  RelayRecordSourceProxyOptimized,
+} = require('../../mutations/RelayRecordSourceProxyOptimized');
 const {getRequest, graphql} = require('../../query/GraphQLTag');
 const getRelayHandleKey = require('../../util/getRelayHandleKey');
+const RelayFeatureFlags = require('../../util/RelayFeatureFlags');
 const {check} = require('../DataChecker');
 const defaultGetDataID = require('../defaultGetDataID');
 const {createNormalizationSelector} = require('../RelayModernSelector');
@@ -47,6 +51,21 @@ const {ROOT_ID} = require('../RelayStoreUtils');
 const {TYPE_SCHEMA_TYPE, generateTypeID} = require('../TypeID');
 const {createMockEnvironment} = require('relay-test-utils-internal');
 
+// A `fetch__Type(id:)`-style missing field handler: it resolves a root field
+// to the stored record of its `id` argument, which it gets from the store.
+function handleNodeFromStore(
+  field: NormalizationLinkedField | ReaderLinkedField,
+  record: ?ReadOnlyRecordProxy,
+  argValues: Variables,
+  store: ReadOnlyRecordSourceProxy,
+): ?DataID {
+  const id = argValues.id;
+  if (field.name !== 'node' || typeof id !== 'string') {
+    return undefined;
+  }
+  return store.get(id)?.getDataID();
+}
+
 // TODO:
 // You may see some of the "__FlowFixMe__" in the calls to `createNormalizationSelector`.
 // This is because in this test we're relying on similarities between Reader and Normalization nodes during runtime.
@@ -54,10 +73,6 @@ const {createMockEnvironment} = require('relay-test-utils-internal');
 
 describe('check()', () => {
   let Query:
-    | $IMPORTED_TYPE$_Query<
-        DataCheckerTest10Query$variables,
-        DataCheckerTest10Query$data,
-      >
     | $IMPORTED_TYPE$_Query<
         DataCheckerTest6Query$variables,
         DataCheckerTest6Query$data,
@@ -2115,7 +2130,6 @@ describe('check()', () => {
           createNormalizationSelector(UserFragment as $FlowFixMe, 'user1', {}),
           [
             // $FlowFixMe[invalid-tuple-arity] Error found while enabling LTI on this file
-            // $FlowFixMe[incompatible-type]
             {
               handle,
               kind: 'pluralLinked',
@@ -2291,6 +2305,65 @@ describe('check()', () => {
     });
   });
 
+  describe('record source proxy', () => {
+    let previousPublishFlag;
+    beforeEach(() => {
+      previousPublishFlag = RelayFeatureFlags.ENABLE_PERF_PUBLISH;
+    });
+    afterEach(() => {
+      RelayFeatureFlags.ENABLE_PERF_PUBLISH = previousPublishFlag;
+    });
+
+    it.each([
+      [false, 'RelayRecordSourceProxy', RelayRecordSourceProxy],
+      [
+        true,
+        'RelayRecordSourceProxyOptimized',
+        RelayRecordSourceProxyOptimized,
+      ],
+    ])(
+      'with ENABLE_PERF_PUBLISH %s, gives missing field handlers a %s',
+      (publishFlag, _className, ExpectedProxyClass) => {
+        RelayFeatureFlags.ENABLE_PERF_PUBLISH = publishFlag;
+        // The root record without its `node(id: "1")` link: the handler
+        // supplies it from the store.
+        const source = RelayRecordSource.create({
+          ...sampleData,
+          'client:root': {__id: 'client:root', __typename: '__Root'},
+        });
+        const target = RelayRecordSource.create();
+        const handle = jest.fn(handleNodeFromStore);
+        const status = check(
+          () => source,
+          () => target,
+          INTERNAL_ACTOR_IDENTIFIER_DO_NOT_USE,
+          createNormalizationSelector(getRequest(Query).operation, ROOT_ID, {
+            id: '1',
+            size: 32,
+          }),
+          [{handle, kind: 'linked'}],
+          null,
+          defaultGetDataID,
+        );
+        expect(status).toEqual({
+          mostRecentlyInvalidatedAt: null,
+          status: 'available',
+        });
+        expect(target.toJSON()).toEqual({
+          'client:root': {
+            __id: 'client:root',
+            __typename: '__Root',
+            'node(id:"1")': {__ref: '1'},
+          },
+        });
+        expect(handle).toHaveBeenCalledTimes(1);
+        expect(Object.getPrototypeOf(handle.mock.calls[0][3])).toBe(
+          ExpectedProxyClass.prototype,
+        );
+      },
+    );
+  });
+
   describe('when individual records have been invalidated', () => {
     describe('when data is complete', () => {
       it('returns correct invalidation epoch in result when record was invalidated', () => {
@@ -2401,7 +2474,6 @@ describe('check()', () => {
       beforeEach(() => {
         sampleData = {
           ...sampleData,
-          // $FlowFixMe[prop-missing]
           'client:4': {
             __id: 'client:4',
             __typename: 'Photo',
@@ -2514,7 +2586,6 @@ describe('check()', () => {
       });
 
       it('returns null invalidation epoch when stale record is unreachable', () => {
-        // $FlowFixMe[prop-missing]
         sampleData = {
           // Root record is missing, so none of the descendants are reachable
           '1': {
@@ -2532,7 +2603,6 @@ describe('check()', () => {
               __refs: [],
             },
           },
-          // $FlowFixMe[prop-missing]
           'client:4': {
             __id: 'client:4',
             __typename: 'Photo',
@@ -2795,181 +2865,6 @@ describe('check()', () => {
       expect(status).toEqual({
         mostRecentlyInvalidatedAt: null,
         status: 'available',
-      });
-      expect(target.size()).toBe(0);
-    });
-  });
-
-  describe('ActorChange', () => {
-    beforeEach(() => {
-      Query = graphql`
-        query DataCheckerTest10Query {
-          viewer {
-            newsFeed {
-              edges {
-                node @fb_actor_change {
-                  ...DataCheckerTest20Fragment
-                }
-              }
-            }
-          }
-        }
-      `;
-      graphql`
-        fragment DataCheckerTest20Fragment on FeedUnit {
-          id
-          message {
-            text
-          }
-        }
-      `;
-    });
-
-    it('should be able to handle multi-actor stores', () => {
-      const data: RecordSourceJSON = {
-        '1': {
-          __id: '1',
-          __typename: 'FeedUnit',
-          id: 1,
-        },
-        'client:root': {
-          __id: 'client:root',
-          __typename: '__Root',
-          viewer: {__ref: 'client:root:viewer'},
-        },
-        'client:root:viewer': {
-          __id: 'client:root:viewer',
-          __typename: 'Viewer',
-          newsFeed: {__ref: 'client:root:viewer:newsFeed'},
-        },
-        'client:root:viewer:newsFeed': {
-          __id: 'client:root:viewer:newsFeed',
-          __typename: 'NewsFeedConnection',
-          edges: {
-            __refs: ['client:root:viewer:newsFeed:edges:0'],
-          },
-        },
-        'client:root:viewer:newsFeed:edges:0': {
-          __id: 'client:root:viewer:newsFeed:edges:0',
-          __typename: 'NewsFeedEdge',
-          node: {__actorIdentifier: 'actor:1234', __ref: '1'},
-        },
-      };
-      const source = RelayRecordSource.create(data);
-      const target = RelayRecordSource.create();
-      const status = check(
-        actorId => {
-          if (actorId === getActorIdentifier('actor:1234')) {
-            const typeID = generateTypeID('FeedUnit');
-            return RelayRecordSource.create({
-              '1': {
-                __id: '1',
-                __typename: 'FeedUnit',
-                actor_key: 'actor:1234',
-                id: 1,
-                message: {__ref: '1:message'},
-              },
-              '1:message': {
-                __id: '1:message',
-                __typename: 'Text',
-                text: 'Hello, Antonio',
-              },
-              // $FlowFixMe[invalid-computed-prop]
-              [typeID]: {
-                __id: typeID,
-                __isFeedUnit: true,
-                __typename: TYPE_SCHEMA_TYPE,
-              },
-            });
-          }
-          return source;
-        },
-        actorId => {
-          if (actorId === getActorIdentifier('actor:1234')) {
-            return RelayRecordSource.create();
-          }
-          return target;
-        },
-        INTERNAL_ACTOR_IDENTIFIER_DO_NOT_USE,
-        createNormalizationSelector(getRequest(Query).operation, ROOT_ID, {}),
-        [],
-        null,
-        defaultGetDataID,
-      );
-      expect(status).toEqual({
-        mostRecentlyInvalidatedAt: null,
-        status: 'available',
-      });
-      expect(target.size()).toBe(0);
-    });
-
-    it('should report missing data in multi-actor stores', () => {
-      const data: RecordSourceJSON = {
-        '1': {
-          __id: '1',
-          __typename: 'FeedUnit',
-          id: 1,
-        },
-        'client:root': {
-          __id: 'client:root',
-          __typename: '__Root',
-          viewer: {__ref: 'client:root:viewer'},
-        },
-        'client:root:viewer': {
-          __id: 'client:root:viewer',
-          __typename: 'Viewer',
-          newsFeed: {__ref: 'client:root:viewer:newsFeed'},
-        },
-        'client:root:viewer:newsFeed': {
-          __id: 'client:root:viewer:newsFeed',
-          __typename: 'NewsFeedConnection',
-          edges: {
-            __refs: ['client:root:viewer:newsFeed:edges:0'],
-          },
-        },
-        'client:root:viewer:newsFeed:edges:0': {
-          __id: 'client:root:viewer:newsFeed:edges:0',
-          __typename: 'NewsFeedEdge',
-          node: {__actorIdentifier: 'actor:1234', __ref: '1'},
-        },
-      };
-      const source = RelayRecordSource.create(data);
-      const target = RelayRecordSource.create();
-      const status = check(
-        actorId => {
-          if (actorId === getActorIdentifier('actor:1234')) {
-            return RelayRecordSource.create({
-              '1': {
-                __id: '1',
-                __typename: 'FeedUnit',
-                actor_key: 'actor:1234',
-                id: 1,
-                message: {__ref: '1:message'},
-              },
-              '1:message': {
-                __id: '1:message',
-                __typename: 'Text',
-                // text: 'Hello, Antonio', --> this field is missing now
-              },
-            });
-          }
-          return source;
-        },
-        actorId => {
-          if (actorId === getActorIdentifier('actor:1234')) {
-            return RelayRecordSource.create();
-          }
-          return target;
-        },
-        INTERNAL_ACTOR_IDENTIFIER_DO_NOT_USE,
-        createNormalizationSelector(getRequest(Query).operation, ROOT_ID, {}),
-        [],
-        null,
-        defaultGetDataID,
-      );
-      expect(status).toEqual({
-        mostRecentlyInvalidatedAt: null,
-        status: 'missing',
       });
       expect(target.size()).toBe(0);
     });

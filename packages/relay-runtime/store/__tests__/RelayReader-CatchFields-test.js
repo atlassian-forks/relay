@@ -10,6 +10,7 @@
  */
 
 const {graphql} = require('../../query/GraphQLTag');
+const RelayFeatureFlags = require('../../util/RelayFeatureFlags');
 const {
   createOperationDescriptor,
 } = require('../RelayModernOperationDescriptor');
@@ -199,7 +200,7 @@ describe('RelayReader @catch', () => {
         errors: [
           {
             message:
-              "Relay: Missing @required value at path 'me.firstName' in 'RelayReaderCatchFieldsTestSiblingLogRequiredErrorQuery'.",
+              "Relay: Missing @required value at path 'me.firstName' in 'RelayReaderCatchFieldsTestSiblingLogRequiredErrorQuery': the server returned null.",
           },
         ],
       },
@@ -207,12 +208,16 @@ describe('RelayReader @catch', () => {
 
     expect(fieldErrors).toEqual([
       {
-        kind: 'missing_required_field.log',
+        fieldError: null,
         fieldPath: 'alsoMe.lastName',
+        fieldValue: null,
+        kind: 'missing_required_field.log',
         owner: 'RelayReaderCatchFieldsTestSiblingLogRequiredErrorQuery',
       },
       {
+        fieldError: null,
         fieldPath: 'me.firstName',
+        fieldValue: null,
         handled: true,
         kind: 'missing_required_field.throw',
         owner: 'RelayReaderCatchFieldsTestSiblingLogRequiredErrorQuery',
@@ -250,7 +255,9 @@ describe('RelayReader @catch', () => {
 
     expect(fieldErrors).toEqual([
       {
+        fieldError: null,
         fieldPath: 'me.firstName',
+        fieldValue: null,
         handled: true,
         kind: 'missing_required_field.throw',
         owner: 'RelayReaderCatchFieldsTestRequiredCatchToNullErrorQuery',
@@ -581,6 +588,157 @@ describe('RelayReader @catch', () => {
     ]);
   });
 
+  it('@catch(to: RESULT) on aliased inline fragment with field error returns error', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      '1': {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        lastName: null,
+        __errors: {
+          lastName: [
+            {
+              message: 'There was an error!',
+              path: ['me', 'lastName'],
+            },
+          ],
+        },
+      },
+    });
+
+    const FooQuery = graphql`
+      query RelayReaderCatchFieldsTestCatchErrorInAliasedInlineFragmentToResultQuery {
+        me {
+          ... @catch(to: RESULT) @alias(as: "myAlias") {
+            lastName
+          }
+        }
+      }
+    `;
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = read(source, operation.fragment, null);
+    expect(data).toEqual({
+      me: {
+        myAlias: {
+          ok: false,
+          errors: [
+            {
+              path: ['me', 'lastName'],
+            },
+          ],
+        },
+      },
+    });
+
+    expect(fieldErrors).toEqual([
+      {
+        error: {message: 'There was an error!', path: ['me', 'lastName']},
+        fieldPath: 'me.lastName',
+        handled: true,
+        kind: 'relay_field_payload.error',
+        owner:
+          'RelayReaderCatchFieldsTestCatchErrorInAliasedInlineFragmentToResultQuery',
+        shouldThrow: false,
+      },
+    ]);
+  });
+
+  it('@catch(to: NULL) on aliased inline fragment with field error returns null', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      '1': {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        lastName: null,
+        __errors: {
+          lastName: [
+            {
+              message: 'There was an error!',
+              path: ['me', 'lastName'],
+            },
+          ],
+        },
+      },
+    });
+
+    const FooQuery = graphql`
+      query RelayReaderCatchFieldsTestCatchErrorInAliasedInlineFragmentToNullQuery {
+        me {
+          ... @catch(to: NULL) @alias(as: "myAlias") {
+            lastName
+          }
+        }
+      }
+    `;
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = read(source, operation.fragment, null);
+    expect(data).toEqual({
+      me: {myAlias: null},
+    });
+
+    expect(fieldErrors).toEqual([
+      {
+        error: {message: 'There was an error!', path: ['me', 'lastName']},
+        fieldPath: 'me.lastName',
+        handled: true,
+        kind: 'relay_field_payload.error',
+        owner:
+          'RelayReaderCatchFieldsTestCatchErrorInAliasedInlineFragmentToNullQuery',
+        shouldThrow: false,
+      },
+    ]);
+  });
+
+  it('@catch(to: RESULT) on aliased inline fragment with no error returns ok result', () => {
+    const source = RelayRecordSource.create({
+      'client:root': {
+        __id: 'client:root',
+        __typename: '__Root',
+        me: {__ref: '1'},
+      },
+      '1': {
+        __id: '1',
+        id: '1',
+        __typename: 'User',
+        lastName: 'Big Bird',
+      },
+    });
+
+    const FooQuery = graphql`
+      query RelayReaderCatchFieldsTestCatchOkInAliasedInlineFragmentToResultQuery {
+        me {
+          ... @catch(to: RESULT) @alias(as: "myAlias") {
+            lastName
+          }
+        }
+      }
+    `;
+    const operation = createOperationDescriptor(FooQuery, {});
+    const {data, fieldErrors} = read(source, operation.fragment, null);
+    expect(data).toEqual({
+      me: {
+        myAlias: {
+          ok: true,
+          value: {
+            lastName: 'Big Bird',
+          },
+        },
+      },
+    });
+
+    expect(fieldErrors).toBeNull();
+  });
+
   it('if scalar has catch to RESULT - but no error, response should reflect', () => {
     const source = RelayRecordSource.create({
       'client:root': {
@@ -737,7 +895,7 @@ describe('RelayReader @catch', () => {
         errors: [
           {
             message:
-              "Relay: Missing @required value at path 'me.lastName' in 'RelayReaderCatchFieldsTest02Query'.",
+              "Relay: Missing @required value at path 'me.lastName' in 'RelayReaderCatchFieldsTest02Query': the server returned null.",
           },
         ],
         ok: false,
@@ -746,11 +904,132 @@ describe('RelayReader @catch', () => {
 
     expect(fieldErrors).toEqual([
       {
+        fieldError: null,
         fieldPath: 'me.lastName',
+        fieldValue: null,
         handled: true,
         kind: 'missing_required_field.throw',
         owner: 'RelayReaderCatchFieldsTest02Query',
       },
     ]);
   });
+
+  describe('with ENABLE_CATCH_IGNORE_HANDLED_FIELD_ERRORS', () => {
+    beforeEach(() => {
+      RelayFeatureFlags.ENABLE_CATCH_IGNORE_HANDLED_FIELD_ERRORS = true;
+    });
+    afterEach(() => {
+      RelayFeatureFlags.ENABLE_CATCH_IGNORE_HANDLED_FIELD_ERRORS = false;
+    });
+
+    it('nested @catch(to: RESULT): server error on inner field should be handled by the inner @catch, not bubble to the outer @catch', () => {
+      const source = RelayRecordSource.create({
+        'client:root': {
+          __id: 'client:root',
+          __typename: '__Root',
+          me: {__ref: '1'},
+        },
+        '1': {
+          __id: '1',
+          id: '1',
+          __typename: 'User',
+          lastName: null,
+          __errors: {
+            lastName: [
+              {
+                message: 'There was an error!',
+                path: ['me', 'lastName'],
+              },
+            ],
+          },
+        },
+      });
+
+      const FooQuery = graphql`
+        query RelayReaderCatchFieldsTestNestedResultQuery {
+          me @catch(to: RESULT) {
+            lastName @catch(to: RESULT)
+          }
+        }
+      `;
+      const operation = createOperationDescriptor(FooQuery, {id: '1'});
+      const {data, fieldErrors} = read(source, operation.fragment, null);
+      expect(data).toEqual({
+        me: {
+          ok: true,
+          value: {
+            lastName: {
+              ok: false,
+              errors: [
+                {
+                  path: ['me', 'lastName'],
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect(fieldErrors).toEqual([
+        {
+          error: {message: 'There was an error!', path: ['me', 'lastName']},
+          fieldPath: 'me.lastName',
+          handled: true,
+          kind: 'relay_field_payload.error',
+          owner: 'RelayReaderCatchFieldsTestNestedResultQuery',
+          shouldThrow: false,
+        },
+      ]);
+    });
+
+    it('nested @catch(to: NULL): server error on inner field should be nulled by the inner @catch, leaving the outer field intact', () => {
+      const source = RelayRecordSource.create({
+        'client:root': {
+          __id: 'client:root',
+          __typename: '__Root',
+          me: {__ref: '1'},
+        },
+        '1': {
+          __id: '1',
+          id: '1',
+          __typename: 'User',
+          lastName: null,
+          __errors: {
+            lastName: [
+              {
+                message: 'There was an error!',
+                path: ['me', 'lastName'],
+              },
+            ],
+          },
+        },
+      });
+
+      const FooQuery = graphql`
+        query RelayReaderCatchFieldsTestNestedNullQuery {
+          me @catch(to: NULL) {
+            lastName @catch(to: NULL)
+          }
+        }
+      `;
+      const operation = createOperationDescriptor(FooQuery, {id: '1'});
+      const {data, fieldErrors} = read(source, operation.fragment, null);
+      expect(data).toEqual({
+        me: {
+          lastName: null,
+        },
+      });
+
+      expect(fieldErrors).toEqual([
+        {
+          error: {message: 'There was an error!', path: ['me', 'lastName']},
+          fieldPath: 'me.lastName',
+          handled: true,
+          kind: 'relay_field_payload.error',
+          owner: 'RelayReaderCatchFieldsTestNestedNullQuery',
+          shouldThrow: false,
+        },
+      ]);
+    });
+  }); // end describe('with ENABLE_CATCH_IGNORE_HANDLED_FIELD_ERRORS')
 });

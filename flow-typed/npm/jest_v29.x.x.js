@@ -17,7 +17,7 @@
 // MODIFIED: Added ESLint suppression comment - no-unused-vars doesn't understand declaration files
 /* eslint-disable no-unused-vars */
 
-type JestMockFn<TArguments: ReadonlyArray<any>, TReturn> = {
+type JestMockFn<TArguments extends ReadonlyArray<any>, TReturn> = {
   (...args: TArguments): TReturn,
   /**
    * An object for introspecting mock calls
@@ -181,7 +181,7 @@ type JestPromiseType = {
  * Jest allows functions and classes to be used as test names in test() and
  * describe()
  */
-type JestTestName = string | Function;
+type JestTestName = string | any;
 
 type FakeableAPI =
   | 'Date'
@@ -214,10 +214,7 @@ type FakeTimersConfig = {
  */
 
 type JestStyledComponentsMatcherValue =
-  | string
-  | JestAsymmetricEqualityType
-  | RegExp
-  | typeof undefined;
+  string | JestAsymmetricEqualityType | RegExp | typeof undefined;
 
 type JestStyledComponentsMatcherOptions = {
   media?: string,
@@ -266,7 +263,7 @@ type EnzymeMatchersType = {
   toIncludeText(text: string): void,
   toMatchElement(
     element: React.MixedElement,
-    options?: {|ignoreProps?: boolean, verbose?: boolean|},
+    options?: {ignoreProps?: boolean, verbose?: boolean},
   ): void,
   toMatchSelector(selector: string): void,
   // 7.x
@@ -300,7 +297,7 @@ type DomTestingLibraryType = {
   toHaveStyle(css: string | {[name: string]: any, ...}): void,
   toHaveTextContent(
     text: string | RegExp,
-    options?: {|normalizeWhitespace: boolean|},
+    options?: {normalizeWhitespace: boolean},
   ): void,
   toHaveValue(value?: string | string[] | number): void,
 
@@ -605,14 +602,14 @@ type SnapshotDiffType = {
    */
   toMatchDiffSnapshot(
     valueB: any,
-    options?: {|
+    options?: {
       expand?: boolean,
       colors?: boolean,
       contextLines?: number,
       stablePatchmarks?: boolean,
       aAnnotation?: string,
       bAnnotation?: string,
-    |},
+    },
     testName?: string,
   ): void,
   ...
@@ -776,7 +773,7 @@ interface JestExpectType {
   /**
    * Use .toMatchObject to check that a javascript object matches a subset of the properties of an object.
    */
-  toMatchObject(object: Object | Array<Object>): void;
+  toMatchObject(object: any | Array<any>): void;
   /**
    * Use .toStrictEqual to check that a javascript object matches a subset of the properties of an object.
    */
@@ -875,13 +872,16 @@ type JestObjectType = {
    * implementation.
    */
   // MODIFIED: Added defaults to type arguments.
-  fn<TArguments: ReadonlyArray<unknown> = ReadonlyArray<any>, TReturn = any>(
+  fn<
+    TArguments extends ReadonlyArray<unknown> = ReadonlyArray<any>,
+    TReturn = any,
+  >(
     implementation?: (...args: TArguments) => TReturn,
   ): JestMockFn<TArguments, TReturn>,
   /**
    * Determines if the given function is a mocked function.
    */
-  isMockFunction(fn: Function): boolean,
+  isMockFunction(fn: any): boolean,
   /**
    * Alias of `createMockFromModule`.
    */
@@ -900,11 +900,7 @@ type JestObjectType = {
    * The third argument can be used to create virtual mocks -- mocks of modules
    * that don't exist anywhere in the system.
    */
-  mock(
-    moduleName: string,
-    moduleFactory?: any,
-    options?: Object,
-  ): JestObjectType,
+  mock(moduleName: string, moduleFactory?: any, options?: any): JestObjectType,
   /**
    * Returns the actual module instead of a mock, bypassing all checks on
    * whether the module should receive a mock implementation or not.
@@ -978,7 +974,7 @@ type JestObjectType = {
    * object[methodName].
    */
   spyOn(
-    object: Object,
+    object: any,
     methodName: string,
     accessType?: 'get' | 'set',
   ): JestMockFn<any, any>,
@@ -992,29 +988,29 @@ type JestObjectType = {
 
 type JestSpyType = {calls: JestCallsType, ...};
 
-type JestDoneFn = {|
+type JestDoneFn = {
   (error?: Error): void,
   fail: (error: Error) => void,
-|};
+};
 
 /** Runs this function after every test inside this context */
 declare function afterEach(
-  fn: (done: JestDoneFn) => ?Promise<unknown>,
+  fn: (done: JestDoneFn) => void | Promise<unknown>,
   timeout?: number,
 ): void;
 /** Runs this function before every test inside this context */
 declare function beforeEach(
-  fn: (done: JestDoneFn) => ?Promise<unknown>,
+  fn: (done: JestDoneFn) => void | Promise<unknown>,
   timeout?: number,
 ): void;
 /** Runs this function after all tests have finished inside this context */
 declare function afterAll(
-  fn: (done: JestDoneFn) => ?Promise<unknown>,
+  fn: (done: JestDoneFn) => void | Promise<unknown>,
   timeout?: number,
 ): void;
 /** Runs this function before any tests have started inside this context */
 declare function beforeAll(
-  fn: (done: JestDoneFn) => ?Promise<unknown>,
+  fn: (done: JestDoneFn) => void | Promise<unknown>,
   timeout?: number,
 ): void;
 
@@ -1068,7 +1064,7 @@ declare var it: {
    * @param {Function} Test
    * @param {number} Timeout for the test, in milliseconds.
    */
-  only: {|
+  only: {
     (
       name: JestTestName,
       fn?: (done: JestDoneFn) => ?Promise<unknown>,
@@ -1081,7 +1077,7 @@ declare var it: {
       fn?: (...args: Array<any>) => ?Promise<unknown>,
       timeout?: number,
     ) => void,
-  |},
+  },
   /**
    * Skip running this test
    *
@@ -1089,7 +1085,7 @@ declare var it: {
    * @param {Function} Test
    * @param {number} Timeout for the test, in milliseconds.
    */
-  skip: {|
+  skip: {
     (
       name: JestTestName,
       fn?: (done: JestDoneFn) => ?Promise<unknown>,
@@ -1102,7 +1098,7 @@ declare var it: {
       fn?: (...args: Array<any>) => ?Promise<unknown>,
       timeout?: number,
     ) => void,
-  |},
+  },
   /**
    * Highlight planned tests in the summary output
    *
@@ -1138,7 +1134,7 @@ declare var it: {
 
 declare function fit(
   name: JestTestName,
-  fn: (done: JestDoneFn) => ?Promise<unknown>,
+  fn: (done: JestDoneFn) => void | Promise<unknown>,
   timeout?: number,
 ): void;
 /** An individual test unit */
@@ -1181,9 +1177,9 @@ type JestPrettyFormatColors = {
   ...
 };
 
-type JestPrettyFormatIndent = string => string;
-type JestPrettyFormatPrint = any => string;
-type JestPrettyFormatOptions = {|
+type JestPrettyFormatIndent = (v: string) => string;
+type JestPrettyFormatPrint = (v: any) => string;
+type JestPrettyFormatOptions = {
   callToJSON: boolean,
   edgeSpacing: string,
   escapeRegex: boolean,
@@ -1194,14 +1190,14 @@ type JestPrettyFormatOptions = {|
   plugins: JestPrettyFormatPlugins,
   printFunctionName: boolean,
   spacing: string,
-  theme: {|
+  theme: {
     comment: string,
     content: string,
     prop: string,
     tag: string,
     value: string,
-  |},
-|};
+  },
+};
 
 type JestPrettyFormatPlugin = {
   print: (
@@ -1211,7 +1207,7 @@ type JestPrettyFormatPlugin = {
     opts: JestPrettyFormatOptions,
     colors: JestPrettyFormatColors,
   ) => string,
-  test: any => boolean,
+  test: (v: any) => boolean,
   ...
 };
 
@@ -1240,13 +1236,13 @@ declare var expect: {
   anything(): any,
   // MODIFIED: Array -> $ReadOnlyArray
   arrayContaining(value: ReadonlyArray<unknown>): Array<unknown>,
-  objectContaining(value: Object): Object,
+  objectContaining(value: any): any,
   /** Matches any received string that contains the exact expected string. */
   stringContaining(value: string): string,
   stringMatching(value: string | RegExp): string,
   not: {
     arrayContaining: (value: ReadonlyArray<unknown>) => Array<unknown>,
-    objectContaining: (value: {...}) => Object,
+    objectContaining: (value: {...}) => any,
     stringContaining: (value: string) => string,
     stringMatching: (value: string | RegExp) => string,
     ...
@@ -1256,7 +1252,7 @@ declare var expect: {
 
 // TODO handle return type
 // http://jasmine.github.io/2.4/introduction.html#section-Spies
-declare function spyOn(value: unknown, method: string): Object;
+declare function spyOn(value: unknown, method: string): any;
 
 /** Holds all functions related to manipulating test runner */
 declare var jest: JestObjectType;
@@ -1276,7 +1272,7 @@ declare var jasmine: {
     baseName: string,
     methodNames: Array<string>,
   ): {[methodName: string]: JestSpyType, ...},
-  objectContaining(value: Object): Object,
+  objectContaining(value: any): any,
   stringMatching(value: string): string,
   ...
 };

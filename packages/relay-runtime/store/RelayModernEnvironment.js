@@ -15,6 +15,7 @@ import type {HandlerProvider} from '../handlers/RelayDefaultHandlerProvider';
 import type {ActorIdentifier} from '../multi-actor-environment/ActorIdentifier';
 import type {
   GraphQLResponse,
+  GraphQLResponseWithData,
   INetwork,
   PayloadData,
 } from '../network/RelayNetworkTypes';
@@ -36,6 +37,7 @@ import type {
   OptimisticResponseConfig,
   OptimisticUpdateFunction,
   PublishQueue,
+  RecordSource,
   RelayFieldLogger,
   SelectorStoreUpdater,
   SingularReaderSelector,
@@ -61,34 +63,40 @@ const OperationExecutor = require('./OperationExecutor');
 const RelayModernStore = require('./RelayModernStore');
 const RelayPublishQueue = require('./RelayPublishQueue');
 const RelayRecordSource = require('./RelayRecordSource');
+const RelayRecordSourceOverlay = require('./RelayRecordSourceOverlay');
+const {ROOT_TYPE} = require('./RelayStoreUtils');
 const invariant = require('invariant');
 
 export type EnvironmentConfig = {
-  +configName?: string,
-  +handlerProvider?: ?HandlerProvider,
-  +treatMissingFieldsAsNull?: boolean,
-  +deferDeduplicatedFields?: boolean,
-  +log?: ?LogFunction,
-  +operationLoader?: ?OperationLoader,
-  +network: INetwork,
-  +normalizeResponse?: ?NormalizeResponseFunction,
-  +scheduler?: ?TaskScheduler,
-  +store?: Store,
-  +missingFieldHandlers?: ?ReadonlyArray<MissingFieldHandler>,
-  +operationTracker?: ?OperationTracker,
-  +getDataID?: ?GetDataID,
-  +UNSTABLE_defaultRenderPolicy?: ?RenderPolicy,
-  +options?: unknown,
-  +isServer?: boolean,
-  +relayFieldLogger?: ?RelayFieldLogger,
-  +shouldProcessClientComponents?: ?boolean,
+  readonly configName?: string,
+  readonly handlerProvider?: ?HandlerProvider,
+  readonly treatMissingFieldsAsNull?: boolean,
+  readonly deferDeduplicatedFields?: boolean,
+  readonly log?: ?LogFunction,
+  readonly operationLoader?: ?OperationLoader,
+  readonly network: INetwork,
+  readonly normalizeResponse?: ?NormalizeResponseFunction,
+  readonly scheduler?: ?TaskScheduler,
+  readonly store?: Store,
+  readonly missingFieldHandlers?: ?ReadonlyArray<MissingFieldHandler>,
+  readonly operationTracker?: ?OperationTracker,
+  readonly getDataID?: ?GetDataID,
+  readonly UNSTABLE_defaultRenderPolicy?: ?RenderPolicy,
+  readonly options?: unknown,
+  readonly isServer?: boolean,
+  readonly relayFieldLogger?: ?RelayFieldLogger,
 };
 
 class RelayModernEnvironment implements IEnvironment {
   __log: LogFunction;
-  +_defaultRenderPolicy: RenderPolicy;
+  readonly _defaultRenderPolicy: RenderPolicy;
   _operationLoader: ?OperationLoader;
-  _shouldProcessClientComponents: ?boolean;
+  /**
+   * The loader for `@module` normalization operations this Environment was
+   * created with, if any.
+   */
+  readonly getOperationLoader: () => ?OperationLoader = () =>
+    this._operationLoader;
   _network: INetwork;
   _publishQueue: PublishQueue;
   _scheduler: ?TaskScheduler;
@@ -100,8 +108,8 @@ class RelayModernEnvironment implements IEnvironment {
   _treatMissingFieldsAsNull: boolean;
   _deferDeduplicatedFields: boolean;
   _operationExecutions: Map<string, ActiveState>;
-  +options: unknown;
-  +_isServer: boolean;
+  readonly options: unknown;
+  readonly _isServer: boolean;
   relayFieldLogger: RelayFieldLogger;
   _normalizeResponse: NormalizeResponseFunction;
 
@@ -128,7 +136,6 @@ class RelayModernEnvironment implements IEnvironment {
         getDataID: config.getDataID,
         log: config.log,
         operationLoader: config.operationLoader,
-        shouldProcessClientComponents: config.shouldProcessClientComponents,
       });
 
     this.__log = config.log ?? emptyFunction;
@@ -163,7 +170,6 @@ class RelayModernEnvironment implements IEnvironment {
 
     this._operationTracker =
       config.operationTracker ?? new RelayOperationTracker();
-    this._shouldProcessClientComponents = config.shouldProcessClientComponents;
 
     // Register this Relay Environment with Relay DevTools if it exists.
     // Note: this must always be the last step in the constructor.
@@ -227,7 +233,7 @@ class RelayModernEnvironment implements IEnvironment {
     });
   }
 
-  applyMutation<TMutation: MutationParameters>(
+  applyMutation<TMutation extends MutationParameters>(
     optimisticConfig: OptimisticResponseConfig<TMutation>,
   ): Disposable {
     const subscription = this._execute({
@@ -252,6 +258,7 @@ class RelayModernEnvironment implements IEnvironment {
     return this._checkSelectorAndHandleMissingFields(
       operation,
       this._missingFieldHandlers,
+      this._store.getSource(),
     );
   }
 
@@ -263,6 +270,47 @@ class RelayModernEnvironment implements IEnvironment {
       optimisticConfig: null,
       updater: null,
     }).subscribe({});
+  }
+
+  /**
+   * Publishes a payload but does not notify existing subscribers synchronously.
+   * Instead, a continuation function is returned which will trigger any pending
+   * notifications.
+   *
+   * **It is the responsibility of the caller to invoke the returned
+   * continuation function before the next browser paint**.
+   *
+   * A response marked `is_normalized` carries normalized records, published
+   * as they are.
+   */
+  publishWithDeferredNotify(
+    operation: OperationDescriptor,
+    response: GraphQLResponseWithData,
+  ): () => void {
+    if (response.extensions?.is_normalized === true) {
+      return this._publishQueue.publishWithDeferredNotify(operation, {
+        errors: [],
+        fieldPayloads: [],
+        followupPayloads: [],
+        incrementalPlaceholders: [],
+        isFinal: false,
+        source: new RelayRecordSource(response.data as $FlowFixMe),
+      });
+    }
+    const payload = this._normalizeResponse(
+      response,
+      operation.root,
+      ROOT_TYPE,
+      {
+        deferDeduplicatedFields: false,
+        getDataID: this._getDataID,
+        log: this.__log,
+        path: [],
+        treatMissingFieldsAsNull: this._treatMissingFieldsAsNull,
+      },
+      false,
+    );
+    return this._publishQueue.publishWithDeferredNotify(operation, payload);
   }
 
   commitUpdate(updater: StoreUpdater): void {
@@ -287,6 +335,17 @@ class RelayModernEnvironment implements IEnvironment {
     return this._store.retain(operation);
   }
 
+  experimental_batchUpdates(callback: () => void): void {
+    // $FlowFixMe[prop-missing] - experimental method not on Store interface
+    const batchFn = this._store.experimental_batchUpdates;
+    invariant(
+      typeof batchFn === 'function',
+      'RelayModernEnvironment: The current store does not support experimental_batchUpdates.',
+    );
+    // We must use .call to preserve Flow's narrowing from the above typeof check.
+    batchFn.call(this._store, callback);
+  }
+
   isServer(): boolean {
     return this._isServer;
   }
@@ -294,9 +353,9 @@ class RelayModernEnvironment implements IEnvironment {
   _checkSelectorAndHandleMissingFields(
     operation: OperationDescriptor,
     handlers: ReadonlyArray<MissingFieldHandler>,
+    source: RecordSource,
   ): OperationAvailability {
     const target = RelayRecordSource.create();
-    const source = this._store.getSource();
     const result = this._store.check(operation, {
       defaultActorIdentifier: INTERNAL_ACTOR_IDENTIFIER_DO_NOT_USE,
       getSourceForActor(actorIdentifier: ActorIdentifier) {
@@ -316,6 +375,20 @@ class RelayModernEnvironment implements IEnvironment {
       });
     }
     return result;
+  }
+
+  // Commits what missing-field handlers supply, as `check()` does, since
+  // readers don't run them. A link to a record only `unpublished` holds reads
+  // as missing, as the field it fills did, until that record publishes.
+  _checkWithUnpublished(
+    operation: OperationDescriptor,
+    unpublished: ReadonlyArray<RecordSource>,
+  ): OperationAvailability {
+    return this._checkSelectorAndHandleMissingFields(
+      operation,
+      this._missingFieldHandlers,
+      new RelayRecordSourceOverlay(this._store.getSource(), unpublished),
+    );
   }
 
   _scheduleUpdates(task: () => void) {
@@ -350,7 +423,13 @@ class RelayModernEnvironment implements IEnvironment {
           undefined,
           undefined,
           undefined,
-          () => this.check(operation),
+          {
+            checkOperation: candidateOperation =>
+              this.check(candidateOperation),
+            checkOperationWithUnpublished: (candidateOperation, unpublished) =>
+              this._checkWithUnpublished(candidateOperation, unpublished),
+            parentOperation: operation,
+          },
         );
       },
       isClientPayload: false,
@@ -368,7 +447,7 @@ class RelayModernEnvironment implements IEnvironment {
    * Note: Observables are lazy, so calling this method will do nothing until
    * the result is subscribed to: environment.execute({...}).subscribe({...}).
    */
-  executeSubscription<TMutation: MutationParameters>({
+  executeSubscription<TMutation extends MutationParameters>({
     operation,
     updater,
   }: {
@@ -400,7 +479,7 @@ class RelayModernEnvironment implements IEnvironment {
    * the result is subscribed to:
    * environment.executeMutation({...}).subscribe({...}).
    */
-  executeMutation<TMutation: MutationParameters>({
+  executeMutation<TMutation extends MutationParameters>({
     operation,
     optimisticResponse,
     optimisticUpdater,
@@ -462,7 +541,7 @@ class RelayModernEnvironment implements IEnvironment {
     return `RelayModernEnvironment(${this.configName ?? ''})`;
   }
 
-  _execute<TMutation: MutationParameters>({
+  _execute<TMutation extends MutationParameters>({
     createSource,
     isClientPayload,
     operation,
@@ -498,7 +577,6 @@ class RelayModernEnvironment implements IEnvironment {
         operationTracker: this._operationTracker,
         optimisticConfig,
         scheduler: this._scheduler,
-        shouldProcessClientComponents: this._shouldProcessClientComponents,
         sink,
         // NOTE: Some product tests expect `Network.execute` to be called only
         //       when the Observable is executed.

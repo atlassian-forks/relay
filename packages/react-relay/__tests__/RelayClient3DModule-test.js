@@ -18,7 +18,7 @@ import type {
 } from 'relay-runtime/util/NormalizationNode';
 
 import MatchContainer from '../relay-hooks/MatchContainer';
-import React from 'react';
+import * as React from 'react';
 import {
   RelayEnvironmentProvider,
   useClientQuery,
@@ -103,8 +103,12 @@ function BasicUserRenderer() {
     // $FlowFixMe[not-a-function]
     return moduleProvider().default;
   };
-  // $FlowFixMe[underconstrained-implicit-instantiation]
-  return <MatchContainer loader={loader} match={fragmentData?.basicUser} />;
+  return (
+    <MatchContainer<{...}, null>
+      loader={loader}
+      match={fragmentData?.basicUser}
+    />
+  );
 }
 
 let logEvents: Array<LogEvent> = [];

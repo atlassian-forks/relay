@@ -17,12 +17,14 @@ use std::sync::Arc;
 
 use common::SourceLocationKey;
 use content::generate_fragment;
+use content::generate_module_providers;
 use content::generate_operation;
 use content::generate_resolvers_schema_module_content;
 use content::generate_split_operation;
 use content::generate_updatable_query;
 use graphql_ir::FragmentDefinition;
 use graphql_ir::OperationDefinition;
+use intern::string_key::StringKey;
 use relay_codegen::Printer;
 use relay_codegen::QueryID;
 use relay_typegen::FragmentLocations;
@@ -41,6 +43,8 @@ pub enum ArtifactContent {
         source_hash: String,
         text: Option<String>,
         id_and_text_hash: Option<QueryID>,
+        /// The variables `text` declares (`RequestParameters::server_variables`).
+        server_variables: Option<Vec<StringKey>>,
     },
     UpdatableQuery {
         reader_operation: Arc<OperationDefinition>,
@@ -49,7 +53,8 @@ pub enum ArtifactContent {
     },
     PreloadableQueryParameters {
         normalization_operation: Arc<OperationDefinition>,
-        query_id: QueryID,
+        query_id: Option<QueryID>,
+        server_variables: Option<Vec<StringKey>>,
     },
     Fragment {
         reader_fragment: Arc<FragmentDefinition>,
@@ -63,6 +68,12 @@ pub enum ArtifactContent {
         no_optional_fields_in_raw_response_type: bool,
     },
     ResolversSchema,
+    /// A `'use client'` module that exports the module providers of a client
+    /// fragment's `@module` branches: each export's name and expression.
+    ModuleProviders {
+        exports: Vec<(String, String)>,
+        imports_js_resource: bool,
+    },
     Generic {
         content: Vec<u8>,
     },
@@ -92,6 +103,7 @@ impl ArtifactContent {
                 source_hash,
                 text,
                 id_and_text_hash,
+                server_variables,
             } => generate_operation(
                 config,
                 project_config,
@@ -101,8 +113,9 @@ impl ArtifactContent {
                 reader_operation,
                 typegen_operation,
                 source_hash.into(),
-                text,
-                id_and_text_hash,
+                text.as_deref(),
+                id_and_text_hash.as_ref(),
+                server_variables.as_deref(),
                 skip_types,
                 fragment_locations,
             )
@@ -126,13 +139,15 @@ impl ArtifactContent {
             ArtifactContent::PreloadableQueryParameters {
                 normalization_operation,
                 query_id,
+                server_variables,
             } => generate_preloadable_query_parameters(
                 config,
                 project_config,
                 printer,
                 schema,
                 normalization_operation,
-                query_id,
+                query_id.as_ref(),
+                server_variables.as_deref(),
             )
             .unwrap(),
             ArtifactContent::SplitOperation {
@@ -146,8 +161,8 @@ impl ArtifactContent {
                 printer,
                 schema,
                 normalization_operation,
-                typegen_operation,
-                source_hash.as_ref(),
+                typegen_operation.as_ref(),
+                source_hash.as_deref(),
                 fragment_locations,
                 *no_optional_fields_in_raw_response_type,
             )
@@ -163,7 +178,7 @@ impl ArtifactContent {
                 schema,
                 reader_fragment,
                 typegen_fragment,
-                source_hash.as_ref(),
+                source_hash.as_deref(),
                 skip_types,
                 fragment_locations,
             )
@@ -172,6 +187,11 @@ impl ArtifactContent {
                 generate_resolvers_schema_module_content(config, project_config, printer, schema)
                     .unwrap()
             }
+            ArtifactContent::ModuleProviders {
+                exports,
+                imports_js_resource,
+            } => generate_module_providers(config, project_config, exports, *imports_js_resource)
+                .unwrap(),
             ArtifactContent::Generic { content } => content.clone(),
         }
     }

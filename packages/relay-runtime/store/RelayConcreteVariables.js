@@ -23,6 +23,7 @@ import type {
 import type {ProvidedVariablesType} from '../util/RelayConcreteNode';
 import type {Variables} from '../util/RelayRuntimeTypes';
 
+const RelayFeatureFlags = require('../util/RelayFeatureFlags');
 const {getArgumentValues} = require('./RelayStoreUtils');
 const invariant = require('invariant');
 
@@ -44,7 +45,7 @@ function getFragmentVariables(
   if (fragment.argumentDefinitions == null) {
     return argumentVariables;
   }
-  let variables: {[string]: $FlowFixMe};
+  let variables: {[key: string]: $FlowFixMe};
   fragment.argumentDefinitions.forEach(definition => {
     if (argumentVariables.hasOwnProperty(definition.name)) {
       return;
@@ -95,8 +96,9 @@ function getOperationVariables(
   operation: NormalizationOperation,
   providedVariables: ?ProvidedVariablesType,
   variables: Variables,
+  keepProvidedVariables?: ?boolean,
 ): Variables {
-  const operationVariables: {[string]: unknown} = {};
+  const operationVariables: {[key: string]: unknown} = {};
   operation.argumentDefinitions.forEach(def => {
     let value = def.defaultValue;
     if (variables[def.name] != null) {
@@ -107,7 +109,9 @@ function getOperationVariables(
 
   if (providedVariables != null) {
     Object.keys(providedVariables).forEach((varName: string) => {
-      operationVariables[varName] = providedVariables[varName].get();
+      if (keepProvidedVariables !== true || variables[varName] === undefined) {
+        operationVariables[varName] = providedVariables[varName].get();
+      }
     });
   }
   return operationVariables;
@@ -124,9 +128,15 @@ function getLocalVariables(
   const nextVariables = {...currentVariables};
   const nextArgs = args ? getArgumentValues(args, currentVariables) : {};
   argumentDefinitions.forEach(def => {
+    // An explicit null is a value, as in `getFragmentVariables`.
     // $FlowFixMe[invalid-computed-prop]
-    const value = nextArgs[def.name] ?? def.defaultValue;
-    nextVariables[def.name] = value;
+    const value = nextArgs[def.name];
+    nextVariables[def.name] =
+      value !== undefined &&
+      (value !== null ||
+        RelayFeatureFlags.ENABLE_EXPLICIT_NULL_FRAGMENT_ARGUMENTS)
+        ? value
+        : def.defaultValue;
   });
   return nextVariables;
 }

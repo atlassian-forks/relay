@@ -41,7 +41,8 @@ export type DataWriteConfig = {
 export type NetworkWriteConfig = {
   query: ConcreteRequest,
   variables?: Variables,
-  payload: GraphQLSingularResponse | (Variables => GraphQLSingularResponse),
+  payload:
+    GraphQLSingularResponse | ((v: Variables) => GraphQLSingularResponse),
   ...
 };
 
@@ -51,8 +52,8 @@ type PendingFetch = {
   cacheConfig: ?CacheConfig,
   ident: string,
   deferred: {
-    resolve: Function,
-    reject: Function,
+    resolve: any,
+    reject: any,
     ...
   },
   ...
@@ -65,7 +66,7 @@ let nextId = 0;
 
 class ReactRelayTestMocker {
   _environment: IEnvironment;
-  _defaults: {[string]: NetworkWriteConfig['payload'], ...} = {};
+  _defaults: {[key: string]: NetworkWriteConfig['payload'], ...} = {};
   _pendingFetches: Array<PendingFetch> = [];
 
   constructor(env: IEnvironment) {

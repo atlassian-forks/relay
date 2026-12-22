@@ -86,9 +86,10 @@ describe('PreloadableQueryRegistry', () => {
       const callback = jest.fn<[ConcreteRequest], void>();
       const id1 = generateUniqueId();
       const c1 = makeConcreteRequest();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       const {dispose} = PreloadableQueryRegistry.onLoad(id1, callback);
       expect(callback).not.toHaveBeenCalled();
+      /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+       * unsoundness in flow */
       dispose();
       PreloadableQueryRegistry.set(id1, c1);
       expect(callback).not.toHaveBeenCalled();
@@ -99,7 +100,6 @@ describe('PreloadableQueryRegistry', () => {
       const cb2 = jest.fn<[ConcreteRequest], void>();
       const id1 = generateUniqueId();
       const c1 = makeConcreteRequest();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       const {dispose} = PreloadableQueryRegistry.onLoad(id1, cb1);
       PreloadableQueryRegistry.onLoad(id1, cb2);
       expect(cb1).not.toHaveBeenCalled();
@@ -108,6 +108,8 @@ describe('PreloadableQueryRegistry', () => {
       expect(cb1).toHaveBeenCalledTimes(1);
       expect(cb2).toHaveBeenCalledTimes(1);
 
+      /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+       * unsoundness in flow */
       dispose();
       PreloadableQueryRegistry.set(id1, c1);
       expect(cb1).toHaveBeenCalledTimes(1);

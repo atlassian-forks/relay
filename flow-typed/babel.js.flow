@@ -16,26 +16,26 @@ declare type BabelNode_DEPRECATED = any;
 // See packages/babel-types/scripts/generators/flow.js for script used.
 // @flow
 
-declare type BabelNodeBaseComment = {|
+declare type BabelNodeBaseComment = {
   value: string,
   start: number,
   end: number,
   loc: BabelNodeSourceLocation,
-|};
+};
 
-declare type BabelNodeCommentBlock = {|
+declare type BabelNodeCommentBlock = {
   ...BabelNodeBaseComment,
   type: 'CommentBlock',
-|};
+};
 
-declare type BabelNodeCommentLine = {|
+declare type BabelNodeCommentLine = {
   ...BabelNodeBaseComment,
   type: 'CommentLine',
-|};
+};
 
 declare type BabelNodeComment = BabelNodeCommentBlock | BabelNodeCommentLine;
 
-declare type BabelNodeSourceLocation = {|
+declare type BabelNodeSourceLocation = {
   start: {
     line: number,
     column: number,
@@ -45,9 +45,9 @@ declare type BabelNodeSourceLocation = {|
     line: number,
     column: number,
   },
-|};
+};
 
-declare type BabelNodeArrayExpression = {|
+declare type BabelNodeArrayExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -56,9 +56,9 @@ declare type BabelNodeArrayExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ArrayExpression',
   elements?: Array<null | BabelNodeExpression | BabelNodeSpreadElement>,
-|};
+};
 
-declare type BabelNodeAssignmentExpression = {|
+declare type BabelNodeAssignmentExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -69,9 +69,9 @@ declare type BabelNodeAssignmentExpression = {|
   operator: string,
   left: BabelNodeLVal,
   right: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeBinaryExpression = {|
+declare type BabelNodeBinaryExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -104,9 +104,9 @@ declare type BabelNodeBinaryExpression = {|
     | '<=',
   left: BabelNodeExpression | BabelNodePrivateName,
   right: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeInterpreterDirective = {|
+declare type BabelNodeInterpreterDirective = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -115,9 +115,9 @@ declare type BabelNodeInterpreterDirective = {|
   loc: ?BabelNodeSourceLocation,
   type: 'InterpreterDirective',
   value: string,
-|};
+};
 
-declare type BabelNodeDirective = {|
+declare type BabelNodeDirective = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -126,9 +126,9 @@ declare type BabelNodeDirective = {|
   loc: ?BabelNodeSourceLocation,
   type: 'Directive',
   value: BabelNodeDirectiveLiteral,
-|};
+};
 
-declare type BabelNodeDirectiveLiteral = {|
+declare type BabelNodeDirectiveLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -137,9 +137,9 @@ declare type BabelNodeDirectiveLiteral = {|
   loc: ?BabelNodeSourceLocation,
   type: 'DirectiveLiteral',
   value: string,
-|};
+};
 
-declare type BabelNodeBlockStatement = {|
+declare type BabelNodeBlockStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -149,9 +149,9 @@ declare type BabelNodeBlockStatement = {|
   type: 'BlockStatement',
   body: Array<BabelNodeStatement>,
   directives?: Array<BabelNodeDirective>,
-|};
+};
 
-declare type BabelNodeBreakStatement = {|
+declare type BabelNodeBreakStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -160,9 +160,9 @@ declare type BabelNodeBreakStatement = {|
   loc: ?BabelNodeSourceLocation,
   type: 'BreakStatement',
   label?: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeCallExpression = {|
+declare type BabelNodeCallExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -180,9 +180,9 @@ declare type BabelNodeCallExpression = {|
   optional?: true | false,
   typeArguments?: BabelNodeTypeParameterInstantiation,
   typeParameters?: BabelNodeTSTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeCatchClause = {|
+declare type BabelNodeCatchClause = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -192,9 +192,9 @@ declare type BabelNodeCatchClause = {|
   type: 'CatchClause',
   param?: BabelNodeIdentifier | BabelNodeArrayPattern | BabelNodeObjectPattern,
   body: BabelNodeBlockStatement,
-|};
+};
 
-declare type BabelNodeConditionalExpression = {|
+declare type BabelNodeConditionalExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -205,9 +205,9 @@ declare type BabelNodeConditionalExpression = {|
   test: BabelNodeExpression,
   consequent: BabelNodeExpression,
   alternate: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeContinueStatement = {|
+declare type BabelNodeContinueStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -216,9 +216,9 @@ declare type BabelNodeContinueStatement = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ContinueStatement',
   label?: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeDebuggerStatement = {|
+declare type BabelNodeDebuggerStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -226,9 +226,9 @@ declare type BabelNodeDebuggerStatement = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'DebuggerStatement',
-|};
+};
 
-declare type BabelNodeDoWhileStatement = {|
+declare type BabelNodeDoWhileStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -238,9 +238,9 @@ declare type BabelNodeDoWhileStatement = {|
   type: 'DoWhileStatement',
   test: BabelNodeExpression,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeEmptyStatement = {|
+declare type BabelNodeEmptyStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -248,9 +248,9 @@ declare type BabelNodeEmptyStatement = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'EmptyStatement',
-|};
+};
 
-declare type BabelNodeExpressionStatement = {|
+declare type BabelNodeExpressionStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -259,9 +259,9 @@ declare type BabelNodeExpressionStatement = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ExpressionStatement',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeFile = {|
+declare type BabelNodeFile = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -272,9 +272,9 @@ declare type BabelNodeFile = {|
   program: BabelNodeProgram,
   comments?: Array<BabelNodeComment>,
   tokens?: Array<any>,
-|};
+};
 
-declare type BabelNodeForInStatement = {|
+declare type BabelNodeForInStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -285,9 +285,9 @@ declare type BabelNodeForInStatement = {|
   left: BabelNodeVariableDeclaration | BabelNodeLVal,
   right: BabelNodeExpression,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeForStatement = {|
+declare type BabelNodeForStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -299,9 +299,9 @@ declare type BabelNodeForStatement = {|
   test?: BabelNodeExpression,
   update?: BabelNodeExpression,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeFunctionDeclaration = {|
+declare type BabelNodeFunctionDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -321,16 +321,14 @@ declare type BabelNodeFunctionDeclaration = {|
   async?: boolean,
   declare?: boolean,
   returnType?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeFunctionExpression = {|
+declare type BabelNodeFunctionExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -349,16 +347,14 @@ declare type BabelNodeFunctionExpression = {|
   generator?: boolean,
   async?: boolean,
   returnType?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeIdentifier = {|
+declare type BabelNodeIdentifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -370,12 +366,10 @@ declare type BabelNodeIdentifier = {|
   decorators?: Array<BabelNodeDecorator>,
   optional?: boolean,
   typeAnnotation?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
-|};
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
+};
 
-declare type BabelNodeIfStatement = {|
+declare type BabelNodeIfStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -386,9 +380,9 @@ declare type BabelNodeIfStatement = {|
   test: BabelNodeExpression,
   consequent: BabelNodeStatement,
   alternate?: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeLabeledStatement = {|
+declare type BabelNodeLabeledStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -398,9 +392,9 @@ declare type BabelNodeLabeledStatement = {|
   type: 'LabeledStatement',
   label: BabelNodeIdentifier,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeStringLiteral = {|
+declare type BabelNodeStringLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -409,9 +403,9 @@ declare type BabelNodeStringLiteral = {|
   loc: ?BabelNodeSourceLocation,
   type: 'StringLiteral',
   value: string,
-|};
+};
 
-declare type BabelNodeNumericLiteral = {|
+declare type BabelNodeNumericLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -420,9 +414,9 @@ declare type BabelNodeNumericLiteral = {|
   loc: ?BabelNodeSourceLocation,
   type: 'NumericLiteral',
   value: number,
-|};
+};
 
-declare type BabelNodeNullLiteral = {|
+declare type BabelNodeNullLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -430,9 +424,9 @@ declare type BabelNodeNullLiteral = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'NullLiteral',
-|};
+};
 
-declare type BabelNodeBooleanLiteral = {|
+declare type BabelNodeBooleanLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -441,9 +435,9 @@ declare type BabelNodeBooleanLiteral = {|
   loc: ?BabelNodeSourceLocation,
   type: 'BooleanLiteral',
   value: boolean,
-|};
+};
 
-declare type BabelNodeRegExpLiteral = {|
+declare type BabelNodeRegExpLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -453,9 +447,9 @@ declare type BabelNodeRegExpLiteral = {|
   type: 'RegExpLiteral',
   pattern: string,
   flags?: string,
-|};
+};
 
-declare type BabelNodeLogicalExpression = {|
+declare type BabelNodeLogicalExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -466,9 +460,9 @@ declare type BabelNodeLogicalExpression = {|
   operator: '||' | '&&' | '??',
   left: BabelNodeExpression,
   right: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeMemberExpression = {|
+declare type BabelNodeMemberExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -480,9 +474,9 @@ declare type BabelNodeMemberExpression = {|
   property: BabelNodeExpression | BabelNodeIdentifier | BabelNodePrivateName,
   computed?: boolean,
   optional?: true | false,
-|};
+};
 
-declare type BabelNodeNewExpression = {|
+declare type BabelNodeNewExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -500,9 +494,9 @@ declare type BabelNodeNewExpression = {|
   optional?: true | false,
   typeArguments?: BabelNodeTypeParameterInstantiation,
   typeParameters?: BabelNodeTSTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeProgram = {|
+declare type BabelNodeProgram = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -515,9 +509,9 @@ declare type BabelNodeProgram = {|
   sourceType?: 'script' | 'module',
   interpreter?: BabelNodeInterpreterDirective,
   sourceFile: string,
-|};
+};
 
-declare type BabelNodeObjectExpression = {|
+declare type BabelNodeObjectExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -528,9 +522,9 @@ declare type BabelNodeObjectExpression = {|
   properties: Array<
     BabelNodeObjectMethod | BabelNodeObjectProperty | BabelNodeSpreadElement,
   >,
-|};
+};
 
-declare type BabelNodeObjectMethod = {|
+declare type BabelNodeObjectMethod = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -556,16 +550,14 @@ declare type BabelNodeObjectMethod = {|
   async?: boolean,
   decorators?: Array<BabelNodeDecorator>,
   returnType?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeObjectProperty = {|
+declare type BabelNodeObjectProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -582,9 +574,9 @@ declare type BabelNodeObjectProperty = {|
   computed?: boolean,
   shorthand?: boolean,
   decorators?: Array<BabelNodeDecorator>,
-|};
+};
 
-declare type BabelNodeRestElement = {|
+declare type BabelNodeRestElement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -595,12 +587,10 @@ declare type BabelNodeRestElement = {|
   argument: BabelNodeLVal,
   decorators?: Array<BabelNodeDecorator>,
   typeAnnotation?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
-|};
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
+};
 
-declare type BabelNodeReturnStatement = {|
+declare type BabelNodeReturnStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -609,9 +599,9 @@ declare type BabelNodeReturnStatement = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ReturnStatement',
   argument?: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeSequenceExpression = {|
+declare type BabelNodeSequenceExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -620,9 +610,9 @@ declare type BabelNodeSequenceExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'SequenceExpression',
   expressions: Array<BabelNodeExpression>,
-|};
+};
 
-declare type BabelNodeParenthesizedExpression = {|
+declare type BabelNodeParenthesizedExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -631,9 +621,9 @@ declare type BabelNodeParenthesizedExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ParenthesizedExpression',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeSwitchCase = {|
+declare type BabelNodeSwitchCase = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -643,9 +633,9 @@ declare type BabelNodeSwitchCase = {|
   type: 'SwitchCase',
   test?: BabelNodeExpression,
   consequent: Array<BabelNodeStatement>,
-|};
+};
 
-declare type BabelNodeSwitchStatement = {|
+declare type BabelNodeSwitchStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -655,9 +645,9 @@ declare type BabelNodeSwitchStatement = {|
   type: 'SwitchStatement',
   discriminant: BabelNodeExpression,
   cases: Array<BabelNodeSwitchCase>,
-|};
+};
 
-declare type BabelNodeThisExpression = {|
+declare type BabelNodeThisExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -665,9 +655,9 @@ declare type BabelNodeThisExpression = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'ThisExpression',
-|};
+};
 
-declare type BabelNodeThrowStatement = {|
+declare type BabelNodeThrowStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -676,9 +666,9 @@ declare type BabelNodeThrowStatement = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ThrowStatement',
   argument: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeTryStatement = {|
+declare type BabelNodeTryStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -689,9 +679,9 @@ declare type BabelNodeTryStatement = {|
   block: BabelNodeBlockStatement,
   handler?: BabelNodeCatchClause,
   finalizer?: BabelNodeBlockStatement,
-|};
+};
 
-declare type BabelNodeUnaryExpression = {|
+declare type BabelNodeUnaryExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -702,9 +692,9 @@ declare type BabelNodeUnaryExpression = {|
   operator: 'void' | 'throw' | 'delete' | '!' | '+' | '-' | '~' | 'typeof',
   argument: BabelNodeExpression,
   prefix?: boolean,
-|};
+};
 
-declare type BabelNodeUpdateExpression = {|
+declare type BabelNodeUpdateExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -715,9 +705,9 @@ declare type BabelNodeUpdateExpression = {|
   operator: '++' | '--',
   argument: BabelNodeExpression,
   prefix?: boolean,
-|};
+};
 
-declare type BabelNodeVariableDeclaration = {|
+declare type BabelNodeVariableDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -728,9 +718,9 @@ declare type BabelNodeVariableDeclaration = {|
   kind: 'var' | 'let' | 'const',
   declarations: Array<BabelNodeVariableDeclarator>,
   declare?: boolean,
-|};
+};
 
-declare type BabelNodeVariableDeclarator = {|
+declare type BabelNodeVariableDeclarator = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -741,9 +731,9 @@ declare type BabelNodeVariableDeclarator = {|
   id: BabelNodeLVal,
   init?: BabelNodeExpression,
   definite?: boolean,
-|};
+};
 
-declare type BabelNodeWhileStatement = {|
+declare type BabelNodeWhileStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -753,9 +743,9 @@ declare type BabelNodeWhileStatement = {|
   type: 'WhileStatement',
   test: BabelNodeExpression,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeWithStatement = {|
+declare type BabelNodeWithStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -765,9 +755,9 @@ declare type BabelNodeWithStatement = {|
   type: 'WithStatement',
   object: BabelNodeExpression,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeAssignmentPattern = {|
+declare type BabelNodeAssignmentPattern = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -783,12 +773,10 @@ declare type BabelNodeAssignmentPattern = {|
   right: BabelNodeExpression,
   decorators?: Array<BabelNodeDecorator>,
   typeAnnotation?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
-|};
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
+};
 
-declare type BabelNodeArrayPattern = {|
+declare type BabelNodeArrayPattern = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -799,12 +787,10 @@ declare type BabelNodeArrayPattern = {|
   elements: Array<null | BabelNodePatternLike>,
   decorators?: Array<BabelNodeDecorator>,
   typeAnnotation?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
-|};
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
+};
 
-declare type BabelNodeArrowFunctionExpression = {|
+declare type BabelNodeArrowFunctionExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -823,16 +809,14 @@ declare type BabelNodeArrowFunctionExpression = {|
   expression: boolean,
   generator?: boolean,
   returnType?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeClassBody = {|
+declare type BabelNodeClassBody = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -848,9 +832,9 @@ declare type BabelNodeClassBody = {|
     | BabelNodeTSDeclareMethod
     | BabelNodeTSIndexSignature,
   >,
-|};
+};
 
-declare type BabelNodeClassExpression = {|
+declare type BabelNodeClassExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -864,15 +848,14 @@ declare type BabelNodeClassExpression = {|
   decorators?: Array<BabelNodeDecorator>,
   mixins?: BabelNodeInterfaceExtends,
   superTypeParameters?:
-    | BabelNodeTypeParameterInstantiation
-    | BabelNodeTSTypeParameterInstantiation,
+    BabelNodeTypeParameterInstantiation | BabelNodeTSTypeParameterInstantiation,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeClassDeclaration = {|
+declare type BabelNodeClassDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -888,15 +871,14 @@ declare type BabelNodeClassDeclaration = {|
   declare?: boolean,
   mixins?: BabelNodeInterfaceExtends,
   superTypeParameters?:
-    | BabelNodeTypeParameterInstantiation
-    | BabelNodeTSTypeParameterInstantiation,
+    BabelNodeTypeParameterInstantiation | BabelNodeTSTypeParameterInstantiation,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeExportAllDeclaration = {|
+declare type BabelNodeExportAllDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -905,9 +887,9 @@ declare type BabelNodeExportAllDeclaration = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ExportAllDeclaration',
   source: BabelNodeStringLiteral,
-|};
+};
 
-declare type BabelNodeExportDefaultDeclaration = {|
+declare type BabelNodeExportDefaultDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -920,9 +902,9 @@ declare type BabelNodeExportDefaultDeclaration = {|
     | BabelNodeTSDeclareFunction
     | BabelNodeClassDeclaration
     | BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeExportNamedDeclaration = {|
+declare type BabelNodeExportNamedDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -938,9 +920,9 @@ declare type BabelNodeExportNamedDeclaration = {|
   >,
   source?: BabelNodeStringLiteral,
   exportKind?: 'type' | 'value',
-|};
+};
 
-declare type BabelNodeExportSpecifier = {|
+declare type BabelNodeExportSpecifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -950,9 +932,9 @@ declare type BabelNodeExportSpecifier = {|
   type: 'ExportSpecifier',
   local: BabelNodeIdentifier,
   exported: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeForOfStatement = {|
+declare type BabelNodeForOfStatement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -963,9 +945,9 @@ declare type BabelNodeForOfStatement = {|
   left: BabelNodeVariableDeclaration | BabelNodeLVal,
   right: BabelNodeExpression,
   body: BabelNodeStatement,
-|};
+};
 
-declare type BabelNodeImportDeclaration = {|
+declare type BabelNodeImportDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -980,9 +962,9 @@ declare type BabelNodeImportDeclaration = {|
   >,
   source: BabelNodeStringLiteral,
   importKind?: 'type' | 'typeof' | 'value',
-|};
+};
 
-declare type BabelNodeImportDefaultSpecifier = {|
+declare type BabelNodeImportDefaultSpecifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -991,9 +973,9 @@ declare type BabelNodeImportDefaultSpecifier = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ImportDefaultSpecifier',
   local: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeImportNamespaceSpecifier = {|
+declare type BabelNodeImportNamespaceSpecifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1002,9 +984,9 @@ declare type BabelNodeImportNamespaceSpecifier = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ImportNamespaceSpecifier',
   local: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeImportSpecifier = {|
+declare type BabelNodeImportSpecifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1015,9 +997,9 @@ declare type BabelNodeImportSpecifier = {|
   local: BabelNodeIdentifier,
   imported: BabelNodeIdentifier,
   importKind?: 'type' | 'typeof',
-|};
+};
 
-declare type BabelNodeMetaProperty = {|
+declare type BabelNodeMetaProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1027,9 +1009,9 @@ declare type BabelNodeMetaProperty = {|
   type: 'MetaProperty',
   meta: BabelNodeIdentifier,
   property: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeClassMethod = {|
+declare type BabelNodeClassMethod = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1059,16 +1041,14 @@ declare type BabelNodeClassMethod = {|
   decorators?: Array<BabelNodeDecorator>,
   optional?: boolean,
   returnType?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeObjectPattern = {|
+declare type BabelNodeObjectPattern = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1079,12 +1059,10 @@ declare type BabelNodeObjectPattern = {|
   properties: Array<BabelNodeRestElement | BabelNodeObjectProperty>,
   decorators?: Array<BabelNodeDecorator>,
   typeAnnotation?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
-|};
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
+};
 
-declare type BabelNodeSpreadElement = {|
+declare type BabelNodeSpreadElement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1093,9 +1071,9 @@ declare type BabelNodeSpreadElement = {|
   loc: ?BabelNodeSourceLocation,
   type: 'SpreadElement',
   argument: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeSuper = {|
+declare type BabelNodeSuper = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1103,9 +1081,9 @@ declare type BabelNodeSuper = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'Super',
-|};
+};
 
-declare type BabelNodeTaggedTemplateExpression = {|
+declare type BabelNodeTaggedTemplateExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1116,11 +1094,10 @@ declare type BabelNodeTaggedTemplateExpression = {|
   tag: BabelNodeExpression,
   quasi: BabelNodeTemplateLiteral,
   typeParameters?:
-    | BabelNodeTypeParameterInstantiation
-    | BabelNodeTSTypeParameterInstantiation,
-|};
+    BabelNodeTypeParameterInstantiation | BabelNodeTSTypeParameterInstantiation,
+};
 
-declare type BabelNodeTemplateElement = {|
+declare type BabelNodeTemplateElement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1130,9 +1107,9 @@ declare type BabelNodeTemplateElement = {|
   type: 'TemplateElement',
   value: {raw: string, cooked?: string},
   tail?: boolean,
-|};
+};
 
-declare type BabelNodeTemplateLiteral = {|
+declare type BabelNodeTemplateLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1142,9 +1119,9 @@ declare type BabelNodeTemplateLiteral = {|
   type: 'TemplateLiteral',
   quasis: Array<BabelNodeTemplateElement>,
   expressions: Array<BabelNodeExpression>,
-|};
+};
 
-declare type BabelNodeYieldExpression = {|
+declare type BabelNodeYieldExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1154,9 +1131,9 @@ declare type BabelNodeYieldExpression = {|
   type: 'YieldExpression',
   argument?: BabelNodeExpression,
   delegate?: boolean,
-|};
+};
 
-declare type BabelNodeAnyTypeAnnotation = {|
+declare type BabelNodeAnyTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1164,9 +1141,9 @@ declare type BabelNodeAnyTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'AnyTypeAnnotation',
-|};
+};
 
-declare type BabelNodeArrayTypeAnnotation = {|
+declare type BabelNodeArrayTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1175,9 +1152,9 @@ declare type BabelNodeArrayTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ArrayTypeAnnotation',
   elementType: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeBooleanTypeAnnotation = {|
+declare type BabelNodeBooleanTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1185,9 +1162,9 @@ declare type BabelNodeBooleanTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'BooleanTypeAnnotation',
-|};
+};
 
-declare type BabelNodeBooleanLiteralTypeAnnotation = {|
+declare type BabelNodeBooleanLiteralTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1196,9 +1173,9 @@ declare type BabelNodeBooleanLiteralTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'BooleanLiteralTypeAnnotation',
   value: boolean,
-|};
+};
 
-declare type BabelNodeNullLiteralTypeAnnotation = {|
+declare type BabelNodeNullLiteralTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1206,9 +1183,9 @@ declare type BabelNodeNullLiteralTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'NullLiteralTypeAnnotation',
-|};
+};
 
-declare type BabelNodeClassImplements = {|
+declare type BabelNodeClassImplements = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1218,9 +1195,9 @@ declare type BabelNodeClassImplements = {|
   type: 'ClassImplements',
   id: BabelNodeIdentifier,
   typeParameters?: BabelNodeTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeDeclareClass = {|
+declare type BabelNodeDeclareClass = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1232,9 +1209,9 @@ declare type BabelNodeDeclareClass = {|
   typeParameters?: BabelNodeTypeParameterDeclaration,
   body: BabelNodeObjectTypeAnnotation,
   mixins?: Array<BabelNodeInterfaceExtends>,
-|};
+};
 
-declare type BabelNodeDeclareFunction = {|
+declare type BabelNodeDeclareFunction = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1244,9 +1221,9 @@ declare type BabelNodeDeclareFunction = {|
   type: 'DeclareFunction',
   id: BabelNodeIdentifier,
   predicate?: BabelNodeDeclaredPredicate,
-|};
+};
 
-declare type BabelNodeDeclareInterface = {|
+declare type BabelNodeDeclareInterface = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1258,9 +1235,9 @@ declare type BabelNodeDeclareInterface = {|
   typeParameters?: BabelNodeTypeParameterDeclaration,
   body: BabelNodeObjectTypeAnnotation,
   mixins?: Array<BabelNodeInterfaceExtends>,
-|};
+};
 
-declare type BabelNodeDeclareModule = {|
+declare type BabelNodeDeclareModule = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1271,9 +1248,9 @@ declare type BabelNodeDeclareModule = {|
   id: BabelNodeIdentifier | BabelNodeStringLiteral,
   body: BabelNodeBlockStatement,
   kind?: 'CommonJS' | 'ES',
-|};
+};
 
-declare type BabelNodeDeclareModuleExports = {|
+declare type BabelNodeDeclareModuleExports = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1282,9 +1259,9 @@ declare type BabelNodeDeclareModuleExports = {|
   loc: ?BabelNodeSourceLocation,
   type: 'DeclareModuleExports',
   typeAnnotation: BabelNodeTypeAnnotation,
-|};
+};
 
-declare type BabelNodeDeclareTypeAlias = {|
+declare type BabelNodeDeclareTypeAlias = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1295,9 +1272,9 @@ declare type BabelNodeDeclareTypeAlias = {|
   id: BabelNodeIdentifier,
   typeParameters?: BabelNodeTypeParameterDeclaration,
   right: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeDeclareOpaqueType = {|
+declare type BabelNodeDeclareOpaqueType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1308,9 +1285,9 @@ declare type BabelNodeDeclareOpaqueType = {|
   id: BabelNodeIdentifier,
   typeParameters?: BabelNodeTypeParameterDeclaration,
   supertype?: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeDeclareVariable = {|
+declare type BabelNodeDeclareVariable = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1319,9 +1296,9 @@ declare type BabelNodeDeclareVariable = {|
   loc: ?BabelNodeSourceLocation,
   type: 'DeclareVariable',
   id: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeDeclareExportDeclaration = {|
+declare type BabelNodeDeclareExportDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1334,9 +1311,9 @@ declare type BabelNodeDeclareExportDeclaration = {|
     BabelNodeExportSpecifier | BabelNodeExportNamespaceSpecifier,
   >,
   source?: BabelNodeStringLiteral,
-|};
+};
 
-declare type BabelNodeDeclareExportAllDeclaration = {|
+declare type BabelNodeDeclareExportAllDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1346,9 +1323,9 @@ declare type BabelNodeDeclareExportAllDeclaration = {|
   type: 'DeclareExportAllDeclaration',
   source: BabelNodeStringLiteral,
   exportKind?: 'type' | 'value',
-|};
+};
 
-declare type BabelNodeDeclaredPredicate = {|
+declare type BabelNodeDeclaredPredicate = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1357,9 +1334,9 @@ declare type BabelNodeDeclaredPredicate = {|
   loc: ?BabelNodeSourceLocation,
   type: 'DeclaredPredicate',
   value: BabelNodeFlow,
-|};
+};
 
-declare type BabelNodeExistsTypeAnnotation = {|
+declare type BabelNodeExistsTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1367,9 +1344,9 @@ declare type BabelNodeExistsTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'ExistsTypeAnnotation',
-|};
+};
 
-declare type BabelNodeFunctionTypeAnnotation = {|
+declare type BabelNodeFunctionTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1381,9 +1358,9 @@ declare type BabelNodeFunctionTypeAnnotation = {|
   params: Array<BabelNodeFunctionTypeParam>,
   rest?: BabelNodeFunctionTypeParam,
   returnType: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeFunctionTypeParam = {|
+declare type BabelNodeFunctionTypeParam = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1394,9 +1371,9 @@ declare type BabelNodeFunctionTypeParam = {|
   name?: BabelNodeIdentifier,
   typeAnnotation: BabelNodeFlowType,
   optional?: boolean,
-|};
+};
 
-declare type BabelNodeGenericTypeAnnotation = {|
+declare type BabelNodeGenericTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1406,9 +1383,9 @@ declare type BabelNodeGenericTypeAnnotation = {|
   type: 'GenericTypeAnnotation',
   id: BabelNodeIdentifier | BabelNodeQualifiedTypeIdentifier,
   typeParameters?: BabelNodeTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeInferredPredicate = {|
+declare type BabelNodeInferredPredicate = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1416,9 +1393,9 @@ declare type BabelNodeInferredPredicate = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'InferredPredicate',
-|};
+};
 
-declare type BabelNodeInterfaceExtends = {|
+declare type BabelNodeInterfaceExtends = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1428,9 +1405,9 @@ declare type BabelNodeInterfaceExtends = {|
   type: 'InterfaceExtends',
   id: BabelNodeIdentifier | BabelNodeQualifiedTypeIdentifier,
   typeParameters?: BabelNodeTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeInterfaceDeclaration = {|
+declare type BabelNodeInterfaceDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1442,9 +1419,9 @@ declare type BabelNodeInterfaceDeclaration = {|
   typeParameters?: BabelNodeTypeParameterDeclaration,
   body: BabelNodeObjectTypeAnnotation,
   mixins?: Array<BabelNodeInterfaceExtends>,
-|};
+};
 
-declare type BabelNodeInterfaceTypeAnnotation = {|
+declare type BabelNodeInterfaceTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1453,9 +1430,9 @@ declare type BabelNodeInterfaceTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'InterfaceTypeAnnotation',
   body: BabelNodeObjectTypeAnnotation,
-|};
+};
 
-declare type BabelNodeIntersectionTypeAnnotation = {|
+declare type BabelNodeIntersectionTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1464,9 +1441,9 @@ declare type BabelNodeIntersectionTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'IntersectionTypeAnnotation',
   types: Array<BabelNodeFlowType>,
-|};
+};
 
-declare type BabelNodeMixedTypeAnnotation = {|
+declare type BabelNodeMixedTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1474,9 +1451,9 @@ declare type BabelNodeMixedTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'MixedTypeAnnotation',
-|};
+};
 
-declare type BabelNodeEmptyTypeAnnotation = {|
+declare type BabelNodeEmptyTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1484,9 +1461,9 @@ declare type BabelNodeEmptyTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'EmptyTypeAnnotation',
-|};
+};
 
-declare type BabelNodeNullableTypeAnnotation = {|
+declare type BabelNodeNullableTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1495,9 +1472,9 @@ declare type BabelNodeNullableTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'NullableTypeAnnotation',
   typeAnnotation: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeNumberLiteralTypeAnnotation = {|
+declare type BabelNodeNumberLiteralTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1506,9 +1483,9 @@ declare type BabelNodeNumberLiteralTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'NumberLiteralTypeAnnotation',
   value: number,
-|};
+};
 
-declare type BabelNodeNumberTypeAnnotation = {|
+declare type BabelNodeNumberTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1516,9 +1493,9 @@ declare type BabelNodeNumberTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'NumberTypeAnnotation',
-|};
+};
 
-declare type BabelNodeObjectTypeAnnotation = {|
+declare type BabelNodeObjectTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1534,9 +1511,9 @@ declare type BabelNodeObjectTypeAnnotation = {|
   internalSlots?: Array<BabelNodeObjectTypeInternalSlot>,
   exact?: boolean,
   inexact?: boolean,
-|};
+};
 
-declare type BabelNodeObjectTypeInternalSlot = {|
+declare type BabelNodeObjectTypeInternalSlot = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1548,9 +1525,9 @@ declare type BabelNodeObjectTypeInternalSlot = {|
   value: BabelNodeFlowType,
   optional: boolean,
   method: boolean,
-|};
+};
 
-declare type BabelNodeObjectTypeCallProperty = {|
+declare type BabelNodeObjectTypeCallProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1559,9 +1536,9 @@ declare type BabelNodeObjectTypeCallProperty = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ObjectTypeCallProperty',
   value: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeObjectTypeIndexer = {|
+declare type BabelNodeObjectTypeIndexer = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1573,9 +1550,9 @@ declare type BabelNodeObjectTypeIndexer = {|
   key: BabelNodeFlowType,
   value: BabelNodeFlowType,
   variance?: BabelNodeVariance,
-|};
+};
 
-declare type BabelNodeObjectTypeProperty = {|
+declare type BabelNodeObjectTypeProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1589,9 +1566,9 @@ declare type BabelNodeObjectTypeProperty = {|
   kind: 'init' | 'get' | 'set',
   optional: boolean,
   proto: boolean,
-|};
+};
 
-declare type BabelNodeObjectTypeSpreadProperty = {|
+declare type BabelNodeObjectTypeSpreadProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1600,9 +1577,9 @@ declare type BabelNodeObjectTypeSpreadProperty = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ObjectTypeSpreadProperty',
   argument: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeOpaqueType = {|
+declare type BabelNodeOpaqueType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1614,9 +1591,9 @@ declare type BabelNodeOpaqueType = {|
   typeParameters?: BabelNodeTypeParameterDeclaration,
   supertype?: BabelNodeFlowType,
   impltype: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeQualifiedTypeIdentifier = {|
+declare type BabelNodeQualifiedTypeIdentifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1626,9 +1603,9 @@ declare type BabelNodeQualifiedTypeIdentifier = {|
   type: 'QualifiedTypeIdentifier',
   id: BabelNodeIdentifier,
   qualification: BabelNodeIdentifier | BabelNodeQualifiedTypeIdentifier,
-|};
+};
 
-declare type BabelNodeStringLiteralTypeAnnotation = {|
+declare type BabelNodeStringLiteralTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1637,9 +1614,9 @@ declare type BabelNodeStringLiteralTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'StringLiteralTypeAnnotation',
   value: string,
-|};
+};
 
-declare type BabelNodeStringTypeAnnotation = {|
+declare type BabelNodeStringTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1647,9 +1624,9 @@ declare type BabelNodeStringTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'StringTypeAnnotation',
-|};
+};
 
-declare type BabelNodeSymbolTypeAnnotation = {|
+declare type BabelNodeSymbolTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1657,9 +1634,9 @@ declare type BabelNodeSymbolTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'SymbolTypeAnnotation',
-|};
+};
 
-declare type BabelNodeThisTypeAnnotation = {|
+declare type BabelNodeThisTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1667,9 +1644,9 @@ declare type BabelNodeThisTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'ThisTypeAnnotation',
-|};
+};
 
-declare type BabelNodeTupleTypeAnnotation = {|
+declare type BabelNodeTupleTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1678,9 +1655,9 @@ declare type BabelNodeTupleTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TupleTypeAnnotation',
   types: Array<BabelNodeFlowType>,
-|};
+};
 
-declare type BabelNodeTypeofTypeAnnotation = {|
+declare type BabelNodeTypeofTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1689,9 +1666,9 @@ declare type BabelNodeTypeofTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TypeofTypeAnnotation',
   argument: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeTypeAlias = {|
+declare type BabelNodeTypeAlias = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1702,9 +1679,9 @@ declare type BabelNodeTypeAlias = {|
   id: BabelNodeIdentifier,
   typeParameters?: BabelNodeTypeParameterDeclaration,
   right: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeTypeAnnotation = {|
+declare type BabelNodeTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1713,9 +1690,9 @@ declare type BabelNodeTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TypeAnnotation',
   typeAnnotation: BabelNodeFlowType,
-|};
+};
 
-declare type BabelNodeTypeCastExpression = {|
+declare type BabelNodeTypeCastExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1725,9 +1702,9 @@ declare type BabelNodeTypeCastExpression = {|
   type: 'TypeCastExpression',
   expression: BabelNodeExpression,
   typeAnnotation: BabelNodeTypeAnnotation,
-|};
+};
 
-declare type BabelNodeTypeParameter = {|
+declare type BabelNodeTypeParameter = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1738,9 +1715,9 @@ declare type BabelNodeTypeParameter = {|
   bound?: BabelNodeTypeAnnotation,
   variance?: BabelNodeVariance,
   name: string,
-|};
+};
 
-declare type BabelNodeTypeParameterDeclaration = {|
+declare type BabelNodeTypeParameterDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1749,9 +1726,9 @@ declare type BabelNodeTypeParameterDeclaration = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TypeParameterDeclaration',
   params: Array<BabelNodeTypeParameter>,
-|};
+};
 
-declare type BabelNodeTypeParameterInstantiation = {|
+declare type BabelNodeTypeParameterInstantiation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1760,9 +1737,9 @@ declare type BabelNodeTypeParameterInstantiation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TypeParameterInstantiation',
   params: Array<BabelNodeFlowType>,
-|};
+};
 
-declare type BabelNodeUnionTypeAnnotation = {|
+declare type BabelNodeUnionTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1771,9 +1748,9 @@ declare type BabelNodeUnionTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'UnionTypeAnnotation',
   types: Array<BabelNodeFlowType>,
-|};
+};
 
-declare type BabelNodeVariance = {|
+declare type BabelNodeVariance = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1782,9 +1759,9 @@ declare type BabelNodeVariance = {|
   loc: ?BabelNodeSourceLocation,
   type: 'Variance',
   kind: 'minus' | 'plus',
-|};
+};
 
-declare type BabelNodeVoidTypeAnnotation = {|
+declare type BabelNodeVoidTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1792,9 +1769,9 @@ declare type BabelNodeVoidTypeAnnotation = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'VoidTypeAnnotation',
-|};
+};
 
-declare type BabelNodeEnumDeclaration = {|
+declare type BabelNodeEnumDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1808,9 +1785,9 @@ declare type BabelNodeEnumDeclaration = {|
     | BabelNodeEnumNumberBody
     | BabelNodeEnumStringBody
     | BabelNodeEnumSymbolBody,
-|};
+};
 
-declare type BabelNodeEnumBooleanBody = {|
+declare type BabelNodeEnumBooleanBody = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1820,9 +1797,9 @@ declare type BabelNodeEnumBooleanBody = {|
   type: 'EnumBooleanBody',
   members: Array<BabelNodeEnumBooleanMember>,
   explicit: boolean,
-|};
+};
 
-declare type BabelNodeEnumNumberBody = {|
+declare type BabelNodeEnumNumberBody = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1832,9 +1809,9 @@ declare type BabelNodeEnumNumberBody = {|
   type: 'EnumNumberBody',
   members: Array<BabelNodeEnumNumberMember>,
   explicit: boolean,
-|};
+};
 
-declare type BabelNodeEnumStringBody = {|
+declare type BabelNodeEnumStringBody = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1844,9 +1821,9 @@ declare type BabelNodeEnumStringBody = {|
   type: 'EnumStringBody',
   members: Array<BabelNodeEnumStringMember | BabelNodeEnumDefaultedMember>,
   explicit: boolean,
-|};
+};
 
-declare type BabelNodeEnumSymbolBody = {|
+declare type BabelNodeEnumSymbolBody = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1855,9 +1832,9 @@ declare type BabelNodeEnumSymbolBody = {|
   loc: ?BabelNodeSourceLocation,
   type: 'EnumSymbolBody',
   members: Array<BabelNodeEnumDefaultedMember>,
-|};
+};
 
-declare type BabelNodeEnumBooleanMember = {|
+declare type BabelNodeEnumBooleanMember = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1867,9 +1844,9 @@ declare type BabelNodeEnumBooleanMember = {|
   type: 'EnumBooleanMember',
   id: BabelNodeIdentifier,
   init: BabelNodeBooleanLiteral,
-|};
+};
 
-declare type BabelNodeEnumNumberMember = {|
+declare type BabelNodeEnumNumberMember = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1879,9 +1856,9 @@ declare type BabelNodeEnumNumberMember = {|
   type: 'EnumNumberMember',
   id: BabelNodeIdentifier,
   init: BabelNodeNumericLiteral,
-|};
+};
 
-declare type BabelNodeEnumStringMember = {|
+declare type BabelNodeEnumStringMember = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1891,9 +1868,9 @@ declare type BabelNodeEnumStringMember = {|
   type: 'EnumStringMember',
   id: BabelNodeIdentifier,
   init: BabelNodeStringLiteral,
-|};
+};
 
-declare type BabelNodeEnumDefaultedMember = {|
+declare type BabelNodeEnumDefaultedMember = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1902,9 +1879,9 @@ declare type BabelNodeEnumDefaultedMember = {|
   loc: ?BabelNodeSourceLocation,
   type: 'EnumDefaultedMember',
   id: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeJSXAttribute = {|
+declare type BabelNodeJSXAttribute = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1918,9 +1895,9 @@ declare type BabelNodeJSXAttribute = {|
     | BabelNodeJSXFragment
     | BabelNodeStringLiteral
     | BabelNodeJSXExpressionContainer,
-|};
+};
 
-declare type BabelNodeJSXClosingElement = {|
+declare type BabelNodeJSXClosingElement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1932,9 +1909,9 @@ declare type BabelNodeJSXClosingElement = {|
     | BabelNodeJSXIdentifier
     | BabelNodeJSXMemberExpression
     | BabelNodeJSXNamespacedName,
-|};
+};
 
-declare type BabelNodeJSXElement = {|
+declare type BabelNodeJSXElement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1952,9 +1929,9 @@ declare type BabelNodeJSXElement = {|
     | BabelNodeJSXFragment,
   >,
   selfClosing?: boolean,
-|};
+};
 
-declare type BabelNodeJSXEmptyExpression = {|
+declare type BabelNodeJSXEmptyExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1962,9 +1939,9 @@ declare type BabelNodeJSXEmptyExpression = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'JSXEmptyExpression',
-|};
+};
 
-declare type BabelNodeJSXExpressionContainer = {|
+declare type BabelNodeJSXExpressionContainer = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1973,9 +1950,9 @@ declare type BabelNodeJSXExpressionContainer = {|
   loc: ?BabelNodeSourceLocation,
   type: 'JSXExpressionContainer',
   expression: BabelNodeExpression | BabelNodeJSXEmptyExpression,
-|};
+};
 
-declare type BabelNodeJSXSpreadChild = {|
+declare type BabelNodeJSXSpreadChild = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1984,9 +1961,9 @@ declare type BabelNodeJSXSpreadChild = {|
   loc: ?BabelNodeSourceLocation,
   type: 'JSXSpreadChild',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeJSXIdentifier = {|
+declare type BabelNodeJSXIdentifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -1995,9 +1972,9 @@ declare type BabelNodeJSXIdentifier = {|
   loc: ?BabelNodeSourceLocation,
   type: 'JSXIdentifier',
   name: string,
-|};
+};
 
-declare type BabelNodeJSXMemberExpression = {|
+declare type BabelNodeJSXMemberExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2007,9 +1984,9 @@ declare type BabelNodeJSXMemberExpression = {|
   type: 'JSXMemberExpression',
   object: BabelNodeJSXMemberExpression | BabelNodeJSXIdentifier,
   property: BabelNodeJSXIdentifier,
-|};
+};
 
-declare type BabelNodeJSXNamespacedName = {|
+declare type BabelNodeJSXNamespacedName = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2019,9 +1996,9 @@ declare type BabelNodeJSXNamespacedName = {|
   type: 'JSXNamespacedName',
   namespace: BabelNodeJSXIdentifier,
   name: BabelNodeJSXIdentifier,
-|};
+};
 
-declare type BabelNodeJSXOpeningElement = {|
+declare type BabelNodeJSXOpeningElement = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2036,11 +2013,10 @@ declare type BabelNodeJSXOpeningElement = {|
   attributes: Array<BabelNodeJSXAttribute | BabelNodeJSXSpreadAttribute>,
   selfClosing?: boolean,
   typeParameters?:
-    | BabelNodeTypeParameterInstantiation
-    | BabelNodeTSTypeParameterInstantiation,
-|};
+    BabelNodeTypeParameterInstantiation | BabelNodeTSTypeParameterInstantiation,
+};
 
-declare type BabelNodeJSXSpreadAttribute = {|
+declare type BabelNodeJSXSpreadAttribute = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2049,9 +2025,9 @@ declare type BabelNodeJSXSpreadAttribute = {|
   loc: ?BabelNodeSourceLocation,
   type: 'JSXSpreadAttribute',
   argument: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeJSXText = {|
+declare type BabelNodeJSXText = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2060,9 +2036,9 @@ declare type BabelNodeJSXText = {|
   loc: ?BabelNodeSourceLocation,
   type: 'JSXText',
   value: string,
-|};
+};
 
-declare type BabelNodeJSXFragment = {|
+declare type BabelNodeJSXFragment = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2079,9 +2055,9 @@ declare type BabelNodeJSXFragment = {|
     | BabelNodeJSXElement
     | BabelNodeJSXFragment,
   >,
-|};
+};
 
-declare type BabelNodeJSXOpeningFragment = {|
+declare type BabelNodeJSXOpeningFragment = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2089,9 +2065,9 @@ declare type BabelNodeJSXOpeningFragment = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'JSXOpeningFragment',
-|};
+};
 
-declare type BabelNodeJSXClosingFragment = {|
+declare type BabelNodeJSXClosingFragment = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2099,9 +2075,9 @@ declare type BabelNodeJSXClosingFragment = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'JSXClosingFragment',
-|};
+};
 
-declare type BabelNodeNoop = {|
+declare type BabelNodeNoop = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2109,9 +2085,9 @@ declare type BabelNodeNoop = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'Noop',
-|};
+};
 
-declare type BabelNodePlaceholder = {|
+declare type BabelNodePlaceholder = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2129,9 +2105,9 @@ declare type BabelNodePlaceholder = {|
     | 'ClassBody'
     | 'Pattern',
   name: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeV8IntrinsicIdentifier = {|
+declare type BabelNodeV8IntrinsicIdentifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2140,9 +2116,9 @@ declare type BabelNodeV8IntrinsicIdentifier = {|
   loc: ?BabelNodeSourceLocation,
   type: 'V8IntrinsicIdentifier',
   name: string,
-|};
+};
 
-declare type BabelNodeArgumentPlaceholder = {|
+declare type BabelNodeArgumentPlaceholder = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2150,9 +2126,9 @@ declare type BabelNodeArgumentPlaceholder = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'ArgumentPlaceholder',
-|};
+};
 
-declare type BabelNodeAwaitExpression = {|
+declare type BabelNodeAwaitExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2161,9 +2137,9 @@ declare type BabelNodeAwaitExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'AwaitExpression',
   argument: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeBindExpression = {|
+declare type BabelNodeBindExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2173,9 +2149,9 @@ declare type BabelNodeBindExpression = {|
   type: 'BindExpression',
   object: BabelNodeExpression,
   callee: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeClassProperty = {|
+declare type BabelNodeClassProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2190,9 +2166,7 @@ declare type BabelNodeClassProperty = {|
     | BabelNodeExpression,
   value?: BabelNodeExpression,
   typeAnnotation?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   decorators?: Array<BabelNodeDecorator>,
   computed?: boolean,
   abstract?: boolean,
@@ -2201,9 +2175,9 @@ declare type BabelNodeClassProperty = {|
   definite?: boolean,
   optional?: boolean,
   readonly?: boolean,
-|};
+};
 
-declare type BabelNodeOptionalMemberExpression = {|
+declare type BabelNodeOptionalMemberExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2215,9 +2189,9 @@ declare type BabelNodeOptionalMemberExpression = {|
   property: BabelNodeExpression | BabelNodeIdentifier,
   computed?: boolean,
   optional: boolean,
-|};
+};
 
-declare type BabelNodePipelineTopicExpression = {|
+declare type BabelNodePipelineTopicExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2226,9 +2200,9 @@ declare type BabelNodePipelineTopicExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'PipelineTopicExpression',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodePipelineBareFunction = {|
+declare type BabelNodePipelineBareFunction = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2237,9 +2211,9 @@ declare type BabelNodePipelineBareFunction = {|
   loc: ?BabelNodeSourceLocation,
   type: 'PipelineBareFunction',
   callee: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodePipelinePrimaryTopicReference = {|
+declare type BabelNodePipelinePrimaryTopicReference = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2247,9 +2221,9 @@ declare type BabelNodePipelinePrimaryTopicReference = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'PipelinePrimaryTopicReference',
-|};
+};
 
-declare type BabelNodeOptionalCallExpression = {|
+declare type BabelNodeOptionalCallExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2264,9 +2238,9 @@ declare type BabelNodeOptionalCallExpression = {|
   optional: boolean,
   typeArguments?: BabelNodeTypeParameterInstantiation,
   typeParameters?: BabelNodeTSTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeClassPrivateProperty = {|
+declare type BabelNodeClassPrivateProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2277,9 +2251,9 @@ declare type BabelNodeClassPrivateProperty = {|
   key: BabelNodePrivateName,
   value?: BabelNodeExpression,
   decorators?: Array<BabelNodeDecorator>,
-|};
+};
 
-declare type BabelNodeClassPrivateMethod = {|
+declare type BabelNodeClassPrivateMethod = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2305,16 +2279,14 @@ declare type BabelNodeClassPrivateMethod = {|
   generator?: boolean,
   optional?: boolean,
   returnType?:
-    | BabelNodeTypeAnnotation
-    | BabelNodeTSTypeAnnotation
-    | BabelNodeNoop,
+    BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
   typeParameters?:
     | BabelNodeTypeParameterDeclaration
     | BabelNodeTSTypeParameterDeclaration
     | BabelNodeNoop,
-|};
+};
 
-declare type BabelNodeImport = {|
+declare type BabelNodeImport = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2322,9 +2294,9 @@ declare type BabelNodeImport = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'Import',
-|};
+};
 
-declare type BabelNodeImportAttribute = {|
+declare type BabelNodeImportAttribute = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2334,9 +2306,9 @@ declare type BabelNodeImportAttribute = {|
   type: 'ImportAttribute',
   key: BabelNodeIdentifier,
   value: BabelNodeStringLiteral,
-|};
+};
 
-declare type BabelNodeDecorator = {|
+declare type BabelNodeDecorator = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2345,9 +2317,9 @@ declare type BabelNodeDecorator = {|
   loc: ?BabelNodeSourceLocation,
   type: 'Decorator',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeDoExpression = {|
+declare type BabelNodeDoExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2356,9 +2328,9 @@ declare type BabelNodeDoExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'DoExpression',
   body: BabelNodeBlockStatement,
-|};
+};
 
-declare type BabelNodeExportDefaultSpecifier = {|
+declare type BabelNodeExportDefaultSpecifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2367,9 +2339,9 @@ declare type BabelNodeExportDefaultSpecifier = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ExportDefaultSpecifier',
   exported: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeExportNamespaceSpecifier = {|
+declare type BabelNodeExportNamespaceSpecifier = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2378,9 +2350,9 @@ declare type BabelNodeExportNamespaceSpecifier = {|
   loc: ?BabelNodeSourceLocation,
   type: 'ExportNamespaceSpecifier',
   exported: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodePrivateName = {|
+declare type BabelNodePrivateName = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2389,9 +2361,9 @@ declare type BabelNodePrivateName = {|
   loc: ?BabelNodeSourceLocation,
   type: 'PrivateName',
   id: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeBigIntLiteral = {|
+declare type BabelNodeBigIntLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2400,9 +2372,9 @@ declare type BabelNodeBigIntLiteral = {|
   loc: ?BabelNodeSourceLocation,
   type: 'BigIntLiteral',
   value: string,
-|};
+};
 
-declare type BabelNodeRecordExpression = {|
+declare type BabelNodeRecordExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2413,9 +2385,9 @@ declare type BabelNodeRecordExpression = {|
   properties: Array<
     BabelNodeObjectProperty | BabelNodeObjectMethod | BabelNodeSpreadElement,
   >,
-|};
+};
 
-declare type BabelNodeTupleExpression = {|
+declare type BabelNodeTupleExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2424,9 +2396,9 @@ declare type BabelNodeTupleExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TupleExpression',
   elements?: Array<null | BabelNodeExpression | BabelNodeSpreadElement>,
-|};
+};
 
-declare type BabelNodeTSParameterProperty = {|
+declare type BabelNodeTSParameterProperty = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2437,9 +2409,9 @@ declare type BabelNodeTSParameterProperty = {|
   parameter: BabelNodeIdentifier | BabelNodeAssignmentPattern,
   accessibility?: 'public' | 'private' | 'protected',
   readonly?: boolean,
-|};
+};
 
-declare type BabelNodeTSDeclareFunction = {|
+declare type BabelNodeTSDeclareFunction = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2459,9 +2431,9 @@ declare type BabelNodeTSDeclareFunction = {|
   async?: boolean,
   declare?: boolean,
   generator?: boolean,
-|};
+};
 
-declare type BabelNodeTSDeclareMethod = {|
+declare type BabelNodeTSDeclareMethod = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2491,9 +2463,9 @@ declare type BabelNodeTSDeclareMethod = {|
   generator?: boolean,
   kind?: 'get' | 'set' | 'method' | 'constructor',
   optional?: boolean,
-|};
+};
 
-declare type BabelNodeTSQualifiedName = {|
+declare type BabelNodeTSQualifiedName = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2503,9 +2475,9 @@ declare type BabelNodeTSQualifiedName = {|
   type: 'TSQualifiedName',
   left: BabelNodeTSEntityName,
   right: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeTSCallSignatureDeclaration = {|
+declare type BabelNodeTSCallSignatureDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2516,9 +2488,9 @@ declare type BabelNodeTSCallSignatureDeclaration = {|
   typeParameters?: BabelNodeTSTypeParameterDeclaration,
   parameters: Array<BabelNodeIdentifier | BabelNodeRestElement>,
   typeAnnotation?: BabelNodeTSTypeAnnotation,
-|};
+};
 
-declare type BabelNodeTSConstructSignatureDeclaration = {|
+declare type BabelNodeTSConstructSignatureDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2529,9 +2501,9 @@ declare type BabelNodeTSConstructSignatureDeclaration = {|
   typeParameters?: BabelNodeTSTypeParameterDeclaration,
   parameters: Array<BabelNodeIdentifier | BabelNodeRestElement>,
   typeAnnotation?: BabelNodeTSTypeAnnotation,
-|};
+};
 
-declare type BabelNodeTSPropertySignature = {|
+declare type BabelNodeTSPropertySignature = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2545,9 +2517,9 @@ declare type BabelNodeTSPropertySignature = {|
   computed?: boolean,
   optional?: boolean,
   readonly?: boolean,
-|};
+};
 
-declare type BabelNodeTSMethodSignature = {|
+declare type BabelNodeTSMethodSignature = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2561,9 +2533,9 @@ declare type BabelNodeTSMethodSignature = {|
   typeAnnotation?: BabelNodeTSTypeAnnotation,
   computed?: boolean,
   optional?: boolean,
-|};
+};
 
-declare type BabelNodeTSIndexSignature = {|
+declare type BabelNodeTSIndexSignature = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2574,9 +2546,9 @@ declare type BabelNodeTSIndexSignature = {|
   parameters: Array<BabelNodeIdentifier>,
   typeAnnotation?: BabelNodeTSTypeAnnotation,
   readonly?: boolean,
-|};
+};
 
-declare type BabelNodeTSAnyKeyword = {|
+declare type BabelNodeTSAnyKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2584,9 +2556,9 @@ declare type BabelNodeTSAnyKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSAnyKeyword',
-|};
+};
 
-declare type BabelNodeTSBooleanKeyword = {|
+declare type BabelNodeTSBooleanKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2594,9 +2566,9 @@ declare type BabelNodeTSBooleanKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSBooleanKeyword',
-|};
+};
 
-declare type BabelNodeTSBigIntKeyword = {|
+declare type BabelNodeTSBigIntKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2604,9 +2576,9 @@ declare type BabelNodeTSBigIntKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSBigIntKeyword',
-|};
+};
 
-declare type BabelNodeTSNeverKeyword = {|
+declare type BabelNodeTSNeverKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2614,9 +2586,9 @@ declare type BabelNodeTSNeverKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSNeverKeyword',
-|};
+};
 
-declare type BabelNodeTSNullKeyword = {|
+declare type BabelNodeTSNullKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2624,9 +2596,9 @@ declare type BabelNodeTSNullKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSNullKeyword',
-|};
+};
 
-declare type BabelNodeTSNumberKeyword = {|
+declare type BabelNodeTSNumberKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2634,9 +2606,9 @@ declare type BabelNodeTSNumberKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSNumberKeyword',
-|};
+};
 
-declare type BabelNodeTSObjectKeyword = {|
+declare type BabelNodeTSObjectKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2644,9 +2616,9 @@ declare type BabelNodeTSObjectKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSObjectKeyword',
-|};
+};
 
-declare type BabelNodeTSStringKeyword = {|
+declare type BabelNodeTSStringKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2654,9 +2626,9 @@ declare type BabelNodeTSStringKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSStringKeyword',
-|};
+};
 
-declare type BabelNodeTSSymbolKeyword = {|
+declare type BabelNodeTSSymbolKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2664,9 +2636,9 @@ declare type BabelNodeTSSymbolKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSSymbolKeyword',
-|};
+};
 
-declare type BabelNodeTSUndefinedKeyword = {|
+declare type BabelNodeTSUndefinedKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2674,9 +2646,9 @@ declare type BabelNodeTSUndefinedKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSUndefinedKeyword',
-|};
+};
 
-declare type BabelNodeTSUnknownKeyword = {|
+declare type BabelNodeTSUnknownKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2684,9 +2656,9 @@ declare type BabelNodeTSUnknownKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSUnknownKeyword',
-|};
+};
 
-declare type BabelNodeTSVoidKeyword = {|
+declare type BabelNodeTSVoidKeyword = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2694,9 +2666,9 @@ declare type BabelNodeTSVoidKeyword = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSVoidKeyword',
-|};
+};
 
-declare type BabelNodeTSThisType = {|
+declare type BabelNodeTSThisType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2704,9 +2676,9 @@ declare type BabelNodeTSThisType = {|
   end: ?number,
   loc: ?BabelNodeSourceLocation,
   type: 'TSThisType',
-|};
+};
 
-declare type BabelNodeTSFunctionType = {|
+declare type BabelNodeTSFunctionType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2717,9 +2689,9 @@ declare type BabelNodeTSFunctionType = {|
   typeParameters?: BabelNodeTSTypeParameterDeclaration,
   parameters: Array<BabelNodeIdentifier | BabelNodeRestElement>,
   typeAnnotation?: BabelNodeTSTypeAnnotation,
-|};
+};
 
-declare type BabelNodeTSConstructorType = {|
+declare type BabelNodeTSConstructorType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2730,9 +2702,9 @@ declare type BabelNodeTSConstructorType = {|
   typeParameters?: BabelNodeTSTypeParameterDeclaration,
   parameters: Array<BabelNodeIdentifier | BabelNodeRestElement>,
   typeAnnotation?: BabelNodeTSTypeAnnotation,
-|};
+};
 
-declare type BabelNodeTSTypeReference = {|
+declare type BabelNodeTSTypeReference = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2742,9 +2714,9 @@ declare type BabelNodeTSTypeReference = {|
   type: 'TSTypeReference',
   typeName: BabelNodeTSEntityName,
   typeParameters?: BabelNodeTSTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeTSTypePredicate = {|
+declare type BabelNodeTSTypePredicate = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2755,9 +2727,9 @@ declare type BabelNodeTSTypePredicate = {|
   parameterName: BabelNodeIdentifier | BabelNodeTSThisType,
   typeAnnotation?: BabelNodeTSTypeAnnotation,
   asserts?: boolean,
-|};
+};
 
-declare type BabelNodeTSTypeQuery = {|
+declare type BabelNodeTSTypeQuery = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2766,9 +2738,9 @@ declare type BabelNodeTSTypeQuery = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSTypeQuery',
   exprName: BabelNodeTSEntityName | BabelNodeTSImportType,
-|};
+};
 
-declare type BabelNodeTSTypeLiteral = {|
+declare type BabelNodeTSTypeLiteral = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2777,9 +2749,9 @@ declare type BabelNodeTSTypeLiteral = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSTypeLiteral',
   members: Array<BabelNodeTSTypeElement>,
-|};
+};
 
-declare type BabelNodeTSArrayType = {|
+declare type BabelNodeTSArrayType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2788,9 +2760,9 @@ declare type BabelNodeTSArrayType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSArrayType',
   elementType: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSTupleType = {|
+declare type BabelNodeTSTupleType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2799,9 +2771,9 @@ declare type BabelNodeTSTupleType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSTupleType',
   elementTypes: Array<BabelNodeTSType>,
-|};
+};
 
-declare type BabelNodeTSOptionalType = {|
+declare type BabelNodeTSOptionalType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2810,9 +2782,9 @@ declare type BabelNodeTSOptionalType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSOptionalType',
   typeAnnotation: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSRestType = {|
+declare type BabelNodeTSRestType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2821,9 +2793,9 @@ declare type BabelNodeTSRestType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSRestType',
   typeAnnotation: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSUnionType = {|
+declare type BabelNodeTSUnionType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2832,9 +2804,9 @@ declare type BabelNodeTSUnionType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSUnionType',
   types: Array<BabelNodeTSType>,
-|};
+};
 
-declare type BabelNodeTSIntersectionType = {|
+declare type BabelNodeTSIntersectionType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2843,9 +2815,9 @@ declare type BabelNodeTSIntersectionType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSIntersectionType',
   types: Array<BabelNodeTSType>,
-|};
+};
 
-declare type BabelNodeTSConditionalType = {|
+declare type BabelNodeTSConditionalType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2857,9 +2829,9 @@ declare type BabelNodeTSConditionalType = {|
   extendsType: BabelNodeTSType,
   trueType: BabelNodeTSType,
   falseType: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSInferType = {|
+declare type BabelNodeTSInferType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2868,9 +2840,9 @@ declare type BabelNodeTSInferType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSInferType',
   typeParameter: BabelNodeTSTypeParameter,
-|};
+};
 
-declare type BabelNodeTSParenthesizedType = {|
+declare type BabelNodeTSParenthesizedType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2879,9 +2851,9 @@ declare type BabelNodeTSParenthesizedType = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSParenthesizedType',
   typeAnnotation: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSTypeOperator = {|
+declare type BabelNodeTSTypeOperator = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2891,9 +2863,9 @@ declare type BabelNodeTSTypeOperator = {|
   type: 'TSTypeOperator',
   typeAnnotation: BabelNodeTSType,
   operator: string,
-|};
+};
 
-declare type BabelNodeTSIndexedAccessType = {|
+declare type BabelNodeTSIndexedAccessType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2903,9 +2875,9 @@ declare type BabelNodeTSIndexedAccessType = {|
   type: 'TSIndexedAccessType',
   objectType: BabelNodeTSType,
   indexType: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSMappedType = {|
+declare type BabelNodeTSMappedType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2917,9 +2889,9 @@ declare type BabelNodeTSMappedType = {|
   typeAnnotation?: BabelNodeTSType,
   optional?: boolean,
   readonly?: boolean,
-|};
+};
 
-declare type BabelNodeTSLiteralType = {|
+declare type BabelNodeTSLiteralType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2932,9 +2904,9 @@ declare type BabelNodeTSLiteralType = {|
     | BabelNodeStringLiteral
     | BabelNodeBooleanLiteral
     | BabelNodeBigIntLiteral,
-|};
+};
 
-declare type BabelNodeTSExpressionWithTypeArguments = {|
+declare type BabelNodeTSExpressionWithTypeArguments = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2944,9 +2916,9 @@ declare type BabelNodeTSExpressionWithTypeArguments = {|
   type: 'TSExpressionWithTypeArguments',
   expression: BabelNodeTSEntityName,
   typeParameters?: BabelNodeTSTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeTSInterfaceDeclaration = {|
+declare type BabelNodeTSInterfaceDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2958,9 +2930,9 @@ declare type BabelNodeTSInterfaceDeclaration = {|
   typeParameters?: BabelNodeTSTypeParameterDeclaration,
   body: BabelNodeTSInterfaceBody,
   declare?: boolean,
-|};
+};
 
-declare type BabelNodeTSInterfaceBody = {|
+declare type BabelNodeTSInterfaceBody = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2969,9 +2941,9 @@ declare type BabelNodeTSInterfaceBody = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSInterfaceBody',
   body: Array<BabelNodeTSTypeElement>,
-|};
+};
 
-declare type BabelNodeTSTypeAliasDeclaration = {|
+declare type BabelNodeTSTypeAliasDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2983,9 +2955,9 @@ declare type BabelNodeTSTypeAliasDeclaration = {|
   typeParameters?: BabelNodeTSTypeParameterDeclaration,
   typeAnnotation: BabelNodeTSType,
   declare?: boolean,
-|};
+};
 
-declare type BabelNodeTSAsExpression = {|
+declare type BabelNodeTSAsExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -2995,9 +2967,9 @@ declare type BabelNodeTSAsExpression = {|
   type: 'TSAsExpression',
   expression: BabelNodeExpression,
   typeAnnotation: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSTypeAssertion = {|
+declare type BabelNodeTSTypeAssertion = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3007,9 +2979,9 @@ declare type BabelNodeTSTypeAssertion = {|
   type: 'TSTypeAssertion',
   typeAnnotation: BabelNodeTSType,
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeTSEnumDeclaration = {|
+declare type BabelNodeTSEnumDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3021,9 +2993,9 @@ declare type BabelNodeTSEnumDeclaration = {|
   members: Array<BabelNodeTSEnumMember>,
   declare?: boolean,
   initializer?: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeTSEnumMember = {|
+declare type BabelNodeTSEnumMember = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3033,9 +3005,9 @@ declare type BabelNodeTSEnumMember = {|
   type: 'TSEnumMember',
   id: BabelNodeIdentifier | BabelNodeStringLiteral,
   initializer?: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeTSModuleDeclaration = {|
+declare type BabelNodeTSModuleDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3047,9 +3019,9 @@ declare type BabelNodeTSModuleDeclaration = {|
   body: BabelNodeTSModuleBlock | BabelNodeTSModuleDeclaration,
   declare?: boolean,
   global?: boolean,
-|};
+};
 
-declare type BabelNodeTSModuleBlock = {|
+declare type BabelNodeTSModuleBlock = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3058,9 +3030,9 @@ declare type BabelNodeTSModuleBlock = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSModuleBlock',
   body: Array<BabelNodeStatement>,
-|};
+};
 
-declare type BabelNodeTSImportType = {|
+declare type BabelNodeTSImportType = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3071,9 +3043,9 @@ declare type BabelNodeTSImportType = {|
   argument: BabelNodeStringLiteral,
   qualifier?: BabelNodeTSEntityName,
   typeParameters?: BabelNodeTSTypeParameterInstantiation,
-|};
+};
 
-declare type BabelNodeTSImportEqualsDeclaration = {|
+declare type BabelNodeTSImportEqualsDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3084,9 +3056,9 @@ declare type BabelNodeTSImportEqualsDeclaration = {|
   id: BabelNodeIdentifier,
   moduleReference: BabelNodeTSEntityName | BabelNodeTSExternalModuleReference,
   isExport: boolean,
-|};
+};
 
-declare type BabelNodeTSExternalModuleReference = {|
+declare type BabelNodeTSExternalModuleReference = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3095,9 +3067,9 @@ declare type BabelNodeTSExternalModuleReference = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSExternalModuleReference',
   expression: BabelNodeStringLiteral,
-|};
+};
 
-declare type BabelNodeTSNonNullExpression = {|
+declare type BabelNodeTSNonNullExpression = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3106,9 +3078,9 @@ declare type BabelNodeTSNonNullExpression = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSNonNullExpression',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeTSExportAssignment = {|
+declare type BabelNodeTSExportAssignment = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3117,9 +3089,9 @@ declare type BabelNodeTSExportAssignment = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSExportAssignment',
   expression: BabelNodeExpression,
-|};
+};
 
-declare type BabelNodeTSNamespaceExportDeclaration = {|
+declare type BabelNodeTSNamespaceExportDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3128,9 +3100,9 @@ declare type BabelNodeTSNamespaceExportDeclaration = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSNamespaceExportDeclaration',
   id: BabelNodeIdentifier,
-|};
+};
 
-declare type BabelNodeTSTypeAnnotation = {|
+declare type BabelNodeTSTypeAnnotation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3139,9 +3111,9 @@ declare type BabelNodeTSTypeAnnotation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSTypeAnnotation',
   typeAnnotation: BabelNodeTSType,
-|};
+};
 
-declare type BabelNodeTSTypeParameterInstantiation = {|
+declare type BabelNodeTSTypeParameterInstantiation = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3150,9 +3122,9 @@ declare type BabelNodeTSTypeParameterInstantiation = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSTypeParameterInstantiation',
   params: Array<BabelNodeTSType>,
-|};
+};
 
-declare type BabelNodeTSTypeParameterDeclaration = {|
+declare type BabelNodeTSTypeParameterDeclaration = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3161,9 +3133,9 @@ declare type BabelNodeTSTypeParameterDeclaration = {|
   loc: ?BabelNodeSourceLocation,
   type: 'TSTypeParameterDeclaration',
   params: Array<BabelNodeTSTypeParameter>,
-|};
+};
 
-declare type BabelNodeTSTypeParameter = {|
+declare type BabelNodeTSTypeParameter = {
   leadingComments?: Array<BabelNodeComment>,
   innerComments?: Array<BabelNodeComment>,
   trailingComments?: Array<BabelNodeComment>,
@@ -3173,7 +3145,7 @@ declare type BabelNodeTSTypeParameter = {|
   type: 'TSTypeParameter',
   constraint?: BabelNodeTSType,
   name: string,
-|};
+};
 
 declare type BabelNode =
   | BabelNodeArrayExpression
@@ -3460,8 +3432,7 @@ declare type BabelNodeExpression =
   | BabelNodeTSTypeAssertion
   | BabelNodeTSNonNullExpression;
 declare type BabelNodeBinary =
-  | BabelNodeBinaryExpression
-  | BabelNodeLogicalExpression;
+  BabelNodeBinaryExpression | BabelNodeLogicalExpression;
 declare type BabelNodeScopable =
   | BabelNodeBlockStatement
   | BabelNodeCatchClause
@@ -3499,9 +3470,7 @@ declare type BabelNodeBlockParent =
   | BabelNodeClassPrivateMethod
   | BabelNodeTSModuleBlock;
 declare type BabelNodeBlock =
-  | BabelNodeBlockStatement
-  | BabelNodeProgram
-  | BabelNodeTSModuleBlock;
+  BabelNodeBlockStatement | BabelNodeProgram | BabelNodeTSModuleBlock;
 declare type BabelNodeStatement =
   | BabelNodeBlockStatement
   | BabelNodeBreakStatement
@@ -3563,8 +3532,7 @@ declare type BabelNodeCompletionStatement =
   | BabelNodeReturnStatement
   | BabelNodeThrowStatement;
 declare type BabelNodeConditional =
-  | BabelNodeConditionalExpression
-  | BabelNodeIfStatement;
+  BabelNodeConditionalExpression | BabelNodeIfStatement;
 declare type BabelNodeLoop =
   | BabelNodeDoWhileStatement
   | BabelNodeForInStatement
@@ -3572,19 +3540,15 @@ declare type BabelNodeLoop =
   | BabelNodeWhileStatement
   | BabelNodeForOfStatement;
 declare type BabelNodeWhile =
-  | BabelNodeDoWhileStatement
-  | BabelNodeWhileStatement;
+  BabelNodeDoWhileStatement | BabelNodeWhileStatement;
 declare type BabelNodeExpressionWrapper =
   | BabelNodeExpressionStatement
   | BabelNodeParenthesizedExpression
   | BabelNodeTypeCastExpression;
 declare type BabelNodeFor =
-  | BabelNodeForInStatement
-  | BabelNodeForStatement
-  | BabelNodeForOfStatement;
+  BabelNodeForInStatement | BabelNodeForStatement | BabelNodeForOfStatement;
 declare type BabelNodeForXStatement =
-  | BabelNodeForInStatement
-  | BabelNodeForOfStatement;
+  BabelNodeForInStatement | BabelNodeForOfStatement;
 declare type BabelNodeFunction =
   | BabelNodeFunctionDeclaration
   | BabelNodeFunctionExpression
@@ -3651,8 +3615,7 @@ declare type BabelNodeLVal =
   | BabelNodeObjectPattern
   | BabelNodeTSParameterProperty;
 declare type BabelNodeTSEntityName =
-  | BabelNodeIdentifier
-  | BabelNodeTSQualifiedName;
+  BabelNodeIdentifier | BabelNodeTSQualifiedName;
 declare type BabelNodeLiteral =
   | BabelNodeStringLiteral
   | BabelNodeNumericLiteral
@@ -3686,26 +3649,19 @@ declare type BabelNodeUserWhitespacable =
   | BabelNodeObjectTypeProperty
   | BabelNodeObjectTypeSpreadProperty;
 declare type BabelNodeMethod =
-  | BabelNodeObjectMethod
-  | BabelNodeClassMethod
-  | BabelNodeClassPrivateMethod;
+  BabelNodeObjectMethod | BabelNodeClassMethod | BabelNodeClassPrivateMethod;
 declare type BabelNodeObjectMember =
-  | BabelNodeObjectMethod
-  | BabelNodeObjectProperty;
+  BabelNodeObjectMethod | BabelNodeObjectProperty;
 declare type BabelNodeProperty =
   | BabelNodeObjectProperty
   | BabelNodeClassProperty
   | BabelNodeClassPrivateProperty;
 declare type BabelNodeUnaryLike =
-  | BabelNodeUnaryExpression
-  | BabelNodeSpreadElement;
+  BabelNodeUnaryExpression | BabelNodeSpreadElement;
 declare type BabelNodePattern =
-  | BabelNodeAssignmentPattern
-  | BabelNodeArrayPattern
-  | BabelNodeObjectPattern;
+  BabelNodeAssignmentPattern | BabelNodeArrayPattern | BabelNodeObjectPattern;
 declare type BabelNodeClass =
-  | BabelNodeClassExpression
-  | BabelNodeClassDeclaration;
+  BabelNodeClassExpression | BabelNodeClassDeclaration;
 declare type BabelNodeModuleDeclaration =
   | BabelNodeExportAllDeclaration
   | BabelNodeExportDefaultDeclaration
@@ -3828,8 +3784,7 @@ declare type BabelNodeFlowDeclaration =
   | BabelNodeOpaqueType
   | BabelNodeTypeAlias;
 declare type BabelNodeFlowPredicate =
-  | BabelNodeDeclaredPredicate
-  | BabelNodeInferredPredicate;
+  BabelNodeDeclaredPredicate | BabelNodeInferredPredicate;
 declare type BabelNodeEnumBody =
   | BabelNodeEnumBooleanBody
   | BabelNodeEnumNumberBody
@@ -3980,9 +3935,7 @@ declare module '@babel/types' {
   ): BabelNodeCallExpression;
   declare export function catchClause(
     param?:
-      | BabelNodeIdentifier
-      | BabelNodeArrayPattern
-      | BabelNodeObjectPattern,
+      BabelNodeIdentifier | BabelNodeArrayPattern | BabelNodeObjectPattern,
     body: BabelNodeBlockStatement,
   ): BabelNodeCatchClause;
   declare export function conditionalExpression(
@@ -4636,9 +4589,7 @@ declare module '@babel/types' {
       | BabelNodeExpression,
     value?: BabelNodeExpression,
     typeAnnotation?:
-      | BabelNodeTypeAnnotation
-      | BabelNodeTSTypeAnnotation
-      | BabelNodeNoop,
+      BabelNodeTypeAnnotation | BabelNodeTSTypeAnnotation | BabelNodeNoop,
     decorators?: Array<BabelNodeDecorator>,
     computed?: boolean,
     _static?: boolean,
@@ -4932,951 +4883,939 @@ declare module '@babel/types' {
     name: string,
   ): BabelNodeTSTypeParameter;
   declare export function isArrayExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ArrayExpression;
   declare export function isAssignmentExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is AssignmentExpression;
   declare export function isBinaryExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BinaryExpression;
   declare export function isInterpreterDirective(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is InterpreterDirective;
   declare export function isDirective(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is Directive;
   declare export function isDirectiveLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DirectiveLiteral;
   declare export function isBlockStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BlockStatement;
   declare export function isBreakStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BreakStatement;
   declare export function isCallExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is CallExpression;
   declare export function isCatchClause(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is CatchClause;
   declare export function isConditionalExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ConditionalExpression;
   declare export function isContinueStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ContinueStatement;
   declare export function isDebuggerStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DebuggerStatement;
   declare export function isDoWhileStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DoWhileStatement;
   declare export function isEmptyStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EmptyStatement;
   declare export function isExpressionStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExpressionStatement;
-  declare export function isFile(node: ?Object, opts?: ?Object): node is File;
+  declare export function isFile(node: ?any, opts?: ?any): node is File;
   declare export function isForInStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ForInStatement;
   declare export function isForStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ForStatement;
   declare export function isFunctionDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is FunctionDeclaration;
   declare export function isFunctionExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is FunctionExpression;
   declare export function isIdentifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is Identifier;
   declare export function isIfStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is IfStatement;
   declare export function isLabeledStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is LabeledStatement;
   declare export function isStringLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is StringLiteral;
   declare export function isNumericLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NumericLiteral;
   declare export function isNullLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NullLiteral;
   declare export function isBooleanLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BooleanLiteral;
   declare export function isRegExpLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is RegExpLiteral;
   declare export function isLogicalExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is LogicalExpression;
   declare export function isMemberExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is MemberExpression;
   declare export function isNewExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NewExpression;
-  declare export function isProgram(
-    node: ?Object,
-    opts?: ?Object,
-  ): node is Program;
+  declare export function isProgram(node: ?any, opts?: ?any): node is Program;
   declare export function isObjectExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectExpression;
   declare export function isObjectMethod(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectMethod;
   declare export function isObjectProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectProperty;
   declare export function isRestElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is RestElement;
   declare export function isReturnStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ReturnStatement;
   declare export function isSequenceExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is SequenceExpression;
   declare export function isParenthesizedExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ParenthesizedExpression;
   declare export function isSwitchCase(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is SwitchCase;
   declare export function isSwitchStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is SwitchStatement;
   declare export function isThisExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ThisExpression;
   declare export function isThrowStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ThrowStatement;
   declare export function isTryStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TryStatement;
   declare export function isUnaryExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is UnaryExpression;
   declare export function isUpdateExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is UpdateExpression;
   declare export function isVariableDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is VariableDeclaration;
   declare export function isVariableDeclarator(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is VariableDeclarator;
   declare export function isWhileStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is WhileStatement;
   declare export function isWithStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is WithStatement;
   declare export function isAssignmentPattern(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is AssignmentPattern;
   declare export function isArrayPattern(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ArrayPattern;
   declare export function isArrowFunctionExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ArrowFunctionExpression;
   declare export function isClassBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassBody;
   declare export function isClassExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassExpression;
   declare export function isClassDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassDeclaration;
   declare export function isExportAllDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExportAllDeclaration;
   declare export function isExportDefaultDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExportDefaultDeclaration;
   declare export function isExportNamedDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExportNamedDeclaration;
   declare export function isExportSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExportSpecifier;
   declare export function isForOfStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ForOfStatement;
   declare export function isImportDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ImportDeclaration;
   declare export function isImportDefaultSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ImportDefaultSpecifier;
   declare export function isImportNamespaceSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ImportNamespaceSpecifier;
   declare export function isImportSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ImportSpecifier;
   declare export function isMetaProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is MetaProperty;
   declare export function isClassMethod(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassMethod;
   declare export function isObjectPattern(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectPattern;
   declare export function isSpreadElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is SpreadElement;
-  declare export function isSuper(node: ?Object, opts?: ?Object): node is Super;
+  declare export function isSuper(node: ?any, opts?: ?any): node is Super;
   declare export function isTaggedTemplateExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TaggedTemplateExpression;
   declare export function isTemplateElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TemplateElement;
   declare export function isTemplateLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TemplateLiteral;
   declare export function isYieldExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is YieldExpression;
   declare export function isAnyTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is AnyTypeAnnotation;
   declare export function isArrayTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ArrayTypeAnnotation;
   declare export function isBooleanTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BooleanTypeAnnotation;
   declare export function isBooleanLiteralTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BooleanLiteralTypeAnnotation;
   declare export function isNullLiteralTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NullLiteralTypeAnnotation;
   declare export function isClassImplements(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassImplements;
   declare export function isDeclareClass(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareClass;
   declare export function isDeclareFunction(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareFunction;
   declare export function isDeclareInterface(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareInterface;
   declare export function isDeclareModule(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareModule;
   declare export function isDeclareModuleExports(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareModuleExports;
   declare export function isDeclareTypeAlias(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareTypeAlias;
   declare export function isDeclareOpaqueType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareOpaqueType;
   declare export function isDeclareVariable(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareVariable;
   declare export function isDeclareExportDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareExportDeclaration;
   declare export function isDeclareExportAllDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclareExportAllDeclaration;
   declare export function isDeclaredPredicate(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclaredPredicate;
   declare export function isExistsTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExistsTypeAnnotation;
   declare export function isFunctionTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is FunctionTypeAnnotation;
   declare export function isFunctionTypeParam(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is FunctionTypeParam;
   declare export function isGenericTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is GenericTypeAnnotation;
   declare export function isInferredPredicate(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is InferredPredicate;
   declare export function isInterfaceExtends(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is InterfaceExtends;
   declare export function isInterfaceDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is InterfaceDeclaration;
   declare export function isInterfaceTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is InterfaceTypeAnnotation;
   declare export function isIntersectionTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is IntersectionTypeAnnotation;
   declare export function isMixedTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is MixedTypeAnnotation;
   declare export function isEmptyTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EmptyTypeAnnotation;
   declare export function isNullableTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NullableTypeAnnotation;
   declare export function isNumberLiteralTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NumberLiteralTypeAnnotation;
   declare export function isNumberTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is NumberTypeAnnotation;
   declare export function isObjectTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectTypeAnnotation;
   declare export function isObjectTypeInternalSlot(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectTypeInternalSlot;
   declare export function isObjectTypeCallProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectTypeCallProperty;
   declare export function isObjectTypeIndexer(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectTypeIndexer;
   declare export function isObjectTypeProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectTypeProperty;
   declare export function isObjectTypeSpreadProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectTypeSpreadProperty;
   declare export function isOpaqueType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is OpaqueType;
   declare export function isQualifiedTypeIdentifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is QualifiedTypeIdentifier;
   declare export function isStringLiteralTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is StringLiteralTypeAnnotation;
   declare export function isStringTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is StringTypeAnnotation;
   declare export function isSymbolTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is SymbolTypeAnnotation;
   declare export function isThisTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ThisTypeAnnotation;
   declare export function isTupleTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TupleTypeAnnotation;
   declare export function isTypeofTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeofTypeAnnotation;
   declare export function isTypeAlias(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeAlias;
   declare export function isTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeAnnotation;
   declare export function isTypeCastExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeCastExpression;
   declare export function isTypeParameter(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeParameter;
   declare export function isTypeParameterDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeParameterDeclaration;
   declare export function isTypeParameterInstantiation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TypeParameterInstantiation;
   declare export function isUnionTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is UnionTypeAnnotation;
-  declare export function isVariance(
-    node: ?Object,
-    opts?: ?Object,
-  ): node is Variance;
+  declare export function isVariance(node: ?any, opts?: ?any): node is Variance;
   declare export function isVoidTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is VoidTypeAnnotation;
   declare export function isEnumDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumDeclaration;
   declare export function isEnumBooleanBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumBooleanBody;
   declare export function isEnumNumberBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumNumberBody;
   declare export function isEnumStringBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumStringBody;
   declare export function isEnumSymbolBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumSymbolBody;
   declare export function isEnumBooleanMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumBooleanMember;
   declare export function isEnumNumberMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumNumberMember;
   declare export function isEnumStringMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumStringMember;
   declare export function isEnumDefaultedMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumDefaultedMember;
   declare export function isJSXAttribute(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXAttribute;
   declare export function isJSXClosingElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXClosingElement;
   declare export function isJSXElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXElement;
   declare export function isJSXEmptyExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXEmptyExpression;
   declare export function isJSXExpressionContainer(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXExpressionContainer;
   declare export function isJSXSpreadChild(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXSpreadChild;
   declare export function isJSXIdentifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXIdentifier;
   declare export function isJSXMemberExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXMemberExpression;
   declare export function isJSXNamespacedName(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXNamespacedName;
   declare export function isJSXOpeningElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXOpeningElement;
   declare export function isJSXSpreadAttribute(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXSpreadAttribute;
-  declare export function isJSXText(
-    node: ?Object,
-    opts?: ?Object,
-  ): node is JSXText;
+  declare export function isJSXText(node: ?any, opts?: ?any): node is JSXText;
   declare export function isJSXFragment(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXFragment;
   declare export function isJSXOpeningFragment(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXOpeningFragment;
   declare export function isJSXClosingFragment(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is JSXClosingFragment;
-  declare export function isNoop(node: ?Object, opts?: ?Object): node is Noop;
+  declare export function isNoop(node: ?any, opts?: ?any): node is Noop;
   declare export function isPlaceholder(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is Placeholder;
   declare export function isV8IntrinsicIdentifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is V8IntrinsicIdentifier;
   declare export function isArgumentPlaceholder(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ArgumentPlaceholder;
   declare export function isAwaitExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is AwaitExpression;
   declare export function isBindExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BindExpression;
   declare export function isClassProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassProperty;
   declare export function isOptionalMemberExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is OptionalMemberExpression;
   declare export function isPipelineTopicExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is PipelineTopicExpression;
   declare export function isPipelineBareFunction(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is PipelineBareFunction;
   declare export function isPipelinePrimaryTopicReference(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is PipelinePrimaryTopicReference;
   declare export function isOptionalCallExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is OptionalCallExpression;
   declare export function isClassPrivateProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassPrivateProperty;
   declare export function isClassPrivateMethod(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassPrivateMethod;
-  declare export function isImport(
-    node: ?Object,
-    opts?: ?Object,
-  ): node is Import;
+  declare export function isImport(node: ?any, opts?: ?any): node is Import;
   declare export function isImportAttribute(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ImportAttribute;
   declare export function isDecorator(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is Decorator;
   declare export function isDoExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DoExpression;
   declare export function isExportDefaultSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExportDefaultSpecifier;
   declare export function isExportNamespaceSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExportNamespaceSpecifier;
   declare export function isPrivateName(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is PrivateName;
   declare export function isBigIntLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BigIntLiteral;
   declare export function isRecordExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is RecordExpression;
   declare export function isTupleExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TupleExpression;
   declare export function isTSParameterProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSParameterProperty;
   declare export function isTSDeclareFunction(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSDeclareFunction;
   declare export function isTSDeclareMethod(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSDeclareMethod;
   declare export function isTSQualifiedName(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSQualifiedName;
   declare export function isTSCallSignatureDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSCallSignatureDeclaration;
   declare export function isTSConstructSignatureDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSConstructSignatureDeclaration;
   declare export function isTSPropertySignature(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSPropertySignature;
   declare export function isTSMethodSignature(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSMethodSignature;
   declare export function isTSIndexSignature(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSIndexSignature;
   declare export function isTSAnyKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSAnyKeyword;
   declare export function isTSBooleanKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSBooleanKeyword;
   declare export function isTSBigIntKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSBigIntKeyword;
   declare export function isTSNeverKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSNeverKeyword;
   declare export function isTSNullKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSNullKeyword;
   declare export function isTSNumberKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSNumberKeyword;
   declare export function isTSObjectKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSObjectKeyword;
   declare export function isTSStringKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSStringKeyword;
   declare export function isTSSymbolKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSSymbolKeyword;
   declare export function isTSUndefinedKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSUndefinedKeyword;
   declare export function isTSUnknownKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSUnknownKeyword;
   declare export function isTSVoidKeyword(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSVoidKeyword;
   declare export function isTSThisType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSThisType;
   declare export function isTSFunctionType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSFunctionType;
   declare export function isTSConstructorType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSConstructorType;
   declare export function isTSTypeReference(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeReference;
   declare export function isTSTypePredicate(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypePredicate;
   declare export function isTSTypeQuery(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeQuery;
   declare export function isTSTypeLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeLiteral;
   declare export function isTSArrayType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSArrayType;
   declare export function isTSTupleType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTupleType;
   declare export function isTSOptionalType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSOptionalType;
   declare export function isTSRestType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSRestType;
   declare export function isTSUnionType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSUnionType;
   declare export function isTSIntersectionType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSIntersectionType;
   declare export function isTSConditionalType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSConditionalType;
   declare export function isTSInferType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSInferType;
   declare export function isTSParenthesizedType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSParenthesizedType;
   declare export function isTSTypeOperator(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeOperator;
   declare export function isTSIndexedAccessType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSIndexedAccessType;
   declare export function isTSMappedType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSMappedType;
   declare export function isTSLiteralType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSLiteralType;
   declare export function isTSExpressionWithTypeArguments(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSExpressionWithTypeArguments;
   declare export function isTSInterfaceDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSInterfaceDeclaration;
   declare export function isTSInterfaceBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSInterfaceBody;
   declare export function isTSTypeAliasDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeAliasDeclaration;
   declare export function isTSAsExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSAsExpression;
   declare export function isTSTypeAssertion(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeAssertion;
   declare export function isTSEnumDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSEnumDeclaration;
   declare export function isTSEnumMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSEnumMember;
   declare export function isTSModuleDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSModuleDeclaration;
   declare export function isTSModuleBlock(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSModuleBlock;
   declare export function isTSImportType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSImportType;
   declare export function isTSImportEqualsDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSImportEqualsDeclaration;
   declare export function isTSExternalModuleReference(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSExternalModuleReference;
   declare export function isTSNonNullExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSNonNullExpression;
   declare export function isTSExportAssignment(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSExportAssignment;
   declare export function isTSNamespaceExportDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSNamespaceExportDeclaration;
   declare export function isTSTypeAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeAnnotation;
   declare export function isTSTypeParameterInstantiation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeParameterInstantiation;
   declare export function isTSTypeParameterDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeParameterDeclaration;
   declare export function isTSTypeParameter(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is TSTypeParameter;
   declare export function isExpression(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | ArrayExpression
     | AssignmentExpression
@@ -5925,12 +5864,12 @@ declare module '@babel/types' {
     | TSTypeAssertion
     | TSNonNullExpression;
   declare export function isBinary(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BinaryExpression | LogicalExpression;
   declare export function isScopable(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | BlockStatement
     | CatchClause
@@ -5951,8 +5890,8 @@ declare module '@babel/types' {
     | ClassPrivateMethod
     | TSModuleBlock;
   declare export function isBlockParent(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | BlockStatement
     | CatchClause
@@ -5971,12 +5910,12 @@ declare module '@babel/types' {
     | ClassPrivateMethod
     | TSModuleBlock;
   declare export function isBlock(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is BlockStatement | Program | TSModuleBlock;
   declare export function isStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | BlockStatement
     | BreakStatement
@@ -6026,8 +5965,8 @@ declare module '@babel/types' {
     | TSExportAssignment
     | TSNamespaceExportDeclaration;
   declare export function isTerminatorless(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | BreakStatement
     | ContinueStatement
@@ -6036,20 +5975,17 @@ declare module '@babel/types' {
     | YieldExpression
     | AwaitExpression;
   declare export function isCompletionStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
-    | BreakStatement
-    | ContinueStatement
-    | ReturnStatement
-    | ThrowStatement;
+    BreakStatement | ContinueStatement | ReturnStatement | ThrowStatement;
   declare export function isConditional(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ConditionalExpression | IfStatement;
   declare export function isLoop(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | DoWhileStatement
     | ForInStatement
@@ -6057,24 +5993,24 @@ declare module '@babel/types' {
     | WhileStatement
     | ForOfStatement;
   declare export function isWhile(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DoWhileStatement | WhileStatement;
   declare export function isExpressionWrapper(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ExpressionStatement | ParenthesizedExpression | TypeCastExpression;
   declare export function isFor(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ForInStatement | ForStatement | ForOfStatement;
   declare export function isForXStatement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ForInStatement | ForOfStatement;
   declare export function isFunction(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | FunctionDeclaration
     | FunctionExpression
@@ -6083,8 +6019,8 @@ declare module '@babel/types' {
     | ClassMethod
     | ClassPrivateMethod;
   declare export function isFunctionParent(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | FunctionDeclaration
     | FunctionExpression
@@ -6093,8 +6029,8 @@ declare module '@babel/types' {
     | ClassMethod
     | ClassPrivateMethod;
   declare export function isPureish(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | FunctionDeclaration
     | FunctionExpression
@@ -6106,8 +6042,8 @@ declare module '@babel/types' {
     | ArrowFunctionExpression
     | BigIntLiteral;
   declare export function isDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | FunctionDeclaration
     | VariableDeclaration
@@ -6136,8 +6072,8 @@ declare module '@babel/types' {
     | TSEnumDeclaration
     | TSModuleDeclaration;
   declare export function isPatternLike(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | Identifier
     | RestElement
@@ -6148,8 +6084,8 @@ declare module '@babel/types' {
     | TSTypeAssertion
     | TSNonNullExpression;
   declare export function isLVal(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | Identifier
     | MemberExpression
@@ -6162,12 +6098,12 @@ declare module '@babel/types' {
     | TSTypeAssertion
     | TSNonNullExpression;
   declare export function isTSEntityName(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is Identifier | TSQualifiedName;
   declare export function isLiteral(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | StringLiteral
     | NumericLiteral
@@ -6177,8 +6113,8 @@ declare module '@babel/types' {
     | TemplateLiteral
     | BigIntLiteral;
   declare export function isImmutable(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | StringLiteral
     | NumericLiteral
@@ -6196,8 +6132,8 @@ declare module '@babel/types' {
     | JSXOpeningFragment
     | JSXClosingFragment;
   declare export function isUserWhitespacable(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | ObjectMethod
     | ObjectProperty
@@ -6207,47 +6143,45 @@ declare module '@babel/types' {
     | ObjectTypeProperty
     | ObjectTypeSpreadProperty;
   declare export function isMethod(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectMethod | ClassMethod | ClassPrivateMethod;
   declare export function isObjectMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectMethod | ObjectProperty;
   declare export function isProperty(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ObjectProperty | ClassProperty | ClassPrivateProperty;
   declare export function isUnaryLike(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is UnaryExpression | SpreadElement;
   declare export function isPattern(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is AssignmentPattern | ArrayPattern | ObjectPattern;
   declare export function isClass(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassExpression | ClassDeclaration;
   declare export function isModuleDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | ExportAllDeclaration
     | ExportDefaultDeclaration
     | ExportNamedDeclaration
     | ImportDeclaration;
   declare export function isExportDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
-    | ExportAllDeclaration
-    | ExportDefaultDeclaration
-    | ExportNamedDeclaration;
+    ExportAllDeclaration | ExportDefaultDeclaration | ExportNamedDeclaration;
   declare export function isModuleSpecifier(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | ExportSpecifier
     | ImportDefaultSpecifier
@@ -6256,8 +6190,8 @@ declare module '@babel/types' {
     | ExportNamespaceSpecifier
     | ExportDefaultSpecifier;
   declare export function isFlow(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | AnyTypeAnnotation
     | ArrayTypeAnnotation
@@ -6311,8 +6245,8 @@ declare module '@babel/types' {
     | TypeParameterDeclaration
     | TypeParameterInstantiation;
   declare export function isFlowType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | AnyTypeAnnotation
     | ArrayTypeAnnotation
@@ -6339,8 +6273,8 @@ declare module '@babel/types' {
     | UnionTypeAnnotation
     | VoidTypeAnnotation;
   declare export function isFlowBaseAnnotation(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | AnyTypeAnnotation
     | BooleanTypeAnnotation
@@ -6353,8 +6287,8 @@ declare module '@babel/types' {
     | ThisTypeAnnotation
     | VoidTypeAnnotation;
   declare export function isFlowDeclaration(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | DeclareClass
     | DeclareFunction
@@ -6370,24 +6304,24 @@ declare module '@babel/types' {
     | OpaqueType
     | TypeAlias;
   declare export function isFlowPredicate(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is DeclaredPredicate | InferredPredicate;
   declare export function isEnumBody(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is EnumBooleanBody | EnumNumberBody | EnumStringBody | EnumSymbolBody;
   declare export function isEnumMember(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | EnumBooleanMember
     | EnumNumberMember
     | EnumStringMember
     | EnumDefaultedMember;
   declare export function isJSX(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | JSXAttribute
     | JSXClosingElement
@@ -6405,12 +6339,12 @@ declare module '@babel/types' {
     | JSXOpeningFragment
     | JSXClosingFragment;
   declare export function isPrivate(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is ClassPrivateProperty | ClassPrivateMethod | PrivateName;
   declare export function isTSTypeElement(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | TSCallSignatureDeclaration
     | TSConstructSignatureDeclaration
@@ -6418,8 +6352,8 @@ declare module '@babel/types' {
     | TSMethodSignature
     | TSIndexSignature;
   declare export function isTSType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | TSAnyKeyword
     | TSBooleanKeyword
@@ -6456,8 +6390,8 @@ declare module '@babel/types' {
     | TSExpressionWithTypeArguments
     | TSImportType;
   declare export function isTSBaseType(
-    node: ?Object,
-    opts?: ?Object,
+    node: ?any,
+    opts?: ?any,
   ): node is
     | TSAnyKeyword
     | TSBooleanKeyword
@@ -6473,22 +6407,10 @@ declare module '@babel/types' {
     | TSVoidKeyword
     | TSThisType
     | TSLiteralType;
-  declare export function isNumberLiteral(
-    node: ?Object,
-    opts?: ?Object,
-  ): boolean;
-  declare export function isRegexLiteral(
-    node: ?Object,
-    opts?: ?Object,
-  ): boolean;
-  declare export function isRestProperty(
-    node: ?Object,
-    opts?: ?Object,
-  ): boolean;
-  declare export function isSpreadProperty(
-    node: ?Object,
-    opts?: ?Object,
-  ): boolean;
+  declare export function isNumberLiteral(node: ?any, opts?: ?any): boolean;
+  declare export function isRegexLiteral(node: ?any, opts?: ?any): boolean;
+  declare export function isRestProperty(node: ?any, opts?: ?any): boolean;
+  declare export function isSpreadProperty(node: ?any, opts?: ?any): boolean;
   declare export function createTypeAnnotationBasedOnTypeof(
     type:
       | 'string'
@@ -6531,13 +6453,13 @@ declare module '@babel/types' {
   ): T;
   declare export function cloneWithoutLoc<T>(n: T): T;
   declare type CommentTypeShorthand = 'leading' | 'inner' | 'trailing';
-  declare export function addComment<T: Node>(
+  declare export function addComment<T extends Node>(
     node: T,
     type: CommentTypeShorthand,
     content: string,
     line?: boolean,
   ): T;
-  declare export function addComments<T: Node>(
+  declare export function addComments<T extends Node>(
     node: T,
     type: CommentTypeShorthand,
     comments: Array<Comment>,
@@ -6547,7 +6469,7 @@ declare module '@babel/types' {
     node: Node,
     parent: Node,
   ): void;
-  declare export function inheritsComments<T: Node>(
+  declare export function inheritsComments<T extends Node>(
     node: T,
     parent: Node,
   ): void;
@@ -6555,7 +6477,7 @@ declare module '@babel/types' {
     node: Node,
     parent: Node,
   ): void;
-  declare export function removeComments<T: Node>(node: T): T;
+  declare export function removeComments<T extends Node>(node: T): T;
   declare export function ensureBlock(
     node: BabelNode,
     key: string,
@@ -6598,7 +6520,7 @@ declare module '@babel/types' {
     append: BabelNode,
     computed?: boolean,
   ): BabelNodeMemberExpression;
-  declare export function inherits<T: Node>(
+  declare export function inherits<T extends Node>(
     child: T,
     parent: BabelNode | null | void,
   ): T;
@@ -6623,9 +6545,9 @@ declare module '@babel/types' {
     index?: number,
   }>;
   declare export type TraversalHandler<T> = (
-    BabelNode,
-    TraversalAncestors,
-    T,
+    v0: BabelNode,
+    v1: TraversalAncestors,
+    v2: T,
   ) => void;
   declare export type TraversalHandlers<T> = {
     enter?: TraversalHandler<T>,
@@ -6633,7 +6555,7 @@ declare module '@babel/types' {
   };
   declare export function traverse<T>(
     n: BabelNode,
-    TraversalHandler<T> | TraversalHandlers<T>,
+    v1: TraversalHandler<T> | TraversalHandlers<T>,
     state?: T,
   ): void;
   declare export function traverseFast<T>(
@@ -6641,15 +6563,12 @@ declare module '@babel/types' {
     h: TraversalHandler<T>,
     state?: T,
   ): void;
-  declare export function shallowEqual(
-    actual: Object,
-    expected: Object,
-  ): boolean;
+  declare export function shallowEqual(actual: any, expected: any): boolean;
   declare export function buildMatchMemberExpression(
     match: string,
     allowPartial?: boolean,
-  ): (?BabelNode) => boolean;
-  declare export function is(type: string, n: BabelNode, opts: Object): boolean;
+  ): (v: ?BabelNode) => boolean;
+  declare export function is(type: string, n: BabelNode, opts: any): boolean;
   declare export function isBinding(
     node: BabelNode,
     parent: BabelNode,
@@ -6657,7 +6576,7 @@ declare module '@babel/types' {
   ): boolean;
   declare export function isBlockScoped(node: BabelNode): boolean;
   declare export function isLet(node: BabelNode): node is VariableDeclaration;
-  declare export function isNode(node: ?Object): boolean;
+  declare export function isNode(node: ?any): boolean;
   declare export function isNodesEquivalent(a: any, b: any): boolean;
   declare export function isPlaceholderType(
     placeholderType: string,

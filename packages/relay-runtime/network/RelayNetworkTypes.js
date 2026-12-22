@@ -11,7 +11,11 @@
 
 'use strict';
 
-import type {OperationAvailability} from '../store/RelayStoreTypes';
+import type {
+  OperationAvailability,
+  OperationDescriptor,
+  RecordSource,
+} from '../store/RelayStoreTypes';
 import type {RequestParameters} from '../util/RelayConcreteNode';
 import type {CacheConfig, Variables} from '../util/RelayRuntimeTypes';
 import type RelayObservable, {ObservableFromValue} from './RelayObservable';
@@ -21,12 +25,17 @@ import type RelayObservable, {ObservableFromValue} from './RelayObservable';
  * queries.
  */
 export interface INetwork {
-  +execute: ExecuteFunction;
+  readonly execute: ExecuteFunction;
+  readonly executeWithPreloadedSource?: ExecuteWithPreloadedSourceFunction;
+  readonly UNSTABLE_preloadQueryOnQueryAstLoad?: (
+    queryID: string,
+    variables: Variables,
+  ) => void;
 }
 
-export type LogRequestInfoFunction = unknown => void;
+export type LogRequestInfoFunction = (v: unknown) => void;
 
-export type PayloadData = {+[key: string]: unknown};
+export type PayloadData = {readonly [key: string]: unknown};
 
 export type PayloadError = interface {
   message: string,
@@ -36,6 +45,7 @@ export type PayloadError = interface {
     ...
   }>,
   path?: Array<string | number>,
+  extensions?: PayloadExtensions,
   // Not officially part of the spec, but used at Facebook
   severity?: 'CRITICAL' | 'ERROR' | 'WARNING',
 };
@@ -47,19 +57,19 @@ export type PayloadExtensions = {[key: string]: unknown, ...};
  * [spec](https://spec.graphql.org/June2018/#sec-Response-Format).
  */
 export type GraphQLResponseWithData = {
-  +data: PayloadData,
-  +errors?: Array<PayloadError>,
-  +extensions?: PayloadExtensions,
-  +label?: string,
-  +path?: Array<string | number>,
+  readonly data: PayloadData,
+  readonly errors?: Array<PayloadError>,
+  readonly extensions?: PayloadExtensions,
+  readonly label?: string,
+  readonly path?: Array<string | number>,
 };
 
 export type GraphQLResponseWithoutData = {
-  +data?: ?PayloadData,
-  +errors: Array<PayloadError>,
-  +extensions?: PayloadExtensions,
-  +label?: string,
-  +path?: Array<string | number>,
+  readonly data?: ?PayloadData,
+  readonly errors: Array<PayloadError>,
+  readonly extensions?: PayloadExtensions,
+  readonly label?: string,
+  readonly path?: Array<string | number>,
 };
 
 export type GraphQLResponseWithExtensionsOnly = {
@@ -71,8 +81,8 @@ export type GraphQLResponseWithExtensionsOnly = {
   // since `data: null` is a *required* output if there was an error during
   // execution, but the inverse is not described in the sepc: `data: null`
   // does not necessarily indicate that there was an error.
-  +data: null,
-  +extensions: PayloadExtensions,
+  readonly data: null,
+  readonly extensions: PayloadExtensions,
 };
 
 export type GraphQLSingularResponse =
@@ -81,8 +91,37 @@ export type GraphQLSingularResponse =
   | GraphQLResponseWithoutData;
 
 export type GraphQLResponse =
-  | GraphQLSingularResponse
-  | ReadonlyArray<GraphQLSingularResponse>;
+  GraphQLSingularResponse | ReadonlyArray<GraphQLSingularResponse>;
+
+/**
+ * A response in GraphQL's incremental delivery format, as graphql-js 17's
+ * `experimentalExecuteIncrementally` produces it: later results are addressed
+ * by the `id` of a `pending` entry, and a deferred fragment leaves out fields
+ * another result already sent. Every response of an incremental result has
+ * `hasNext`; a result without incremental delivery is a plain response.
+ */
+export type IncrementalDeliveryResponse = {
+  readonly data?: ?PayloadData,
+  readonly errors?: ReadonlyArray<PayloadError>,
+  readonly extensions?: PayloadExtensions,
+  readonly pending?: ReadonlyArray<{
+    readonly id: string,
+    readonly path: ReadonlyArray<string | number>,
+    readonly label?: string,
+  }>,
+  readonly incremental?: ReadonlyArray<{
+    readonly id: string,
+    readonly data?: PayloadData,
+    readonly items?: ReadonlyArray<unknown>,
+    readonly subPath?: ReadonlyArray<string | number>,
+    readonly errors?: ReadonlyArray<PayloadError>,
+  }>,
+  readonly completed?: ReadonlyArray<{
+    readonly id: string,
+    readonly errors?: ReadonlyArray<PayloadError>,
+  }>,
+  readonly hasNext: boolean,
+};
 
 /**
  * A function that pre-process the response at the network layer. This
@@ -92,6 +131,27 @@ export type GraphQLResponse =
 export type preprocessResponseFunction = (
   response: RelayObservable<GraphQLResponse>,
 ) => RelayObservable<GraphQLResponse>;
+
+export type CheckOperation = (
+  operation: OperationDescriptor,
+) => OperationAvailability;
+
+// `CheckOperation` as if the records in `unpublished`, oldest first, were
+// published over the store. Like it, commits what missing-field handlers
+// supply; the records in `unpublished` stay unpublished.
+export type CheckOperationWithUnpublished = (
+  operation: OperationDescriptor,
+  unpublished: ReadonlyArray<RecordSource>,
+) => OperationAvailability;
+
+export type OperationAvailabilityConfig = Readonly<{
+  checkOperation: CheckOperation,
+  // Set by environments that can also read records the caller holds without
+  // having published them.
+  checkOperationWithUnpublished?: ?CheckOperationWithUnpublished,
+  // Preloadable queries can start their raw request before the AST is loaded.
+  parentOperation: ?OperationDescriptor,
+}>;
 
 /**
  * A function that returns an Observable representing the response of executing
@@ -105,8 +165,19 @@ export type ExecuteFunction = (
   logRequestInfo?: ?LogRequestInfoFunction,
   encryptedVariables?: ?string,
   preprocessResponse?: ?preprocessResponseFunction,
-  // Run datachecker on the current operation and returns the OperationAvailability
-  checkOperation?: () => OperationAvailability,
+  operationAvailability?: ?OperationAvailabilityConfig,
+) => RelayObservable<GraphQLResponse>;
+
+/**
+ * Allows a network to adopt a source that was started before the full request
+ * artifact was available.
+ */
+export type ExecuteWithPreloadedSourceFunction = (
+  request: RequestParameters,
+  variables: Variables,
+  cacheConfig: CacheConfig,
+  source: RelayObservable<GraphQLResponse>,
+  operationAvailability?: ?OperationAvailabilityConfig,
 ) => RelayObservable<GraphQLResponse>;
 
 /**
@@ -134,4 +205,4 @@ export type SubscribeFunction = (
 ) => RelayObservable<GraphQLResponse>;
 
 export type Uploadable = File | Blob;
-export type UploadableMap = {+[key: string]: Uploadable};
+export type UploadableMap = {readonly [key: string]: Uploadable};

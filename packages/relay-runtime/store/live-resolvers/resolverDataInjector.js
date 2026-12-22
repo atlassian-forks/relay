@@ -17,7 +17,11 @@ import type {FragmentType, ResolverContext} from '../RelayStoreTypes';
 const {readFragment} = require('../ResolverFragments');
 const invariant = require('invariant');
 
-type ResolverFn = ($FlowFixMe, ?$FlowFixMe, ResolverContext) => unknown;
+type ResolverFn = (
+  v0: $FlowFixMe,
+  v1: ?$FlowFixMe,
+  v2: ResolverContext,
+) => unknown;
 
 /**
  *
@@ -29,9 +33,12 @@ type ResolverFn = ($FlowFixMe, ?$FlowFixMe, ResolverContext) => unknown;
  * - (optional) fieldName: individual field that needs to be read out of the fragment.
  *
  * This will not call the `resolverFn` if the fragment data for it is null/undefined.
- * The the compiler generates calls to this function, ensuring the correct set of arguments.
+ * The compiler generates calls to this function, ensuring the correct set of arguments.
  */
-function resolverDataInjector<TFragmentType: FragmentType, TData: ?{...}>(
+function resolverDataInjector<
+  TFragmentType extends FragmentType,
+  TData extends ?{...},
+>(
   fragment: Fragment<TFragmentType, TData>,
   // Resolvers have their own type assertions, we don't want to confuse users
   // with a type error in their generated code at this point.

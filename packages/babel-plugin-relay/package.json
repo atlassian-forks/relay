@@ -1,7 +1,7 @@
 {
   "name": "babel-plugin-relay",
   "description": "A Babel Plugin for use with Relay applications.",
-  "version": "20.1.1",
+  "version": "21.0.1",
   "keywords": [
     "graphql",
     "relay",
@@ -10,21 +10,21 @@
   ],
   "license": "MIT",
   "homepage": "https://relay.dev",
-  "bugs": "https://github.com/facebook/relay/issues",
+  "bugs": "https://github.com/meta/relay/issues",
   "repository": {
     "type": "git",
-    "url": "https://github.com/facebook/relay.git",
+    "url": "https://github.com/meta/relay.git",
     "directory": "packages/babel-plugin-relay"
   },
   "dependencies": {
+    "@babel/runtime": "^7.25.0",
     "babel-plugin-macros": "^2.0.0",
     "cosmiconfig": "^5.0.5",
-    "graphql": "15.3.0"
+    "graphql": "17.0.2"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
-    "prettier": "3.6.2",
-    "prettier-plugin-hermes-parser": "0.33.2"
+    "prettier": "3.10.0"
   },
   "resolutions": {
     "@babel/traverse": "^7.23.2"

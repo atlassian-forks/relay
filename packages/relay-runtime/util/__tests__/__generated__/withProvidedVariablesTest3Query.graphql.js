@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<c169d9f18bbb48dc99f459836e1e3bc5>>
+ * @generated SignedSource<<0e93acb3dbb88992f6aec63bd7d525c9>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -19,27 +18,27 @@
 /*::
 import type { ConcreteRequest, Query } from 'relay-runtime';
 import type { withProvidedVariablesTest3Fragment$fragmentType } from "./withProvidedVariablesTest3Fragment.graphql";
-export type withProvidedVariablesTest3Query$variables = {||};
-export type withProvidedVariablesTest3Query$data = {|
-  +node: ?{|
-    +$fragmentSpreads: withProvidedVariablesTest3Fragment$fragmentType,
-  |},
-|};
-export type withProvidedVariablesTest3Query = {|
+export type withProvidedVariablesTest3Query$variables = {};
+export type withProvidedVariablesTest3Query$data = {
+  readonly node: ?{
+    readonly $fragmentSpreads: withProvidedVariablesTest3Fragment$fragmentType,
+  },
+};
+export type withProvidedVariablesTest3Query = {
   response: withProvidedVariablesTest3Query$data,
   variables: withProvidedVariablesTest3Query$variables,
-|};
+};
 ({
-  "__relay_internal__pv__provideNumberOfFriendsrelayprovider": require('./../provideNumberOfFriends.relayprovider'),
-  "__relay_internal__pv__provideIncludeUserNamesrelayprovider": require('./../provideIncludeUserNames.relayprovider')
-}: {|
-  +__relay_internal__pv__provideIncludeUserNamesrelayprovider: {|
-    +get: () => boolean,
-  |},
-  +__relay_internal__pv__provideNumberOfFriendsrelayprovider: {|
-    +get: () => number,
-  |},
-|});
+  "__relay_internal__pv__provideNumberOfFriendsrelayprovider": require('../provideNumberOfFriends.relayprovider'),
+  "__relay_internal__pv__provideIncludeUserNamesrelayprovider": require('../provideIncludeUserNames.relayprovider')
+} as {
+  readonly __relay_internal__pv__provideIncludeUserNamesrelayprovider: {
+    readonly get: () => boolean,
+  },
+  readonly __relay_internal__pv__provideNumberOfFriendsrelayprovider: {
+    readonly get: () => number,
+  },
+});
 */
 
 var node/*: ConcreteRequest*/ = (function(){
@@ -59,7 +58,7 @@ return {
     "selections": [
       {
         "alias": null,
-        "args": (v0/*: any*/),
+        "args": (v0/*:: as any*/),
         "concreteType": null,
         "kind": "LinkedField",
         "name": "node",
@@ -96,7 +95,7 @@ return {
     "selections": [
       {
         "alias": null,
-        "args": (v0/*: any*/),
+        "args": (v0/*:: as any*/),
         "concreteType": null,
         "kind": "LinkedField",
         "name": "node",
@@ -174,18 +173,18 @@ return {
     "operationKind": "query",
     "text": "query withProvidedVariablesTest3Query(\n  $__relay_internal__pv__provideNumberOfFriendsrelayprovider: Int!\n  $__relay_internal__pv__provideIncludeUserNamesrelayprovider: Boolean!\n) {\n  node(id: 4) {\n    __typename\n    ...withProvidedVariablesTest3Fragment\n    id\n  }\n}\n\nfragment withProvidedVariablesTest3Fragment on User {\n  name @include(if: $__relay_internal__pv__provideIncludeUserNamesrelayprovider)\n  friends(first: $__relay_internal__pv__provideNumberOfFriendsrelayprovider) {\n    count\n  }\n}\n",
     "providedVariables": {
-      "__relay_internal__pv__provideNumberOfFriendsrelayprovider": require('./../provideNumberOfFriends.relayprovider'),
-      "__relay_internal__pv__provideIncludeUserNamesrelayprovider": require('./../provideIncludeUserNames.relayprovider')
+      "__relay_internal__pv__provideNumberOfFriendsrelayprovider": require('../provideNumberOfFriends.relayprovider'),
+      "__relay_internal__pv__provideIncludeUserNamesrelayprovider": require('../provideIncludeUserNames.relayprovider')
     }
   }
 };
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "e9f1d13b64d707716ef131a7ec5c3ca0";
+  (node/*:: as any*/).hash = "e9f1d13b64d707716ef131a7ec5c3ca0";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   withProvidedVariablesTest3Query$variables,
   withProvidedVariablesTest3Query$data,
 >*/);

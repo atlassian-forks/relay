@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<6b904c4f62b98d53392659a3f71cecce>>
+ * @generated SignedSource<<3eccdcd343a7d5708dfc75ef4649b175>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -22,20 +21,20 @@ import {hello as queryHelloResolverType} from "../resolvers/HelloWorldResolver.j
 import type { TestResolverContextType } from "../../../mutations/__tests__/TestResolverContextType";
 // Type assertion validating that `queryHelloResolverType` resolver is correctly implemented.
 // A type error here indicates that the type signature of the resolver module is incorrect.
-(queryHelloResolverType: (
-  args: {|
+(queryHelloResolverType as (
+  args: {
     world: string,
-  |},
+  },
   context: TestResolverContextType,
 ) => ?string);
-export type RelayModernEnvironmentExecuteWithSourceTestResolverQuery$variables = {||};
-export type RelayModernEnvironmentExecuteWithSourceTestResolverQuery$data = {|
-  +hello: ?string,
-|};
-export type RelayModernEnvironmentExecuteWithSourceTestResolverQuery = {|
+export type RelayModernEnvironmentExecuteWithSourceTestResolverQuery$variables = {};
+export type RelayModernEnvironmentExecuteWithSourceTestResolverQuery$data = {
+  readonly hello: ?string,
+};
+export type RelayModernEnvironmentExecuteWithSourceTestResolverQuery = {
   response: RelayModernEnvironmentExecuteWithSourceTestResolverQuery$data,
   variables: RelayModernEnvironmentExecuteWithSourceTestResolverQuery$variables,
-|};
+};
 */
 
 var node/*: ClientRequest*/ = (function(){
@@ -58,7 +57,7 @@ return {
         "selections": [
           {
             "alias": null,
-            "args": (v0/*: any*/),
+            "args": (v0/*:: as any*/),
             "fragment": null,
             "kind": "RelayResolver",
             "name": "hello",
@@ -82,7 +81,7 @@ return {
         "selections": [
           {
             "name": "hello",
-            "args": (v0/*: any*/),
+            "args": (v0/*:: as any*/),
             "kind": "RelayResolver",
             "storageKey": "hello(world:\"world\")",
             "isOutputType": true,
@@ -108,10 +107,12 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "f4edc2aa49bc406ef5fc57d2d43b3cbe";
+  (node/*:: as any*/).hash = "f4edc2aa49bc406ef5fc57d2d43b3cbe";
 }
 
-module.exports = ((node/*: any*/)/*: ClientQuery<
+(node.params.metadata/*:: as any*/).operation = node.operation;
+
+module.exports = ((node/*:: as any*/)/*:: as ClientQuery<
   RelayModernEnvironmentExecuteWithSourceTestResolverQuery$variables,
   RelayModernEnvironmentExecuteWithSourceTestResolverQuery$data,
 >*/);

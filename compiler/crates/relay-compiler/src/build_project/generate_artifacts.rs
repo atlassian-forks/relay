@@ -12,18 +12,30 @@ use common::NamedItem;
 use common::SourceLocationKey;
 use fnv::FnvHashMap;
 use graphql_ir::FragmentDefinition;
+use graphql_ir::FragmentDefinitionName;
 use graphql_ir::OperationDefinition;
-use graphql_text_printer::OperationPrinter;
+use graphql_ir::OperationDefinitionName;
 use graphql_text_printer::PrinterOptions;
+use graphql_text_printer::compute_operation_text;
+use graphql_text_printer::precompute_fragment_texts;
 use intern::Lookup;
 use intern::string_key::StringKey;
+use rayon::prelude::*;
+use relay_codegen::EXEC_TIME_RESOLVERS;
 use relay_codegen::QueryID;
+use relay_codegen::print_module_provider;
+use relay_codegen::resolve_module_import_name;
+use relay_codegen::resolve_normalization_import;
+use relay_config::ModuleProvider;
 use relay_config::ResolversSchemaModuleConfig;
 use relay_transforms::ArtifactSourceKeyData;
 use relay_transforms::ClientEdgeGeneratedQueryMetadataDirective;
+use relay_transforms::PrefetchablePaginationEdgesFragmentMetadata;
 use relay_transforms::Programs;
 use relay_transforms::RawResponseGenerationMode;
 use relay_transforms::RefetchableDerivedFromMetadata;
+use relay_transforms::ServerOperationClientFragment;
+use relay_transforms::ServerOperationHandoffMetadata;
 use relay_transforms::SplitOperationMetadata;
 use relay_transforms::UPDATABLE_DIRECTIVE;
 
@@ -56,7 +68,27 @@ pub fn generate_artifacts(
             .is_fully_enabled(),
         ..Default::default()
     };
-    let mut operation_printer = OperationPrinter::new(&programs.operation_text, printer_options);
+    // Pre-compute all fragment texts into a read-only map, then compute all
+    // operation texts in parallel. This replaces the sequential mutable
+    // OperationPrinter with thread-safe parallel computation.
+    let fragment_texts = precompute_fragment_texts(&programs.operation_text, printer_options);
+    let mut op_texts: FnvHashMap<OperationDefinitionName, String> = programs
+        .operation_text
+        .operations()
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .map(|op| {
+            (
+                op.name.item,
+                compute_operation_text(
+                    op,
+                    &programs.operation_text,
+                    &fragment_texts,
+                    printer_options,
+                ),
+            )
+        })
+        .collect();
     group_operations(programs).into_values().map(|operations| {
             if let Some(normalization) = operations.normalization {
                 // We have a normalization AST... so we'll move forward with that
@@ -99,7 +131,7 @@ pub fn generate_artifacts(
                     let source_hash = source_hashes.get(&source_name.into()).cloned().unwrap();
 
                     return generate_normalization_artifact(
-                        &mut operation_printer,
+                        &mut op_texts,
                         ArtifactSourceKey::ExecutableDefinition(source_name.into()),
                         project_config,
                         &operations,
@@ -111,7 +143,7 @@ pub fn generate_artifacts(
                     let source_name = client_edges_directive.source_name.item;
                     let source_hash = source_hashes.get(&source_name).cloned().unwrap();
                     return generate_normalization_artifact(
-                        &mut operation_printer,
+                        &mut op_texts,
                         ArtifactSourceKey::ExecutableDefinition(source_name),
                         project_config,
                         &operations,
@@ -123,7 +155,7 @@ pub fn generate_artifacts(
                         .cloned()
                         .unwrap();
                     return generate_normalization_artifact(
-                        &mut operation_printer,
+                        &mut op_texts,
                         ArtifactSourceKey::ExecutableDefinition(normalization.name.item.into()),
                         project_config,
                         &operations,
@@ -175,6 +207,12 @@ pub fn generate_artifacts(
                 vec![
                     ArtifactSourceKey::ResolverHash(artifact_source.0)
                 ]
+            } else if let Some(edges_metadata) = PrefetchablePaginationEdgesFragmentMetadata::find(&reader_fragment.directives) {
+                // The synthetic `{name}__edges` fragment is attributed to the
+                // document its connection field belonged to, so its artifact is
+                // removed together with that source definition rather than being
+                // orphaned under its own synthetic name (e.g. on rename).
+                vec![ArtifactSourceKey::ExecutableDefinition(edges_metadata.parent_document_name)]
             } else {
                 vec![ArtifactSourceKey::ExecutableDefinition(source_name)]
             };
@@ -189,18 +227,109 @@ pub fn generate_artifacts(
         }))
         .chain(
             match project_config.resolvers_schema_module {
-                Some(ResolversSchemaModuleConfig { ref path , .. }) =>
+                Some(ResolversSchemaModuleConfig { path: Some(ref path) , .. }) =>
                 vec![
                     generate_resolvers_schema_module_artifact(path.clone())
                 ],
                 _ => vec![],
             }
         )
+        .chain(generate_module_providers(project_config, programs))
         .collect()
 }
 
+/// For each client fragment a `@server` operation hands off whose
+/// normalization has provider-backed `@module` branches, a `'use client'`
+/// module that exports those providers. The provider functions in the
+/// handoff's records and split operation cannot cross to the browser; the
+/// server sends this module's client references in their place.
+fn generate_module_providers(project_config: &ProjectConfig, programs: &Programs) -> Vec<Artifact> {
+    let mut fragments: FnvHashMap<
+        FragmentDefinitionName,
+        (&ServerOperationClientFragment, Vec<ArtifactSourceKey>),
+    > = Default::default();
+    for operation in programs.normalization.operations() {
+        let Some(handoff) = ServerOperationHandoffMetadata::find(&operation.directives) else {
+            continue;
+        };
+        for client_fragment in &handoff.client_fragments {
+            if client_fragment.module_providers.is_empty() {
+                continue;
+            }
+            fragments
+                .entry(client_fragment.fragment)
+                .or_insert_with(|| (client_fragment, vec![]))
+                .1
+                .push(ArtifactSourceKey::ExecutableDefinition(
+                    operation.name.item.into(),
+                ));
+        }
+    }
+    let config = project_config.effective_module_import_config();
+    let Some(component_provider) = config.dynamic_module_provider else {
+        return vec![];
+    };
+    let operation_provider = config
+        .operation_module_provider
+        .unwrap_or(component_provider);
+    let mut artifacts: Vec<Artifact> = fragments
+        .into_iter()
+        .map(|(name, (client_fragment, artifact_source_keys))| {
+            let source_file = client_fragment.fragment_location.source_location();
+            let path = project_config.path_for_language_specific_artifact(
+                source_file,
+                format!("{}$moduleProviders.client", name.0),
+            );
+            let mut imports_js_resource = false;
+            let mut exports = vec![];
+            for branch in &client_fragment.module_providers {
+                let component = resolve_module_import_name(
+                    project_config,
+                    &path,
+                    branch.module_name,
+                    branch.module_source_location,
+                    component_provider,
+                );
+                let operation = resolve_normalization_import(
+                    project_config,
+                    &path,
+                    branch.fragment_name,
+                    branch.fragment_location.source_location(),
+                    operation_provider,
+                );
+                for (kind, provider, module) in [
+                    ("component", component_provider, component),
+                    ("operation", operation_provider, operation),
+                ] {
+                    let expression = match provider {
+                        ModuleProvider::JSResource => {
+                            imports_js_resource = true;
+                            format!("() => JSResource('m#{module}')")
+                        }
+                        ModuleProvider::Custom { statement } => {
+                            print_module_provider(project_config, statement, module)
+                        }
+                    };
+                    exports.push((branch.export_name(kind), expression));
+                }
+            }
+            Artifact {
+                artifact_source_keys,
+                path,
+                content: ArtifactContent::ModuleProviders {
+                    exports,
+                    imports_js_resource,
+                },
+                source_file,
+            }
+        })
+        .collect();
+    artifacts.sort_by(|a, b| a.path.cmp(&b.path));
+    artifacts
+}
+
 fn generate_normalization_artifact(
-    operation_printer: &mut OperationPrinter<'_>,
+    op_texts: &mut FnvHashMap<OperationDefinitionName, String>,
     artifact_source: ArtifactSourceKey,
     project_config: &ProjectConfig,
     operations: &OperationGroup<'_>,
@@ -208,11 +337,28 @@ fn generate_normalization_artifact(
 ) -> Artifact {
     let text = operations
         .operation_text
-        .map(|operation| operation_printer.print(operation));
-
+        .map(|operation| op_texts.remove(&operation.name.item).unwrap());
     let normalization = operations
         .normalization
         .expect("Operations must have a normalization entry.");
+
+    // Exec-time resolvers run in the network layer, where runs whose variables
+    // differ only in what client code reads send the same server request.
+    let server_variables = if normalization
+        .directives
+        .named(*EXEC_TIME_RESOLVERS)
+        .is_some()
+    {
+        operations.operation_text.map(|operation| {
+            operation
+                .variable_definitions
+                .iter()
+                .map(|variable| variable.name.item.0)
+                .collect()
+        })
+    } else {
+        None
+    };
 
     Artifact {
         artifact_source_keys: vec![artifact_source],
@@ -224,6 +370,7 @@ fn generate_normalization_artifact(
             source_hash,
             text,
             id_and_text_hash: None,
+            server_variables,
         },
         source_file: normalization.name.location.source_location(),
     }
@@ -232,13 +379,20 @@ fn generate_normalization_artifact(
 pub fn generate_preloadable_query_parameters_artifact(
     project_config: &ProjectConfig,
     normalization: &Arc<OperationDefinition>,
-    id_and_text_hash: &Option<QueryID>,
+    text: Option<&str>,
+    id_and_text_hash: Option<&QueryID>,
+    server_variables: Option<&[StringKey]>,
     source_keys: Vec<ArtifactSourceKey>,
     source_file: SourceLocationKey,
 ) -> Artifact {
-    let query_id = id_and_text_hash
-        .clone()
-        .expect("Expected operation artifact to have an `id`. Ensure a `persistConfig` is setup for the current project.");
+    let query_id = match (id_and_text_hash, text) {
+        (Some(query_id), _) => Some(query_id.clone()),
+        // Client-only operations have no server text to persist.
+        (None, None) => None,
+        (None, Some(_)) => panic!(
+            "Expected operation artifact to have an `id`. Ensure a `persistConfig` is setup for the current project."
+        ),
+    };
 
     let artifact_name = normalization.name.item.0.to_string() + "$parameters";
 
@@ -248,6 +402,7 @@ pub fn generate_preloadable_query_parameters_artifact(
         content: ArtifactContent::PreloadableQueryParameters {
             normalization_operation: Arc::clone(normalization),
             query_id,
+            server_variables: server_variables.map(<[StringKey]>::to_vec),
         },
         source_file,
     }

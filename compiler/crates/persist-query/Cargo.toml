@@ -9,12 +9,20 @@ repository = "https://github.com/facebook/relay"
 license = "MIT"
 
 [dependencies]
-hyper = { version = "0.14.26", features = ["client", "http1", "http2", "stream"] }
-hyper-tls = "0.5"
-serde = { version = "1.0.219", features = ["derive", "rc"] }
-serde_json = { version = "1.0.140", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
-thiserror = "2.0.12"
-url = "2.5.4"
+bytes = { version = "1.12.1", features = ["serde"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
+hyper = { version = "=1.11.0", features = ["client", "http1", "http2"] }
+hyper-tls = "0.6"
+hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "http2", "server-auto", "service", "tokio"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "1.0.154", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
+thiserror = "2.0.21"
+url = "2.5.8"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["full", "test-util", "tracing"] }
 
 [features]
+exclude-http-diagnostics-tests = []
 vendored = ["hyper-tls/vendored"]

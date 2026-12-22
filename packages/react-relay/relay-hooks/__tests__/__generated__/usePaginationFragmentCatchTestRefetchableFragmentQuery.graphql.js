@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<115b409616b476ee8ff3f7f30144be8e>>
+ * @generated SignedSource<<806382cee866e2ec3981c5bc67e5022b>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,20 +19,20 @@
 import type { ConcreteRequest, Query } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 import type { usePaginationFragmentCatchTestFragment$fragmentType } from "./usePaginationFragmentCatchTestFragment.graphql";
-export type usePaginationFragmentCatchTestRefetchableFragmentQuery$variables = {|
+export type usePaginationFragmentCatchTestRefetchableFragmentQuery$variables = {
   after?: ?string,
   first?: ?number,
   id: string,
-|};
-export type usePaginationFragmentCatchTestRefetchableFragmentQuery$data = {|
-  +node: ?{|
-    +$fragmentSpreads: usePaginationFragmentCatchTestFragment$fragmentType,
-  |},
-|};
-export type usePaginationFragmentCatchTestRefetchableFragmentQuery = {|
+};
+export type usePaginationFragmentCatchTestRefetchableFragmentQuery$data = {
+  readonly node: ?{
+    readonly $fragmentSpreads: usePaginationFragmentCatchTestFragment$fragmentType,
+  },
+};
+export type usePaginationFragmentCatchTestRefetchableFragmentQuery = {
   response: usePaginationFragmentCatchTestRefetchableFragmentQuery$data,
   variables: usePaginationFragmentCatchTestRefetchableFragmentQuery$variables,
-|};
+};
 */
 
 var node/*: ConcreteRequest*/ = (function(){
@@ -89,14 +88,14 @@ v4 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "usePaginationFragmentCatchTestRefetchableFragmentQuery",
     "selections": [
       {
         "alias": null,
-        "args": (v1/*: any*/),
+        "args": (v1/*:: as any*/),
         "concreteType": null,
         "kind": "LinkedField",
         "name": "node",
@@ -116,26 +115,26 @@ return {
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "usePaginationFragmentCatchTestRefetchableFragmentQuery",
     "selections": [
       {
         "alias": null,
-        "args": (v1/*: any*/),
+        "args": (v1/*:: as any*/),
         "concreteType": null,
         "kind": "LinkedField",
         "name": "node",
         "plural": false,
         "selections": [
-          (v2/*: any*/),
-          (v3/*: any*/),
+          (v2/*:: as any*/),
+          (v3/*:: as any*/),
           {
             "kind": "InlineFragment",
             "selections": [
               {
                 "alias": null,
-                "args": (v4/*: any*/),
+                "args": (v4/*:: as any*/),
                 "concreteType": "FriendsConnection",
                 "kind": "LinkedField",
                 "name": "friends",
@@ -157,8 +156,8 @@ return {
                         "name": "node",
                         "plural": false,
                         "selections": [
-                          (v2/*: any*/),
-                          (v3/*: any*/)
+                          (v2/*:: as any*/),
+                          (v3/*:: as any*/)
                         ],
                         "storageKey": null
                       },
@@ -202,7 +201,7 @@ return {
               },
               {
                 "alias": null,
-                "args": (v4/*: any*/),
+                "args": (v4/*:: as any*/),
                 "filters": null,
                 "handle": "connection",
                 "key": "UserFragment_friends",
@@ -230,10 +229,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "9891621f45f6e7e053b94ff3999fd7d1";
+  (node/*:: as any*/).hash = "9891621f45f6e7e053b94ff3999fd7d1";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   usePaginationFragmentCatchTestRefetchableFragmentQuery$variables,
   usePaginationFragmentCatchTestRefetchableFragmentQuery$data,
 >*/);

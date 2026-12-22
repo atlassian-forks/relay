@@ -706,9 +706,7 @@ describe('FragmentResource', () => {
       expect(() =>
         FragmentResource.read(
           getFragment(UserFragment),
-          {
-            /* no fragment reference */
-          },
+          {/* no fragment reference */},
           componentDisplayName,
         ),
       ).toThrow(
@@ -746,7 +744,7 @@ describe('FragmentResource', () => {
       const fragmentNodes = {
         user: getFragment(UserFragmentMissing),
       };
-      const fragmentRefs: {[string]: unknown} = {
+      const fragmentRefs: {[key: string]: unknown} = {
         user: {
           __id: '4',
           __fragments: {
@@ -806,13 +804,10 @@ describe('FragmentResource', () => {
         },
         componentDisplayName,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
       const disposable = FragmentResource.subscribe(result, callback);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
       // Update data
@@ -842,9 +837,7 @@ describe('FragmentResource', () => {
       expect(result.data).toEqual({id: '4', name: 'Mark Updated'});
 
       disposable.dispose();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
     });
 
@@ -860,7 +853,6 @@ describe('FragmentResource', () => {
         },
         componentDisplayName,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
       // Update data once, before subscribe has been called
@@ -873,9 +865,7 @@ describe('FragmentResource', () => {
       });
 
       const disposable = FragmentResource.subscribe(result, callback);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
       // Assert that callback was immediately called
@@ -922,9 +912,7 @@ describe('FragmentResource', () => {
       expect(result.data).toEqual({id: '4', name: 'Mark Updated 2'});
 
       disposable.dispose();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
     });
 
@@ -940,7 +928,6 @@ describe('FragmentResource', () => {
         },
         componentDisplayName,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
       // Update data once, before subscribe has been called
@@ -953,9 +940,7 @@ describe('FragmentResource', () => {
       });
 
       const disposable = FragmentResource.subscribe(result, callback);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
       // Assert that callback was immediately called
@@ -1002,9 +987,7 @@ describe('FragmentResource', () => {
       expect(result.data).toEqual({id: '4', name: 'Mark'});
 
       disposable.dispose();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
     });
 
@@ -1014,16 +997,13 @@ describe('FragmentResource', () => {
         null,
         componentDisplayName,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
       const disposable = FragmentResource.subscribe(result, callback);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(0);
       expect(callback).toBeCalledTimes(0);
 
       disposable.dispose();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(0);
       expect(callback).toBeCalledTimes(0);
     });
@@ -1034,16 +1014,13 @@ describe('FragmentResource', () => {
         [],
         componentDisplayName,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
       const disposable = FragmentResource.subscribe(result, callback);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(0);
       expect(callback).toBeCalledTimes(0);
 
       disposable.dispose();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(0);
       expect(callback).toBeCalledTimes(0);
     });
@@ -1066,19 +1043,14 @@ describe('FragmentResource', () => {
           fragmentRef,
           componentDisplayName,
         );
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
         const disposable1 = FragmentResource.subscribe(result, callback1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         const disposable2 = FragmentResource.subscribe(result, callback2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         // Update data once
@@ -1104,9 +1076,7 @@ describe('FragmentResource', () => {
 
         // Unsubscribe the second listener
         disposable2.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
 
         // Update data again
@@ -1133,7 +1103,6 @@ describe('FragmentResource', () => {
         expect(result.data).toEqual({id: '4', name: 'Mark Update 2'});
 
         disposable1.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(2);
       });
     });
@@ -1155,13 +1124,10 @@ describe('FragmentResource', () => {
           fragmentRef,
           componentDisplayName,
         );
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
         const disposable = FragmentResource.subscribe(result, callback);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         // Update data
@@ -1185,9 +1151,7 @@ describe('FragmentResource', () => {
         expect(result.data).toEqual([{id: '4', name: 'Mark Updated'}]);
 
         disposable.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
       });
 
@@ -1207,7 +1171,6 @@ describe('FragmentResource', () => {
           fragmentRef,
           componentDisplayName,
         );
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
         // Update data once, before subscribe has been called
@@ -1220,9 +1183,7 @@ describe('FragmentResource', () => {
         });
 
         const disposable = FragmentResource.subscribe(result, callback);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         // Assert that callback was immediately called
@@ -1257,9 +1218,7 @@ describe('FragmentResource', () => {
         expect(result.data).toEqual([{id: '4', name: 'Mark Updated 2'}]);
 
         disposable.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
       });
 
@@ -1304,13 +1263,10 @@ describe('FragmentResource', () => {
           fragmentRef,
           componentDisplayName,
         );
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
         const disposable = FragmentResource.subscribe(result, callback);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         // Update data
@@ -1337,9 +1293,7 @@ describe('FragmentResource', () => {
         ]);
 
         disposable.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
       });
 
@@ -1396,7 +1350,6 @@ describe('FragmentResource', () => {
           fragmentRef,
           componentDisplayName,
         );
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
         // Update data once, before subscribe has been called
@@ -1416,9 +1369,7 @@ describe('FragmentResource', () => {
         });
 
         const disposable = FragmentResource.subscribe(result, callback);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(3);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         // Assert that callback was immediately called
@@ -1461,9 +1412,7 @@ describe('FragmentResource', () => {
         ]);
 
         disposable.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(3);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
       });
 
@@ -1494,7 +1443,6 @@ describe('FragmentResource', () => {
           fragmentRef,
           componentDisplayName,
         );
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
         // Update data once, before subscribe has been called
@@ -1507,9 +1455,7 @@ describe('FragmentResource', () => {
         });
 
         const disposable = FragmentResource.subscribe(result, callback);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(0);
 
         // Assert that callback was immediately called
@@ -1544,9 +1490,7 @@ describe('FragmentResource', () => {
         expect(result.data).toEqual([{id: '4', name: 'Mark'}]);
 
         disposable.dispose();
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.subscribe.mock.dispose).toBeCalledTimes(1);
       });
     });
@@ -1577,17 +1521,14 @@ describe('FragmentResource', () => {
         },
         componentDisplayName,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toHaveBeenCalledTimes(0);
 
       const disposable = FragmentResource.subscribeSpec(result, callback);
       expect(unsubscribe).toBeCalledTimes(0);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
 
       disposable.dispose();
       expect(unsubscribe).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.subscribe).toBeCalledTimes(1);
     });
 

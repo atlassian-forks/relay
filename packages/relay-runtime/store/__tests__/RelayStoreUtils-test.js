@@ -11,7 +11,6 @@
 'use strict';
 
 const {graphql} = require('../../query/GraphQLTag');
-const RelayFeatureFlags = require('../../util/RelayFeatureFlags');
 const RelayStoreUtils = require('../RelayStoreUtils');
 
 describe('RelayStoreUtils', () => {
@@ -30,6 +29,21 @@ describe('RelayStoreUtils', () => {
         first: 10,
         orderby: 'name',
       });
+    });
+
+    it('supports a variable named hasOwnProperty', () => {
+      expect(
+        RelayStoreUtils.getArgumentValues(
+          [
+            {
+              kind: 'Variable',
+              name: 'size',
+              variableName: 'hasOwnProperty',
+            },
+          ],
+          {hasOwnProperty: 256},
+        ),
+      ).toEqual({size: 256});
     });
   });
 
@@ -146,6 +160,68 @@ describe('RelayStoreUtils', () => {
     });
   });
 
+  describe('getReadTimeResolverStorageKey()', () => {
+    const resolverField = (args, fragmentArgs) => ({
+      kind: 'RelayResolver',
+      name: 'greeting',
+      args,
+      fragment:
+        fragmentArgs === undefined
+          ? null
+          : {kind: 'FragmentSpread', name: 'Fragment', args: fragmentArgs},
+      storageKey: null,
+      isOutputType: false,
+      resolverModule: () => null,
+      path: 'greeting',
+    });
+
+    it('prefixes keys and reuses the key of fields without variables', () => {
+      const field = resolverField([
+        {kind: 'Literal', name: 'salutation', value: 'Hello'},
+      ]);
+      const first = RelayStoreUtils.getReadTimeResolverStorageKey(field, {});
+      expect(first).toBe('$r:greeting(salutation:"Hello")');
+      expect(RelayStoreUtils.getReadTimeResolverStorageKey(field, {a: 1})).toBe(
+        first,
+      );
+    });
+
+    it('recomputes keys that depend on variables', () => {
+      const field = resolverField(
+        [{kind: 'Literal', name: 'salutation', value: 'Hello'}],
+        [
+          {
+            kind: 'ObjectValue',
+            name: 'filter',
+            fields: [{kind: 'Variable', name: 'id', variableName: 'id'}],
+          },
+        ],
+      );
+      expect(
+        RelayStoreUtils.getReadTimeResolverStorageKey(field, {id: '1'}),
+      ).toBe('$r:greeting(salutation:"Hello",filter:{"id":"1"})');
+      expect(
+        RelayStoreUtils.getReadTimeResolverStorageKey(field, {id: '2'}),
+      ).toBe('$r:greeting(salutation:"Hello",filter:{"id":"2"})');
+    });
+
+    it('recomputes keys of list arguments that contain variables', () => {
+      const field = resolverField([
+        {
+          kind: 'ListValue',
+          name: 'ids',
+          items: [{kind: 'Variable', name: 'ids.0', variableName: 'id'}],
+        },
+      ]);
+      expect(
+        RelayStoreUtils.getReadTimeResolverStorageKey(field, {id: '1'}),
+      ).toBe('$r:greeting(ids:["1"])');
+      expect(
+        RelayStoreUtils.getReadTimeResolverStorageKey(field, {id: '2'}),
+      ).toBe('$r:greeting(ids:["2"])');
+    });
+  });
+
   describe('getStableStorageKey()', () => {
     it('imposes a stable ordering', () => {
       const fieldName = 'foo';
@@ -190,17 +266,15 @@ describe('RelayStoreUtils', () => {
       expect(RelayStoreUtils.getStableStorageKey('foo')).toBe('foo');
       expect(RelayStoreUtils.getStableStorageKey('bar', null)).toBe('bar');
     });
+
+    it('supports an argument named hasOwnProperty', () => {
+      expect(
+        RelayStoreUtils.getStableStorageKey('foo', {hasOwnProperty: 1}),
+      ).toBe('foo(hasOwnProperty:1)');
+    });
   });
 
   describe('getHandleStorageKey', () => {
-    beforeEach(() => {
-      RelayFeatureFlags.ENABLE_VARIABLE_CONNECTION_KEY = true;
-    });
-
-    afterEach(() => {
-      RelayFeatureFlags.ENABLE_VARIABLE_CONNECTION_KEY = false;
-    });
-
     it('creates a key with no arguments', () => {
       const UserQuery = graphql`
         query RelayStoreUtilsTest1Query {

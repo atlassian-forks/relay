@@ -29,38 +29,38 @@ name = "relay_compiler_subschema_extraction_test"
 path = "tests/subschema_extraction_test.rs"
 
 [dependencies]
-async-trait = "0.1.86"
-bincode = "1.3.3"
+async-trait = "0.1.92"
+bincode = { version = "2", features = ["serde"] }
 common = { path = "../common" }
 common-path = "1.0.0"
-dashmap = { version = "5.5.3", features = ["rayon", "serde"] }
+dashmap = { version = "6.2.1", features = ["rayon", "serde"] }
 dependency-analyzer = { path = "../dependency-analyzer" }
+digest-io = "0.1.0"
 docblock-shared = { path = "../docblock-shared" }
 docblock-syntax = { path = "../docblock-syntax" }
 dunce = "1.0.5"
 errors = { path = "../errors" }
 extract-graphql = { path = "../extract-graphql" }
 fnv = "1.0"
-futures = { version = "0.3.31", features = ["async-await", "compat"] }
-glob = "0.3.2"
-globset = { version = "0.4.13", features = ["serde1"] }
+futures = { version = "0.3.34", features = ["async-await", "compat"] }
+glob = "0.3.4"
+globset = { version = "0.4.21", features = ["serde1"] }
 graphql-cli = { path = "../graphql-cli" }
 graphql-ir = { path = "../graphql-ir" }
 graphql-syntax = { path = "../graphql-syntax" }
 graphql-text-printer = { path = "../graphql-text-printer" }
 graphql-watchman = { path = "../graphql-watchman" }
 hex = { version = "0.4.3", features = ["alloc"] }
-indexmap = { version = "2.9.0", features = ["arbitrary", "rayon", "serde"] }
+indexmap = { version = "2.14.2", features = ["arbitrary", "rayon", "serde"] }
 intern = { path = "../intern" }
 js-config-loader = { path = "../js-config-loader" }
-lazy_static = "1.5"
-log = { version = "0.4.27", features = ["kv_unstable", "kv_unstable_std"] }
-md-5 = "0.10"
-persist-query = { path = "../persist-query" }
-petgraph = { version = "0.6.3", features = ["serde-1"] }
+log = { version = "0.4.35", features = ["kv_unstable", "kv_unstable_std"] }
+md-5 = "0.11.0"
+persist-query = { path = "../persist-query", features = ["exclude-http-diagnostics-tests"] }
+petgraph = { version = "0.8", features = ["serde-1"] }
 program-with-dependencies = { path = "../program-with-dependencies" }
 rayon = "1.11.0"
-regex = "1.12.2"
+regex = "1.13.1"
 relay-codegen = { path = "../relay-codegen" }
 relay-config = { path = "../relay-config" }
 relay-docblock = { path = "../relay-docblock" }
@@ -68,26 +68,31 @@ relay-saved-state-loader = { path = "../relay-saved-state-loader" }
 relay-schema = { path = "../relay-schema" }
 relay-transforms = { path = "../relay-transforms" }
 relay-typegen = { path = "../relay-typegen" }
-rustc-hash = "2.1.1"
+rustc-hash = "2.1.3"
 schema = { path = "../schema" }
 schema-diff = { path = "../schema-diff" }
 schema-set = { path = "../schema-set" }
 schema-validate-lib = { path = "../schema-validate" }
-schemars = { version = "1.1.0", features = ["indexmap2"] }
-serde = { version = "1.0.219", features = ["derive", "rc"] }
+schemars = { version = "1.2.3", features = ["indexmap2"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_bser = "0.4"
-serde_json = { version = "1.0.140", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
-sha1 = "0.10.5"
-sha2 = "0.10.6"
+serde_json = { version = "1.0.154", features = ["alloc", "float_roundtrip", "raw_value", "unbounded_depth"] }
+sha1 = "0.11.0"
+sha2 = "0.11.0"
 signedsource = { path = "../signedsource" }
-thiserror = "2.0.12"
-tokio = { version = "1.47.1", features = ["full", "test-util", "tracing"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full", "test-util", "tracing"] }
 walkdir = "2.3"
-watchman_client = "0.9.0"
-zstd = { version = "0.13", features = ["experimental", "zstdmt"] }
+watchman_client = "0.9"
+zstd = { version = "0.14.3", features = ["experimental", "zstdmt"] }
 
 [dev-dependencies]
 fixture-tests = { path = "../fixture-tests" }
-futures-util = { version = "0.3.30", features = ["compat"] }
+futures-util = { version = "0.3.34", features = ["compat"] }
 graphql-test-helpers = { path = "../graphql-test-helpers" }
 relay-test-schema = { path = "../relay-test-schema" }
+tempfile = "3.27.0"
+url = "2.5.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.186"

@@ -36,7 +36,7 @@ type ContainerCreator = (
  * Helper to create the Relay HOCs with ref forwarding, setting the displayName
  * and reading the React context.
  */
-function buildReactRelayContainer<TBase: component(...empty)>(
+function buildReactRelayContainer<TBase extends component(...empty)>(
   ComponentClass: TBase,
   fragmentSpec: GeneratedNodeMap,
   createContainerWithFragments: ContainerCreator,
@@ -45,20 +45,19 @@ function buildReactRelayContainer<TBase: component(...empty)>(
   const containerName = getContainerName(ComponentClass);
   assertFragmentMap(getComponentName(ComponentClass), fragmentSpec);
 
-  const fragments: {[string]: ReaderFragment} = {};
+  const fragments: {[key: string]: ReaderFragment} = {};
   for (const key in fragmentSpec) {
     fragments[key] = getFragment(fragmentSpec[key]);
   }
   const Container = createContainerWithFragments(ComponentClass, fragments);
   Container.displayName = containerName;
 
-  function ForwardRef(
+  hook useForwardRef(
     props: any,
     ref:
-      | ((null | React.ElementRef<TBase>) => unknown)
-      | {-current: null | React.ElementRef<TBase>, ...},
+      | ((v: null | React.ElementRef<TBase>) => unknown)
+      | {writeonly current: null | React.ElementRef<TBase>, ...},
   ) {
-    // $FlowFixMe[react-rule-hook]
     const context = useContext(ReactRelayContext);
     invariant(
       context != null,
@@ -67,7 +66,6 @@ function buildReactRelayContainer<TBase: component(...empty)>(
       containerName,
       containerName,
     );
-    // $FlowFixMe[react-rule-hook]
     const queryRendererContext = useContext(ReactRelayQueryRendererContext);
 
     return (
@@ -81,6 +79,19 @@ function buildReactRelayContainer<TBase: component(...empty)>(
       />
     );
   }
+
+  function ForwardRef(
+    props: any,
+    ref:
+      | ((v: null | React.ElementRef<TBase>) => unknown)
+      | {writeonly current: null | React.ElementRef<TBase>, ...},
+  ) {
+    // $FlowFixMe[react-rule-hook-incompatible]
+    return (useForwardRef as (props: any, ref: typeof ref) => React.Node)(
+      props,
+      ref,
+    );
+  }
   ForwardRef.displayName = containerName;
   const ForwardContainer = (React as $FlowFixMe).forwardRef(ForwardRef);
 
@@ -90,7 +101,6 @@ function buildReactRelayContainer<TBase: component(...empty)>(
     ForwardContainer.displayName = containerName;
   }
 
-  // $FlowFixMe[incompatible-type]
   return ForwardContainer;
 }
 
