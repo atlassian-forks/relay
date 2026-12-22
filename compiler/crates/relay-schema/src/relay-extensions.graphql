@@ -33,7 +33,7 @@ typegen configuration to be enabled.
 
 [Read More](https://relay.dev/docs/api-reference/graphql-and-directives/)
 """
-directive @throwOnFieldError on QUERY | FRAGMENT_DEFINITION
+directive @throwOnFieldError on QUERY | MUTATION | FRAGMENT_DEFINITION
 
 """
 (Relay only)
@@ -314,6 +314,24 @@ directive @relay_resolver(
 ) on FIELD_DEFINITION
 
 """
+(Relay Only - internal)
+
+Compiler-internal marker for "shadow resolvers". The `@returnFragment`
+placeholder spread (the "magic fragment") inside a shadow resolver's
+`@rootFragment` is converted into this directive on the enclosing shadowed
+field before `build_ir` runs, so that `build_ir` never sees an undefined fragment
+spread. The directive is then converted into typed IR associated-data
+(`ShadowReturnMarker`) and stripped before codegen, so it never leaks into
+emitted artifacts.
+
+Unlike most compiler-internal directives (which are attached to the IR after
+`build_ir` and so need no schema definition), this one is introduced *before*
+`build_ir`, which validates directives against the schema -- so it must be
+declared here for that validation to accept it. Not for use in product code.
+"""
+directive @__relay_shadow_return(fragment: String!) on FIELD
+
+"""
 (Relay Only)
 
 Reading this Client Edge field triggers a network roundtrip or "waterfall". The
@@ -335,6 +353,15 @@ scalar RelayResolverValue
 """
 (Relay Only)
 
+A compiler-owned marker for Relay Resolver-authored React Server Component
+fields. Fields of this type lower to the RSC protocol and are never executed as
+ordinary browser Relay Resolvers.
+"""
+scalar RelayRscValue
+
+"""
+(Relay Only)
+
 Marks a Client Schema Extension type as being an Output Type. This means that if
 a Relay Resolver returns an edge to this type, the Resolver will be expected to
 return the full object, rather than an ID.
@@ -352,6 +379,15 @@ Marks a given query or fragment as updatable.
 [Read More](https://relay.dev/docs/guided-tour/updating-data/imperatively-modifying-linked-fields/)
 """
 directive @updatable on QUERY | FRAGMENT_DEFINITION
+
+"""
+(Relay Only)
+
+Marks a query or fragment as consumed by server code. Server ownership is
+explicit because JavaScript module directives do not establish how a Relay
+document is consumed.
+"""
+directive @server on QUERY | FRAGMENT_DEFINITION
 
 """
 (Relay Only)
@@ -420,4 +456,59 @@ query is used (i.e. when the network request is made instead of at render time).
 directive @exec_time_resolvers(
   enabledProvider: String
   useExperimentalProvider: String
+  useNetworkNormalizationProvider: String
 ) on QUERY
+
+"""
+(Relay Only)
+
+Names fields that a server-to-client resolver's `@rootFragment` may read in
+addition to `id` and `__typename` when the operation runs at exec time.
+
+Exec time does not read the Relay store. It projects the root fragment out of
+the normalized response, so a field is readable only if the response carries it.
+
+Annotating a field here is an assertion by the schema owner that it is STABLE
+for the record's lifetime and ALWAYS ARRIVES IN THE SAME PAYLOAD as the record
+itself. Relay checks NEITHER, and both matter for a concrete reason: the
+projection is memoized per record and root fragment, so the value copied from
+the FIRST payload that produced it is frozen for that record's lifetime. A later
+payload carrying a different value will not refresh it, and a first payload
+omitting the field leaves it missing for good. Annotate a field whose value can
+change and consumers will read a stale one with no error.
+
+Without the annotation, a non-identity selection that nothing else permits is a
+compile error rather than a silent `undefined` at runtime. Identity
+(`id`/`__typename`/`__id`), the magic-fragment corridor and -- in a Query-rooted
+root fragment -- client-extension fields are permitted on their own and need no
+`@UNSTABLE_key`.
+
+`unstable_` is not decoration: the shape of this directive is expected to change,
+so treat an annotation as something you may have to revisit rather than a stable
+part of the schema.
+
+It is deliberately narrower than the `@key` of the GraphQL composite schemas spec
+(that spelling, without the prefix, is the spec's — this is a different, Relay-only
+directive named after it). Only a space-separated list of FLAT field names is
+accepted -- no nested selections, no arguments, no aliases -- and a nested form
+such as `fields: "a { b }"` is REJECTED rather than ignored. Two limits on that
+checking are worth knowing: the names are not resolved against the type, so a
+misspelling grants nothing and is not reported; and the field set is only parsed
+when a grant is actually consulted, so a malformed annotation on a type no
+exec-time root fragment reads is never examined.
+
+The annotation grants READ permission inside a root fragment only: it never
+contributes to a record's identity, and has no effect on DataID assignment,
+normalization, dedup or store lookup.
+
+Applied through a client schema extension, e.g.
+`extend type User @UNSTABLE_key(fields: "actor_key")`.
+
+A grant is matched against the parent type the SELECTION resolved against, which
+makes the INTERFACE form narrower than it looks. `extend interface Actor
+@UNSTABLE_key(fields: "display_name")` covers `... on Actor { display_name }`, but NOT
+`display_name` selected directly on a `User` that implements `Actor` — grants are
+not inherited by implementors. Annotate the concrete type as well if the field is
+read there.
+"""
+directive @UNSTABLE_key(fields: String!) repeatable on OBJECT | INTERFACE

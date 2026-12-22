@@ -12,7 +12,10 @@
 'use strict';
 
 import type {ActorIdentifier} from '../multi-actor-environment/ActorIdentifier';
+import type RelayRecordSourceProxy from '../mutations/RelayRecordSourceProxy';
 import type {
+  NormalizationClientEdgeToClientObject,
+  NormalizationClientEdgeToServerObject,
   NormalizationLinkedField,
   NormalizationLiveResolverField,
   NormalizationModuleImport,
@@ -33,8 +36,11 @@ import type {
 } from './RelayStoreTypes';
 
 const RelayRecordSourceMutator = require('../mutations/RelayRecordSourceMutator');
-const RelayRecordSourceProxy = require('../mutations/RelayRecordSourceProxy');
+const {
+  createRelayRecordSourceProxy,
+} = require('../mutations/RelayRecordSourceProxyOptimized');
 const getOperation = require('../util/getOperation');
+const RelayFeatureFlags = require('../util/RelayFeatureFlags');
 const {isClientID} = require('./ClientID');
 const cloneRelayHandleSourceField = require('./cloneRelayHandleSourceField');
 const cloneRelayScalarHandleSourceField = require('./cloneRelayScalarHandleSourceField');
@@ -46,12 +52,61 @@ const {TYPE_SCHEMA_TYPE, generateTypeID} = require('./TypeID');
 const invariant = require('invariant');
 
 export type Availability = {
-  +status: 'available' | 'missing',
-  +mostRecentlyInvalidatedAt: ?number,
+  readonly status: 'available' | 'missing',
+  readonly mostRecentlyInvalidatedAt: ?number,
 };
 
 const {getModuleOperationKey, getStorageKey, getArgumentValues} =
   RelayStoreUtils;
+
+// With `ENABLE_PERF_STORAGE_KEYS`, the storage key of a field the checker
+// checks. A field without arguments is stored under its name: the compiler
+// emits a static `storageKey` only for fields with arguments, and the handle
+// fields cloned for checks have no arguments and their key as both name and
+// `storageKey`. Every field with arguments goes through getStorageKey, also
+// when they are all literals, so that V8 has type feedback for that call before
+// it optimizes the check.
+function getScalarStorageKeyByName(
+  field: NormalizationScalarField,
+  variables: Variables,
+): string {
+  return field.args == null ? field.name : getStorageKey(field, variables);
+}
+
+function getLinkStorageKeyByName(
+  field: NormalizationLinkedField,
+  variables: Variables,
+): string {
+  return field.args == null ? field.name : getStorageKey(field, variables);
+}
+
+function getPluralLinkStorageKeyByName(
+  field: NormalizationLinkedField,
+  variables: Variables,
+): string {
+  return field.args == null ? field.name : getStorageKey(field, variables);
+}
+
+// The key functions of the three check methods, shared by every checker: each
+// DataChecker constructor sets them from the flag, to getStorageKey when it is
+// off. A flag change in the middle of a check switches the rest of that check
+// to the other functions once another checker is constructed; both give the
+// same keys. They start as the helpers above rather than getStorageKey: with
+// inline requires, a reference to getStorageKey evaluated when this module
+// loads would load RelayStoreUtils (which needs `WeakMap`) along with this
+// module (`DataChecker-ExecTimeS2C-test` loads it without `WeakMap`).
+let getScalarStorageKey: (
+  field: NormalizationScalarField,
+  variables: Variables,
+) => string = getScalarStorageKeyByName;
+let getLinkStorageKey: (
+  field: NormalizationLinkedField,
+  variables: Variables,
+) => string = getLinkStorageKeyByName;
+let getPluralLinkStorageKey: (
+  field: NormalizationLinkedField,
+  variables: Variables,
+) => string = getPluralLinkStorageKeyByName;
 
 /**
  * Synchronously check whether the records required to fulfill the given
@@ -71,7 +126,6 @@ function check(
   handlers: ReadonlyArray<MissingFieldHandler>,
   operationLoader: ?OperationLoader,
   getDataID: GetDataID,
-  shouldProcessClientComponents: ?boolean,
   log: ?LogFunction,
   useExecTimeResolvers: ?boolean,
 ): Availability {
@@ -90,7 +144,6 @@ function check(
     handlers,
     operationLoader,
     getDataID,
-    shouldProcessClientComponents,
     log,
     useExecTimeResolvers,
   );
@@ -117,13 +170,14 @@ class DataChecker {
   _source: RecordSource;
   _useExecTimeResolvers: boolean;
   _variables: Variables;
-  _shouldProcessClientComponents: ?boolean;
-  +_getSourceForActor: (actorIdentifier: ActorIdentifier) => RecordSource;
-  +_getTargetForActor: (
+  readonly _getSourceForActor: (
+    actorIdentifier: ActorIdentifier,
+  ) => RecordSource;
+  readonly _getTargetForActor: (
     actorIdentifier: ActorIdentifier,
   ) => MutableRecordSource;
-  +_getDataID: GetDataID;
-  +_mutatorRecordSourceProxyCache: Map<
+  readonly _getDataID: GetDataID;
+  readonly _mutatorRecordSourceProxyCache: Map<
     ActorIdentifier,
     [RelayRecordSourceMutator, RelayRecordSourceProxy],
   >;
@@ -139,7 +193,6 @@ class DataChecker {
     handlers: ReadonlyArray<MissingFieldHandler>,
     operationLoader: ?OperationLoader,
     getDataID: GetDataID,
-    shouldProcessClientComponents: ?boolean,
     log: ?LogFunction,
     useExecTimeResolvers: ?boolean,
   ) {
@@ -159,8 +212,14 @@ class DataChecker {
     this._recordSourceProxy = recordSourceProxy;
     this._recordWasMissing = false;
     this._variables = variables;
-    this._shouldProcessClientComponents = shouldProcessClientComponents;
     this._log = log;
+    // The module-level key functions declared above, not fields.
+    const byName = RelayFeatureFlags.ENABLE_PERF_STORAGE_KEYS;
+    getScalarStorageKey = byName ? getScalarStorageKeyByName : getStorageKey;
+    getLinkStorageKey = byName ? getLinkStorageKeyByName : getStorageKey;
+    getPluralLinkStorageKey = byName
+      ? getPluralLinkStorageKeyByName
+      : getStorageKey;
   }
 
   _getMutatorAndRecordProxyForActor(
@@ -174,7 +233,7 @@ class DataChecker {
         this._getSourceForActor(actorIdentifier),
         target,
       );
-      const recordSourceProxy = new RelayRecordSourceProxy(
+      const recordSourceProxy = createRelayRecordSourceProxy(
         mutator,
         this._getDataID,
         undefined,
@@ -416,7 +475,10 @@ class DataChecker {
               // unsure if the type implements the interface: data is
               // missing so don't bother reading the fragment
               this._handleMissing();
-            } // else false: known to not implement the interface
+            } else {
+              // false: known to not implement the interface
+              this.onRefinementRuledOut();
+            }
           }
           break;
         }
@@ -486,21 +548,20 @@ class DataChecker {
             this._handleMissing();
           } // else: if it does or doesn't implement, we don't need to check or skip anything else
           break;
-        case 'ClientComponent':
-          if (this._shouldProcessClientComponents === false) {
-            break;
-          }
-          this._traverseSelections(selection.fragment.selections, dataID);
-          break;
         case 'RelayResolver':
         case 'RelayLiveResolver':
           if (!this._useExecTimeResolvers) {
             this._checkResolver(selection, dataID);
+          } else {
+            this.checkExecTimeResolver(selection, dataID);
           }
           break;
         case 'ClientEdgeToClientObject':
+        case 'ClientEdgeToServerObject':
           if (!this._useExecTimeResolvers) {
             this._checkResolver(selection.backingField, dataID);
+          } else {
+            this.checkExecTimeResolver(selection, dataID);
           }
           break;
         default:
@@ -513,6 +574,21 @@ class DataChecker {
       }
     });
   }
+  // Methods without a leading underscore can be overridden by a subclass, such
+  // as `ExecTimeS2CDataChecker`.
+
+  // An exec-time resolver's value is not in the store: nothing to check.
+  checkExecTimeResolver(
+    _resolver:
+      | NormalizationClientEdgeToClientObject
+      | NormalizationClientEdgeToServerObject
+      | NormalizationLiveResolverField
+      | NormalizationResolverField,
+    _dataID: DataID,
+  ): void {}
+
+  onRefinementRuledOut(): void {}
+
   _checkResolver(
     resolver: NormalizationResolverField | NormalizationLiveResolverField,
     dataID: DataID,
@@ -558,7 +634,7 @@ class DataChecker {
   }
 
   _checkScalar(field: NormalizationScalarField, dataID: DataID): void {
-    const storageKey = getStorageKey(field, this._variables);
+    const storageKey = getScalarStorageKey(field, this._variables);
     let fieldValue = this._mutator.getValue(dataID, storageKey);
     if (fieldValue === undefined) {
       fieldValue = this._handleMissingScalarField(field, dataID);
@@ -569,7 +645,7 @@ class DataChecker {
   }
 
   _checkLink(field: NormalizationLinkedField, dataID: DataID): void {
-    const storageKey = getStorageKey(field, this._variables);
+    const storageKey = getLinkStorageKey(field, this._variables);
     let linkedID = this._mutator.getLinkedRecordID(dataID, storageKey);
 
     if (linkedID === undefined) {
@@ -586,7 +662,7 @@ class DataChecker {
   }
 
   _checkPluralLink(field: NormalizationLinkedField, dataID: DataID): void {
-    const storageKey = getStorageKey(field, this._variables);
+    const storageKey = getPluralLinkStorageKey(field, this._variables);
     let linkedIDs = this._mutator.getLinkedRecordIDs(dataID, storageKey);
 
     if (linkedIDs === undefined) {
@@ -661,5 +737,6 @@ class DataChecker {
 }
 
 module.exports = {
+  DataChecker,
   check,
 };

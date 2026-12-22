@@ -15,11 +15,11 @@ path = "tests/print_test.rs"
 [dependencies]
 common = { path = "../common" }
 intern = { path = "../intern" }
-logos = "0.15"
-serde = { version = "1.0.219", features = ["derive", "rc"] }
-thiserror = "2.0.12"
+logos = "0.16.1"
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+thiserror = "2.0.21"
 
 [dev-dependencies]
 fixture-tests = { path = "../fixture-tests" }
 graphql-cli = { path = "../graphql-cli" }
-tokio = { version = "1.47.1", features = ["full", "test-util", "tracing"] }
+tokio = { version = "1.54.1", features = ["full", "test-util", "tracing"] }

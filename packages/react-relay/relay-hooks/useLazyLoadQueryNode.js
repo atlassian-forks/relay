@@ -52,12 +52,11 @@ export type LazyLoadQueryNodeParamsWithoutQuery = Readonly<{
 }>;
 
 export type LazyLoadQueryNodeParams =
-  | LazyLoadQueryNodeParamsWithQuery
-  | LazyLoadQueryNodeParamsWithoutQuery;
+  LazyLoadQueryNodeParamsWithQuery | LazyLoadQueryNodeParamsWithoutQuery;
 
 hook useLazyLoadQueryNode<
-  TQuery: OperationType,
-  TParams: LazyLoadQueryNodeParams = LazyLoadQueryNodeParams,
+  TQuery extends OperationType,
+  TParams extends LazyLoadQueryNodeParams = LazyLoadQueryNodeParams,
 >(
   params: TParams,
 ): TParams extends LazyLoadQueryNodeParamsWithQuery

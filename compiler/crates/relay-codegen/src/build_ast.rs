@@ -5,7 +5,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+use std::path::MAIN_SEPARATOR;
+use std::path::Path;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use ::intern::Lookup;
 use ::intern::intern;
@@ -14,7 +17,6 @@ use ::intern::string_key::StringKey;
 use common::ArgumentName;
 use common::DirectiveName;
 use common::NamedItem;
-use common::ObjectName;
 use common::WithLocation;
 use docblock_shared::RELAY_RESOLVER_MODEL_INSTANCE_FIELD;
 use graphql_ir::Argument;
@@ -36,41 +38,49 @@ use graphql_ir::Selection;
 use graphql_ir::Value;
 use graphql_ir::VariableDefinition;
 use graphql_syntax::OperationKind;
-use lazy_static::lazy_static;
 use md5::Digest;
 use md5::Md5;
 use relay_config::JsModuleFormat;
+use relay_config::ModuleProvider;
 use relay_config::ProjectConfig;
 use relay_config::Surface;
 use relay_transforms::CLIENT_EXTENSION_DIRECTIVE_NAME;
 use relay_transforms::CatchMetadataDirective;
+use relay_transforms::ClientComponentBoundaryMetadata;
 use relay_transforms::ClientEdgeMetadata;
 use relay_transforms::ClientEdgeMetadataDirective;
 use relay_transforms::ClientEdgeModelResolver;
 use relay_transforms::ClientExtensionAbstractTypeMetadataDirective;
+use relay_transforms::ClientToServerResolverOperationMetadata;
 use relay_transforms::ConnectionConstants;
 use relay_transforms::ConnectionMetadata;
 use relay_transforms::DIRECTIVE_SPLIT_OPERATION;
 use relay_transforms::DeferDirective;
 use relay_transforms::FragmentAliasMetadata;
 use relay_transforms::FragmentDataInjectionMode;
+use relay_transforms::HandoffRscSeamMetadata;
 use relay_transforms::INLINE_DIRECTIVE_NAME;
 use relay_transforms::INTERNAL_METADATA_DIRECTIVE;
 use relay_transforms::InlineDirectiveMetadata;
+use relay_transforms::IsResolverRootFragmentSplitOperation;
 use relay_transforms::ModuleMetadata;
 use relay_transforms::NoInlineFragmentSpreadMetadata;
-use relay_transforms::RELAY_ACTOR_CHANGE_DIRECTIVE_FOR_CODEGEN;
 use relay_transforms::RESOLVER_BELONGS_TO_BASE_SCHEMA_DIRECTIVE;
 use relay_transforms::RefetchableMetadata;
 use relay_transforms::RelayDirective;
 use relay_transforms::RelayResolverMetadata;
 use relay_transforms::RequiredMetadataDirective;
 use relay_transforms::ResolverOutputTypeInfo;
+use relay_transforms::RscSeamMetadata;
+use relay_transforms::SERVER_DIRECTIVE;
+use relay_transforms::ServerOperationClientFragment;
+use relay_transforms::ServerOperationHandoffMetadata;
 use relay_transforms::StreamDirective;
 use relay_transforms::TYPE_DISCRIMINATOR_DIRECTIVE_NAME;
 use relay_transforms::extract_connection_metadata_from_directive;
 use relay_transforms::extract_handle_field_directives;
 use relay_transforms::extract_values_from_handle_field_directive;
+use relay_transforms::fragment_prop_name;
 use relay_transforms::generate_abstract_type_refinement_key;
 use relay_transforms::get_normalization_fragment_filename;
 use relay_transforms::get_normalization_operation_name;
@@ -81,8 +91,12 @@ use relay_transforms::relay_resolvers::ResolverSchemaGenType;
 use relay_transforms::relay_resolvers::get_resolver_info;
 use relay_transforms::relay_resolvers::resolver_import_alias;
 use relay_transforms::remove_directive;
+use relay_transforms::rsc_fragment_prop_name;
+use relay_transforms::rsc_root_variable_name;
+use relay_transforms::rsc_seam_arguments;
+use relay_transforms::runs_at_exec_time;
+use relay_transforms::runs_at_exec_time_while_provider;
 use schema::Field;
-use schema::FieldID;
 use schema::SDLSchema;
 use schema::Schema;
 use schema::Type;
@@ -97,19 +111,20 @@ use crate::ast::ObjectEntry;
 use crate::ast::Primitive;
 use crate::ast::QueryID;
 use crate::ast::RequestParameters;
-use crate::ast::ResolverJSFunction;
 use crate::ast::ResolverModuleReference;
 use crate::constants::CODEGEN_CONSTANTS;
 use crate::object;
 
-lazy_static! {
-    pub static ref THROW_ON_FIELD_ERROR_DIRECTIVE_NAME: DirectiveName =
-        DirectiveName("throwOnFieldError".intern());
-    pub static ref EXEC_TIME_RESOLVERS: DirectiveName =
-        DirectiveName("exec_time_resolvers".intern());
-    static ref EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT: ArgumentName =
-        ArgumentName("enabledProvider".intern());
-    static ref FRAGMENT_KEY: StringKey = "fragment".intern();
+pub static THROW_ON_FIELD_ERROR_DIRECTIVE_NAME: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("throwOnFieldError".intern()));
+pub static EXEC_TIME_RESOLVERS: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("exec_time_resolvers".intern()));
+pub static EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT: LazyLock<ArgumentName> =
+    LazyLock::new(|| ArgumentName("enabledProvider".intern()));
+static FRAGMENT_KEY: LazyLock<StringKey> = LazyLock::new(|| "fragment".intern());
+
+fn rsc_field_name(definition_id: StringKey) -> StringKey {
+    format!("rsc${}", definition_id.lookup()).intern()
 }
 
 pub fn build_request_params_ast_key(
@@ -164,6 +179,7 @@ pub fn build_request(
         project_config,
         definition_source_location,
     );
+    let server_handoff = operation_builder.build_server_handoff(operation);
     let operation_primitive = Primitive::Key(operation_builder.build_operation(operation));
     let mut fragment_builder = CodegenBuilder::new(
         schema,
@@ -172,14 +188,22 @@ pub fn build_request(
         project_config,
         definition_source_location,
     );
-    let fragment = Primitive::Key(fragment_builder.build_fragment(fragment, true));
+    let fragment = Primitive::Key(fragment_builder.build_fragment(fragment, true, false));
 
-    ast_builder.intern(Ast::Object(object! {
+    let mut request = object! {
         fragment: fragment,
         kind: Primitive::String(CODEGEN_CONSTANTS.request),
         operation: operation_primitive,
         params: Primitive::Key(request_parameters),
-    }))
+    };
+    if let Some(server_handoff) = server_handoff {
+        request.push(ObjectEntry {
+            key: CODEGEN_CONSTANTS.server_handoff,
+            value: server_handoff,
+        });
+    }
+
+    ast_builder.intern(Ast::Object(request))
 }
 
 pub fn build_preloadable_request(
@@ -196,7 +220,8 @@ pub fn build_request_params(operation: &OperationDefinition) -> RequestParameter
     RequestParameters {
         name: operation.name.item.0,
         operation_kind: operation.kind,
-        id: &None,
+        id: None,
+        server_variables: None,
         text: None,
     }
 }
@@ -232,7 +257,11 @@ pub fn build_fragment(
         project_config,
         definition_source_location,
     );
-    builder.build_fragment(fragment, false)
+    builder.build_fragment(
+        fragment,
+        false,
+        fragment.directives.named(*SERVER_DIRECTIVE).is_some(),
+    )
 }
 
 pub fn build_resolvers_schema(
@@ -240,11 +269,13 @@ pub fn build_resolvers_schema(
     schema: &SDLSchema,
     project_config: &ProjectConfig,
 ) -> AstKey {
-    let artifact_path = &project_config
+    let artifact_path = project_config
         .resolvers_schema_module
         .as_ref()
         .unwrap()
-        .path;
+        .path
+        .as_ref()
+        .expect("build_resolvers_schema called without a resolversSchemaModule path");
 
     let mut map = vec![];
     for object in schema.get_objects() {
@@ -253,6 +284,7 @@ pub fn build_resolvers_schema(
             if let Some(Ok(ResolverInfo {
                 import_path,
                 import_name: Some(import_name),
+                resolver_type,
                 ..
             })) = get_resolver_info(schema, field, field.name.location)
             {
@@ -278,6 +310,7 @@ pub fn build_resolvers_schema(
                                 field.name.item,
                             )),
                         },
+                        resolver_type,
                     )),
                 });
             }
@@ -302,15 +335,23 @@ fn build_resolver_info(
     field: &Field,
     import_path: StringKey,
     import_name: ModuleImportName,
+    resolver_type: ResolverSchemaGenType,
 ) -> AstKey {
     ast_builder.intern(Ast::Object(object! {
-        resolver_function: Primitive::JSModuleDependency(JSModuleDependency {
-            path: project_config.js_module_import_identifier(
-                artifact_path,
-                &PathBuf::from(import_path.lookup()),
-            ),
-            import_name,
-        }),
+        resolver_function: match resolver_type {
+            ResolverSchemaGenType::PropertyLookup { property_name } => {
+                Primitive::PropertyAccessor(property_name.to_string())
+            }
+            ResolverSchemaGenType::ResolverModule => {
+                Primitive::JSModuleDependency(JSModuleDependency {
+                    path: project_config.js_module_import_identifier(
+                        artifact_path,
+                        &PathBuf::from(import_path.lookup()),
+                    ),
+                    import_name,
+                })
+            }
+        },
         root_fragment: match get_resolver_fragment_dependency_name(field) {
             Some(name) => {
                 let definition_name = WithLocation::new(
@@ -371,19 +412,46 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         self.ast_builder.intern(Ast::Array(array))
     }
 
+    fn build_internal_metadata_directives(&mut self, directives: &[Directive]) -> Vec<ObjectEntry> {
+        directives
+            .iter()
+            .filter_map(|directive| {
+                if directive.name.item == *INTERNAL_METADATA_DIRECTIVE {
+                    if directive.arguments.len() != 1 {
+                        panic!("@__metadata directive should have only one argument!");
+                    }
+
+                    let arg = &directive.arguments[0];
+                    let key = arg.name.item;
+                    let value = match &arg.value.item {
+                        Value::Constant(value) => self.build_constant_value(value),
+                        _ => {
+                            panic!("@__metadata directive expect only constant argument values.");
+                        }
+                    };
+
+                    Some(ObjectEntry { key: key.0, value })
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     fn use_exec_time_resolvers(&self, context: &ContextualMetadata) -> bool {
-        let feature_flags = &self.project_config.feature_flags;
-        feature_flags.enable_resolver_normalization_ast
-            || (feature_flags.enable_exec_time_resolvers_directive
-                && context.has_exec_time_resolvers_directive
-                && !context.has_exec_time_resolvers_enabled_provider)
+        runs_at_exec_time(
+            &self.project_config.feature_flags,
+            context.has_exec_time_resolvers_directive,
+            context.has_exec_time_resolvers_enabled_provider,
+        )
     }
 
     fn use_exec_and_read_time_resolvers(&self, context: &ContextualMetadata) -> bool {
-        let feature_flags = &self.project_config.feature_flags;
-        feature_flags.enable_exec_time_resolvers_directive
-            && context.has_exec_time_resolvers_directive
-            && context.has_exec_time_resolvers_enabled_provider
+        runs_at_exec_time_while_provider(
+            &self.project_config.feature_flags,
+            context.has_exec_time_resolvers_directive,
+            context.has_exec_time_resolvers_enabled_provider,
+        )
     }
 
     fn build_operation(&mut self, operation: &OperationDefinition) -> AstKey {
@@ -392,51 +460,79 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         // `exec_time_resolvers_enabled_provider` make the query use exec time resolvers, for a query with
         //  @exec_time_resolvers but without the exec time provider argument, exec time is enabled by default.
         // `use_experimental_provider` make the exec time query use the experimental exec time exeuctor in runtime
-        let (exec_time_resolvers_enabled_provider, use_experimental_provider) = if let Some(
-            directive,
-        ) =
-            operation.directives.named(*EXEC_TIME_RESOLVERS)
-        {
-            (directive
+        // `use_network_normalization_provider` make the query opt in to the executeWithNetwork coordinated
+        //  publish path at runtime. Used to explicitly route variable-gated S2C queries.
+        let (
+            exec_time_resolvers_enabled_provider,
+            use_experimental_provider,
+            use_network_normalization_provider,
+        ) = if let Some(directive) = operation.directives.named(*EXEC_TIME_RESOLVERS) {
+            let parse_provider_arg = |arg_name: ArgumentName| {
+                directive
                     .arguments
-                    .named(*EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT)
+                    .named(arg_name)
                     .map(|arg| match &arg.value.item {
                         Value::Constant(ConstantValue::String(cons)) => WithLocation {
                             item: *cons,
                             location: arg.value.location,
                         },
                         _ => panic!(
-                            "The enabled argument in exec_time_resolvers directive should be the string name of your provider file."
+                            "The {} argument in exec_time_resolvers directive should be the string name of your provider file.",
+                            arg_name.0.lookup()
                         ),
-                    }),
-                    directive
-                    .arguments
-                    .named(ArgumentName(intern!("useExperimentalProvider")))
-                    .map(|arg| match &arg.value.item {
-                        Value::Constant(ConstantValue::String(cons)) => WithLocation {
-                            item: *cons,
-                            location: arg.value.location,
-                        },
-                        _ => panic!(
-                            "The enabled argument in exec_time_resolvers directive should be the string name of your provider file."
-                        ),
-                    }),
-                )
+                    })
+            };
+            (
+                parse_provider_arg(*EXEC_TIME_RESOLVERS_ENABLED_ARGUMENT),
+                parse_provider_arg(ArgumentName(intern!("useExperimentalProvider"))),
+                parse_provider_arg(ArgumentName(intern!("useNetworkNormalizationProvider"))),
+            )
         } else {
-            (None, None)
+            (None, None, None)
         };
 
         let mut context = ContextualMetadata {
             has_client_edges: false,
+            // Seed from the operation-level marker stamped by
+            // `generate_resolver_operation_metadata`, which catches client-to-server
+            // edges reachable only through `@module` / `@no_inline` split operations
+            // that this per-operation traversal does not descend into. The
+            // `ClientEdgeMetadataDirective::ServerObject` arm below still sets this
+            // for edges inlined directly in the operation.
+            has_client_to_server_resolvers: ClientToServerResolverOperationMetadata::find(
+                &operation.directives,
+            )
+            .is_some(),
             has_exec_time_resolvers_directive,
             has_exec_time_resolvers_enabled_provider: exec_time_resolvers_enabled_provider
                 .is_some(),
+            has_server_to_client_resolvers: false,
             use_experimental_provider,
         };
         match operation.directives.named(*DIRECTIVE_SPLIT_OPERATION) {
             Some(_split_directive) => {
-                let metadata = Primitive::Key(self.object(vec![]));
+                // A resolver root fragment that reaches a server field cannot produce
+                // a value until the response is normalized. Only resolver root
+                // fragments are asked — the marker comes from
+                // `generate_relay_resolvers_root_fragment_split_operation`, so
+                // `@module` and other split operations are untouched.
+                //
+                // It goes in `metadata`, which `NormalizationSplitOperation` types as
+                // an open dictionary, so consuming it needs no runtime type change.
+                // A new top-level field would, and the `www` mirror of that type is
+                // RepoSync-generated from landed revisions only — which would make
+                // every consumer wait a landing cycle to read its own flag.
+                let mut metadata_entries = vec![];
+                if IsResolverRootFragmentSplitOperation::find(&operation.directives).is_some()
+                    && selections_reach_server_field(&operation.selections)
+                {
+                    metadata_entries.push(ObjectEntry {
+                        key: CODEGEN_CONSTANTS.has_server_field,
+                        value: Primitive::Bool(true),
+                    });
+                }
                 let selections = self.build_selections(&mut context, operation.selections.iter());
+                let metadata = Primitive::Key(self.object(metadata_entries));
                 let mut fields = object! {
                     kind: Primitive::String(CODEGEN_CONSTANTS.split_operation),
                     metadata: metadata,
@@ -504,6 +600,36 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                             }),
                         })
                     }
+                    if let Some(provider) = use_network_normalization_provider {
+                        let mut provider_path =
+                            PathBuf::from(provider.location.source_location().path());
+                        provider_path.pop();
+                        provider_path.push(PathBuf::from(provider.item.lookup()));
+                        let artifact_path = self
+                            .project_config
+                            .artifact_path_for_definition(self.definition_source_location);
+                        fields.push(ObjectEntry {
+                            key: "use_network_normalization_provider".intern(),
+                            value: Primitive::JSModuleDependency(JSModuleDependency {
+                                path: self
+                                    .project_config
+                                    .js_module_import_identifier(&artifact_path, &provider_path),
+                                import_name: ModuleImportName::Default(provider.item),
+                            }),
+                        })
+                    }
+                }
+                if context.has_client_to_server_resolvers {
+                    fields.push(ObjectEntry {
+                        key: "has_client_to_server_resolvers".intern(),
+                        value: Primitive::Bool(true),
+                    });
+                }
+                if context.has_server_to_client_resolvers {
+                    fields.push(ObjectEntry {
+                        key: "has_server_to_client_resolvers".intern(),
+                        value: Primitive::Bool(true),
+                    });
                 }
                 if let Some(client_abstract_types) =
                     self.maybe_build_client_abstract_types(operation)
@@ -551,6 +677,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         &mut self,
         fragment: &FragmentDefinition,
         skip_connection_metadata: bool,
+        emit_server_fragment_marker: bool,
     ) -> AstKey {
         let mut context = ContextualMetadata::default();
         if fragment.directives.named(*INLINE_DIRECTIVE_NAME).is_some() {
@@ -563,7 +690,12 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                     &fragment.variable_definitions,
                     &fragment.used_global_variables),
             kind: Primitive::String(CODEGEN_CONSTANTS.fragment_value),
-            metadata: self.build_fragment_metadata(context, fragment, skip_connection_metadata),
+            metadata: self.build_fragment_metadata(
+                context,
+                fragment,
+                skip_connection_metadata,
+                emit_server_fragment_marker,
+            ),
             name: Primitive::String(fragment.name.item.0),
             selections: selections,
             type_: Primitive::String(self.schema.get_type_name(fragment.type_condition)),
@@ -585,6 +717,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         context: ContextualMetadata,
         fragment: &FragmentDefinition,
         skip_connection_metadata: bool,
+        emit_server_fragment_marker: bool,
     ) -> Primitive {
         let connection_metadata = extract_connection_metadata_from_directive(&fragment.directives);
 
@@ -595,7 +728,15 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             unmask = relay_directive.unmask;
         };
 
-        let mut metadata = vec![];
+        let mut metadata = self.build_internal_metadata_directives(&fragment.directives);
+
+        if emit_server_fragment_marker {
+            metadata.push(ObjectEntry {
+                key: CODEGEN_CONSTANTS.server_fragment,
+                value: Primitive::Bool(true),
+            });
+        }
+
         if !skip_connection_metadata && let Some(connection_metadata) = &connection_metadata {
             metadata.push(self.build_connection_metadata(connection_metadata))
         }
@@ -709,6 +850,10 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 value: Primitive::Key(self.object(refetch_object)),
             })
         }
+
+        // sort metadata keys
+        metadata.sort_unstable_by_key(|entry| entry.key);
+
         if metadata.is_empty() {
             Primitive::SkippableNull
         } else {
@@ -793,7 +938,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         match selection {
             Selection::Condition(condition) => vec![self.build_condition(context, condition)],
             Selection::FragmentSpread(frag_spread) => {
-                vec![self.build_fragment_spread(frag_spread)]
+                self.build_fragment_spread_selections(frag_spread)
             }
             Selection::InlineFragment(inline_fragment) => {
                 let defer = inline_fragment.directives.named(
@@ -818,12 +963,6 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                     ModuleMetadata::find(&inline_fragment.directives)
                 {
                     self.build_module_import_selections(module_metadata, inline_fragment)
-                } else if inline_fragment
-                    .directives
-                    .named(*RELAY_ACTOR_CHANGE_DIRECTIVE_FOR_CODEGEN)
-                    .is_some()
-                {
-                    vec![self.build_actor_change(context, inline_fragment)]
                 } else if let Some(resolver_metadata) =
                     RelayResolverMetadata::find(&inline_fragment.directives)
                 {
@@ -834,6 +973,14 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                             )
                         }
                         CodegenVariant::Normalization => {
+                            // `inline_fragments` has already expanded the
+                            // resolver's `@rootFragment` spread into this inline
+                            // fragment, so these selections ARE the root
+                            // fragment's. That makes this the one place the
+                            // question can be answered without a `Program`,
+                            // which `CodegenBuilder` does not have.
+                            let root_fragment_reaches_server_field =
+                                selections_reach_server_field(&inline_fragment.selections);
                             let fragment_primitive =
                                 self.build_inline_fragment(context, inline_fragment);
 
@@ -841,6 +988,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                                 context,
                                 resolver_metadata,
                                 Some(fragment_primitive),
+                                root_fragment_reaches_server_field,
                             )]
                         }
                     }
@@ -894,7 +1042,9 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         let resolver_primitive = match self.variant {
             CodegenVariant::Reader => self.build_reader_relay_resolver(resolver_metadata, None),
             CodegenVariant::Normalization => {
-                self.build_normalization_relay_resolver(context, resolver_metadata, None)
+                // A scalar-backed resolver has no inline fragment and therefore
+                // no root fragment to reach a server field through.
+                self.build_normalization_relay_resolver(context, resolver_metadata, None, false)
             }
         };
         if let Some(required_metadata) = RequiredMetadataDirective::find(&field.directives) {
@@ -915,7 +1065,30 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         context: &mut ContextualMetadata,
         resolver_metadata: &RelayResolverMetadata,
         inline_fragment: Option<Primitive>,
+        root_fragment_reaches_server_field: bool,
     ) -> Primitive {
+        // Detect S2C resolvers: a client extension field on a server type whose
+        // `@rootFragment` reads server data, and so cannot run until the response
+        // has been normalized. Only relevant for exec-time resolver queries.
+        //
+        // The condition is the literal question, not a proxy for it. It used to
+        // ask whether the resolver had a root fragment at all, and then exclude
+        // `Query` parents except when `@returnFragment` was declared — which
+        // covered magic fragments only, and wrongly excluded a Query-rooted
+        // resolver whose root fragment reads server data without declaring one.
+        //
+        // The parent-type gate stays: a resolver on a client extension type can
+        // also read server data through its root fragment, but that is a
+        // different classification and does not take this path.
+        if !context.has_server_to_client_resolvers && context.has_exec_time_resolvers_directive {
+            let field = resolver_metadata.field(self.schema);
+            if let Some(parent_type) = field.parent_type
+                && !self.schema.is_extension_type(parent_type)
+                && root_fragment_reaches_server_field
+            {
+                context.has_server_to_client_resolvers = true;
+            }
+        }
         if self
             .project_config
             .resolvers_schema_module
@@ -954,8 +1127,17 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         exec_resolvers_only: bool,
     ) -> Primitive {
         let field_name = resolver_metadata.field_name(self.schema);
-        let field_arguments = &resolver_metadata.field_arguments;
-        let args = self.build_arguments(field_arguments);
+        // Include both field_arguments and fragment_arguments so the
+        // exec-time executor can see variable mappings (e.g.,
+        // include_friend → $my_flag) that would otherwise be lost since
+        // the normalization AST has no FragmentSpread to carry them.
+        let all_arguments: Vec<_> = resolver_metadata
+            .field_arguments
+            .iter()
+            .chain(resolver_metadata.fragment_arguments.iter())
+            .cloned()
+            .collect();
+        let args = self.build_arguments(&all_arguments);
         let is_output_type = resolver_metadata
             .output_type_info
             .normalization_ast_should_have_is_output_type_true();
@@ -981,6 +1163,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 },
                 None => ModuleImportName::Default(variable_name),
             },
+            resolver_metadata.resolver_type,
         );
         let mut obj = object! {
             name: Primitive::String(field_name),
@@ -992,7 +1175,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             storage_key: match args {
                 None => Primitive::SkippableNull,
                 Some(key) => {
-                    if is_static_storage_key_available(&resolver_metadata.field_arguments) {
+                    if is_static_storage_key_available(&all_arguments) {
                         Primitive::StorageKey(field_name, key)
                     } else {
                         Primitive::SkippableNull
@@ -1058,8 +1241,15 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         resolver_metadata: &RelayResolverMetadata,
     ) -> Primitive {
         let field_name = resolver_metadata.field_name(self.schema);
-        let field_arguments = &resolver_metadata.field_arguments;
-        let args = self.build_arguments(field_arguments);
+        // Include both field_arguments and fragment_arguments (see comment
+        // in build_normalization_relay_resolver_exec_and_read_time).
+        let all_arguments: Vec<_> = resolver_metadata
+            .field_arguments
+            .iter()
+            .chain(resolver_metadata.fragment_arguments.iter())
+            .cloned()
+            .collect();
+        let args = self.build_arguments(&all_arguments);
         let is_output_type = resolver_metadata
             .output_type_info
             .normalization_ast_should_have_is_output_type_true();
@@ -1086,7 +1276,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             storage_key: match args {
                 None => Primitive::SkippableNull,
                 Some(key) => {
-                    if is_static_storage_key_available(&resolver_metadata.field_arguments) {
+                    if is_static_storage_key_available(&all_arguments) {
                         Primitive::StorageKey(field_name, key)
                     } else {
                         Primitive::SkippableNull
@@ -1142,24 +1332,11 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         required_metadata: &RequiredMetadataDirective,
         primitive: Primitive,
     ) -> Primitive {
-        let mut obj = object! {
+        Primitive::Key(self.object(object! {
             kind: Primitive::String(CODEGEN_CONSTANTS.required_field),
             field: primitive,
             action: Primitive::String(required_metadata.action.into()),
-        };
-
-        if self
-            .project_config
-            .feature_flags
-            .legacy_include_path_in_required_reader_nodes
-            .is_enabled_for(self.definition_source_location.item)
-        {
-            obj.push(ObjectEntry {
-                key: CODEGEN_CONSTANTS.path,
-                value: Primitive::String(required_metadata.path),
-            });
-        }
-        Primitive::Key(self.object(obj))
+        }))
     }
 
     fn build_catch_node(
@@ -1384,6 +1561,11 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
     }
 
     fn build_fragment_spread(&mut self, frag_spread: &FragmentSpread) -> Primitive {
+        if self.variant == CodegenVariant::Normalization
+            && let Some(boundary) = ClientComponentBoundaryMetadata::find(&frag_spread.directives)
+        {
+            return self.build_client_component_fragment_spread(frag_spread, boundary);
+        }
         if let Some(no_inline_metadata) =
             NoInlineFragmentSpreadMetadata::find(&frag_spread.directives)
         {
@@ -1461,6 +1643,454 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         }
     }
 
+    fn build_fragment_spread_selections(&mut self, frag_spread: &FragmentSpread) -> Vec<Primitive> {
+        if let Some(seam) = RscSeamMetadata::find(&frag_spread.directives) {
+            // A client fragment's handoff normalization carries the value the
+            // Reader reads, not the root fragment's data.
+            if HandoffRscSeamMetadata::find(&frag_spread.directives).is_some() {
+                return vec![self.build_rsc_seam_reader(frag_spread, seam, Primitive::Null)];
+            }
+            return match self.variant {
+                CodegenVariant::Reader => {
+                    let reader = self.build_rsc_seam_reader(
+                        frag_spread,
+                        seam,
+                        Primitive::String(seam.alias),
+                    );
+                    vec![match seam.catch_to {
+                        Some(to) => self.build_catch_node(&CatchMetadataDirective { to }, reader),
+                        None => reader,
+                    }]
+                }
+                // The server normalizes the root fragment's data, and the
+                // `rsc` handle writes the field's value at the Reader's key.
+                CodegenVariant::Normalization => vec![
+                    self.build_rsc_seam_normalization(frag_spread, seam),
+                    self.build_rsc_handle(&rsc_seam_arguments(frag_spread, seam), seam),
+                ],
+            };
+        }
+        vec![self.build_fragment_spread(frag_spread)]
+    }
+
+    fn build_rsc_descriptors(&mut self, seams: &[RscSeamMetadata]) -> ObjectEntry {
+        let descriptors = seams
+            .iter()
+            .map(|seam| {
+                let fragment_prop_name = rsc_fragment_prop_name(seam.fragment_name);
+                let component_argument_names = Primitive::Key(
+                    self.array(
+                        seam.component_argument_names()
+                            .map(|name| Primitive::String(name.0))
+                            .collect(),
+                    ),
+                );
+                let normalization_fragment = self.build_graphql_artifact_dependency(
+                    WithLocation::new(seam.fragment_location, seam.normalization_operation.into()),
+                );
+                let reader_fragment = self.build_graphql_artifact_dependency(WithLocation::new(
+                    seam.fragment_location,
+                    seam.fragment_name.into(),
+                ));
+                Primitive::Key(self.object(object! {
+                    component_argument_names: component_argument_names,
+                    component_export_name: Primitive::String(seam.component_export_name),
+                    component_module_provider: self.build_rsc_component_module_provider(seam),
+                    definition_id: Primitive::String(seam.definition_id),
+                    fragment_prop_name: Primitive::String(fragment_prop_name),
+                    normalization_fragment: normalization_fragment,
+                    reader_fragment: reader_fragment,
+                    render_id: Primitive::String(self.rsc_render_id(seam)),
+                }))
+            })
+            .collect();
+        ObjectEntry {
+            key: CODEGEN_CONSTANTS.rsc,
+            value: Primitive::Key(self.array(descriptors)),
+        }
+    }
+
+    fn build_rsc_seam_normalization(
+        &mut self,
+        frag_spread: &FragmentSpread,
+        seam: &RscSeamMetadata,
+    ) -> Primitive {
+        let fragment = self.build_graphql_artifact_dependency(WithLocation::new(
+            seam.fragment_location,
+            seam.normalization_operation.into(),
+        ));
+        let args = self.build_rsc_fragment_arguments(frag_spread, seam);
+        let identity_args = self.build_public_rsc_seam_arguments(frag_spread, seam);
+        let mut fields = object! {
+            args: match args {
+                None => Primitive::SkippableNull,
+                Some(key) => Primitive::Key(key),
+            },
+            fragment: fragment,
+            kind: Primitive::String(CODEGEN_CONSTANTS.fragment_spread),
+        };
+        fields.push(ObjectEntry {
+            key: CODEGEN_CONSTANTS.rsc_identity_args,
+            // The runtime uses this key's presence to reject stale compiler metadata.
+            value: identity_args.map_or(Primitive::Null, Primitive::Key),
+        });
+        fields.push(ObjectEntry {
+            key: CODEGEN_CONSTANTS.rsc_render_id,
+            value: Primitive::String(self.rsc_render_id(seam)),
+        });
+        Primitive::Key(self.object(fields))
+    }
+
+    /// `handleArgs` also carries the field's response key, which a field
+    /// error the handler writes reports as its path.
+    fn build_rsc_handle(&mut self, arguments: &[Argument], seam: &RscSeamMetadata) -> Primitive {
+        let client_id_field_name = self.schema.field(self.schema.clientid_field()).name.item;
+        let public_arguments: Vec<&Argument> = arguments
+            .iter()
+            .filter(|argument| seam.is_public_argument(argument.name.item))
+            .collect();
+        let identity_arguments = self.build_arguments_from_refs(public_arguments.clone());
+        let response_key = Argument {
+            name: WithLocation::generated(ArgumentName("__responseKey".intern())),
+            value: WithLocation::generated(Value::Constant(ConstantValue::String(seam.alias))),
+        };
+        let mut handler_arguments: Vec<_> = arguments.iter().chain([&response_key]).collect();
+        handler_arguments.sort_unstable_by_key(|argument| argument.name.item);
+        // Explicit nulls and null defaults are kept: the root fragment and the
+        // component get every argument they declare.
+        let handler_arguments = handler_arguments
+            .into_iter()
+            .filter_map(|argument| match &argument.value.item {
+                Value::Constant(ConstantValue::Null()) => {
+                    Some(Primitive::Key(self.object(object! {
+                        kind: Primitive::String(CODEGEN_CONSTANTS.literal),
+                        name: Primitive::String(argument.name.item.0),
+                        value: Primitive::Null,
+                    })))
+                }
+                value => self
+                    .build_argument(argument.name.item.0, value)
+                    .map(Primitive::Key),
+            })
+            .collect();
+        let handler_arguments = Some(self.array(handler_arguments));
+        let filters = if public_arguments.is_empty() {
+            Primitive::SkippableNull
+        } else {
+            Primitive::Key(
+                self.array(
+                    public_arguments
+                        .iter()
+                        .map(|argument| Primitive::String(argument.name.item.0))
+                        .collect(),
+                ),
+            )
+        };
+        let source_field = Primitive::Key(self.object(object! {
+            alias: Primitive::SkippableNull,
+            args: identity_arguments.map_or(Primitive::SkippableNull, Primitive::Key),
+            kind: Primitive::String(CODEGEN_CONSTANTS.scalar_field),
+            name: Primitive::String(client_id_field_name),
+            storage_key: Primitive::SkippableNull,
+        }));
+        let mut handle_object = object! {
+            alias: Primitive::SkippableNull,
+            args: identity_arguments.map_or(Primitive::SkippableNull, Primitive::Key),
+            filters: filters,
+            handle: Primitive::String("rsc".intern()),
+            key: Primitive::String(seam.definition_id),
+            kind: Primitive::String(CODEGEN_CONSTANTS.scalar_handle),
+            name: Primitive::String(client_id_field_name),
+        };
+        // `handleArgs` is optional but not nullable in the runtime's
+        // NormalizationHandle type, so a handle without arguments omits it.
+        if let Some(handler_arguments) = handler_arguments {
+            handle_object.push(ObjectEntry {
+                key: CODEGEN_CONSTANTS.handle_args,
+                value: Primitive::Key(handler_arguments),
+            });
+        }
+        let handle_field = Primitive::Key(self.object(handle_object));
+        let selections = Primitive::Key(self.array(vec![source_field, handle_field]));
+        Primitive::Key(self.object(object! {
+            kind: Primitive::String(CODEGEN_CONSTANTS.client_extension),
+            selections: selections,
+        }))
+    }
+
+    fn build_rsc_seam_reader(
+        &mut self,
+        frag_spread: &FragmentSpread,
+        seam: &RscSeamMetadata,
+        alias: Primitive,
+    ) -> Primitive {
+        let arguments = self.build_public_rsc_seam_arguments(frag_spread, seam);
+        Primitive::Key(self.object(object! {
+            alias: alias,
+            args: arguments.map_or(Primitive::SkippableNull, Primitive::Key),
+            kind: Primitive::String(CODEGEN_CONSTANTS.scalar_field),
+            name: Primitive::String(rsc_field_name(seam.definition_id)),
+            storage_key: Primitive::SkippableNull,
+        }))
+    }
+
+    fn build_rsc_fragment_arguments(
+        &mut self,
+        frag_spread: &FragmentSpread,
+        seam: &RscSeamMetadata,
+    ) -> Option<AstKey> {
+        // Named as the root fragment's split operation declares them.
+        let arguments: Vec<_> = rsc_seam_arguments(frag_spread, seam)
+            .into_iter()
+            .filter(|argument| !seam.is_component_argument(argument.name.item))
+            .map(|mut argument| {
+                argument.name.item = ArgumentName(rsc_root_variable_name(
+                    seam.fragment_name,
+                    argument.name.item.0,
+                ));
+                argument
+            })
+            .collect();
+        self.build_arguments(&arguments)
+    }
+
+    fn build_public_rsc_seam_arguments(
+        &mut self,
+        frag_spread: &FragmentSpread,
+        seam: &RscSeamMetadata,
+    ) -> Option<AstKey> {
+        let arguments: Vec<_> = rsc_seam_arguments(frag_spread, seam)
+            .into_iter()
+            .filter(|argument| seam.is_public_argument(argument.name.item))
+            .collect();
+        self.build_arguments(&arguments)
+    }
+
+    fn build_rsc_component_module_provider(&self, seam: &RscSeamMetadata) -> Primitive {
+        let dynamic_module_provider = self
+            .project_config
+            .effective_module_import_config()
+            .dynamic_module_provider
+            .expect("validated Relay RSC metadata requires a dynamic module provider");
+        let module = self.project_config.js_module_import_identifier(
+            &self
+                .project_config
+                .artifact_path_for_definition(self.definition_source_location),
+            &PathBuf::from(seam.component_module_name.lookup()),
+        );
+        Primitive::DynamicImport {
+            provider: dynamic_module_provider,
+            module,
+        }
+    }
+
+    fn rsc_render_id(&self, seam: &RscSeamMetadata) -> StringKey {
+        let fragment_name = seam.fragment_name.0.lookup();
+        let component_module = self.canonical_rsc_component_module_identity(seam);
+        let component_export_name = seam.component_export_name.lookup();
+        format!(
+            "rsc-render:v2:{}:{}:{}:{}:{}:{}",
+            fragment_name.len(),
+            fragment_name,
+            component_module.len(),
+            component_module,
+            component_export_name.len(),
+            component_export_name,
+        )
+        .intern()
+    }
+
+    fn canonical_rsc_component_module_identity(&self, seam: &RscSeamMetadata) -> String {
+        let module_name = seam.component_module_name.lookup();
+        if matches!(self.project_config.js_module_format, JsModuleFormat::Haste) {
+            return self
+                .project_config
+                .js_module_import_identifier(
+                    &self
+                        .project_config
+                        .artifact_path_for_definition(self.definition_source_location),
+                    &PathBuf::from(module_name),
+                )
+                .lookup()
+                .to_owned();
+        }
+        let mut module_path = normalize_path(Path::new(module_name));
+        if module_path.extension().is_some_and(|extension| {
+            matches!(extension.to_str(), Some("js" | "jsx" | "ts" | "tsx"))
+        }) {
+            module_path.set_extension("");
+        }
+        module_path.to_string_lossy().replace(MAIN_SEPARATOR, "/")
+    }
+
+    fn build_client_component_fragment_spread(
+        &mut self,
+        frag_spread: &FragmentSpread,
+        boundary: &ClientComponentBoundaryMetadata,
+    ) -> Primitive {
+        let fragment = self.build_graphql_artifact_dependency(WithLocation::new(
+            boundary.fragment_location,
+            boundary.normalization_operation.into(),
+        ));
+        let kind = Primitive::String(CODEGEN_CONSTANTS.fragment_spread);
+
+        Primitive::Key(match self.build_arguments(&frag_spread.arguments) {
+            None => self.object(object! {
+                fragment: fragment,
+                kind: kind,
+            }),
+            Some(args) => self.object(object! {
+                args: Primitive::Key(args),
+                fragment: fragment,
+                kind: kind,
+            }),
+        })
+    }
+
+    /// Builds a server query's `serverHandoff`: `clientFragments` lists each
+    /// client fragment it hands off, with its Reader fragment, its
+    /// `$normalization` split operation and the operation variables it reads,
+    /// and `rsc` lists the Relay RSC Resolver fields it selects. A client
+    /// fragment with provider-backed `@module` branches also gets
+    /// `moduleProviders`, the exports of its generated providers module.
+    fn build_server_handoff(&mut self, operation: &OperationDefinition) -> Option<Primitive> {
+        let handoff = ServerOperationHandoffMetadata::find(&operation.directives)?;
+        let client_fragments = handoff
+            .client_fragments
+            .iter()
+            .map(|client_fragment| {
+                let normalization = self.build_graphql_artifact_dependency(WithLocation::new(
+                    client_fragment.fragment_location,
+                    client_fragment.client_normalization_operation.into(),
+                ));
+                let fragment = self.build_graphql_artifact_dependency(WithLocation::new(
+                    client_fragment.fragment_location,
+                    client_fragment.fragment.into(),
+                ));
+                let mut fields = object! {
+                    normalization: normalization,
+                    fragment: fragment,
+                };
+                if !client_fragment.module_providers.is_empty() {
+                    fields.push(ObjectEntry {
+                        key: CODEGEN_CONSTANTS.module_providers,
+                        value: self.build_module_providers_dependency(client_fragment),
+                    });
+                }
+                if !client_fragment.root_variables.is_empty() {
+                    let root_variables = client_fragment
+                        .root_variables
+                        .iter()
+                        .map(|name| Primitive::String(name.0))
+                        .collect();
+                    fields.push(ObjectEntry {
+                        key: CODEGEN_CONSTANTS.root_variables,
+                        value: Primitive::Key(self.array(root_variables)),
+                    });
+                }
+                Primitive::Key(self.object(fields))
+            })
+            .collect();
+        let client_fragments = Primitive::Key(self.array(client_fragments));
+
+        let mut fields = object! {
+            client_fragments: client_fragments,
+        };
+        if !handoff.rsc_seams.is_empty() {
+            fields.push(self.build_rsc_descriptors(&handoff.rsc_seams));
+        }
+        Some(Primitive::Key(self.object(fields)))
+    }
+
+    /// The exports of the generated `'use client'` module with the providers
+    /// of a client fragment's provider-backed `@module` branches (see
+    /// `generate_module_providers`), by `ModuleProviderBranch::provider_key`.
+    fn build_module_providers_dependency(
+        &mut self,
+        client_fragment: &ServerOperationClientFragment,
+    ) -> Primitive {
+        let name = client_fragment.fragment.0;
+        let path = self.project_config.js_module_import_identifier(
+            &self
+                .project_config
+                .artifact_path_for_definition(self.definition_source_location),
+            &self.project_config.path_for_language_specific_artifact(
+                client_fragment.fragment_location.source_location(),
+                format!("{name}$moduleProviders.client"),
+            ),
+        );
+        let entries = client_fragment
+            .module_providers
+            .iter()
+            .flat_map(|branch| ["component", "operation"].map(|kind| (kind, branch)))
+            .map(|(kind, branch)| {
+                let export = branch.export_name(kind).intern();
+                ObjectEntry {
+                    key: branch.provider_key(kind).intern(),
+                    value: Primitive::JSModuleDependency(JSModuleDependency {
+                        path,
+                        import_name: ModuleImportName::Named {
+                            name: export,
+                            import_as: Some(format!("{name}$moduleProviders${export}").intern()),
+                        },
+                    }),
+                }
+            })
+            .collect();
+        Primitive::Key(self.object(entries))
+    }
+
+    fn build_graphql_artifact_dependency(
+        &self,
+        definition_name: WithLocation<ExecutableDefinitionName>,
+    ) -> Primitive {
+        let path = self.project_config.js_module_import_identifier(
+            &self
+                .project_config
+                .artifact_path_for_definition(self.definition_source_location),
+            &self.project_config.create_path_for_artifact(
+                definition_name.location.source_location(),
+                definition_name.item.to_string(),
+            ),
+        );
+        Primitive::GraphQLModuleDependency(GraphQLModuleDependency::Path {
+            path,
+            name: definition_name.item,
+        })
+    }
+
+    /// Where a resolver's function is imported from, and the name the generated
+    /// artifact binds it to — i.e. both halves of the emitted
+    /// `require('<path>').<name>`.
+    ///
+    /// `path` comes from the metadata's own `import_path`. The binding name comes
+    /// from `generate_local_resolver_name`, which builds it from the field's
+    /// parent type and field name. Both are read off the `RelayResolverMetadata`
+    /// passed in, so two artifacts given the same metadata always emit the same
+    /// import and the same binding.
+    fn resolver_js_module_dependency(
+        &self,
+        relay_resolver_metadata: &RelayResolverMetadata,
+    ) -> JSModuleDependency {
+        let import_path = self.project_config.js_module_import_identifier(
+            &self
+                .project_config
+                .artifact_path_for_definition(self.definition_source_location),
+            &PathBuf::from(relay_resolver_metadata.import_path.lookup()),
+        );
+        let variable_name = relay_resolver_metadata.generate_local_resolver_name(self.schema);
+        JSModuleDependency {
+            path: import_path,
+            import_name: match relay_resolver_metadata.import_name {
+                Some(name) => ModuleImportName::Named {
+                    name,
+                    import_as: Some(variable_name),
+                },
+                None => ModuleImportName::Default(variable_name),
+            },
+        }
+    }
+
     fn build_client_edge_model_resolvers(
         &mut self,
         model_resolvers: &[ClientEdgeModelResolver],
@@ -1468,47 +2098,31 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
     ) -> Vec<ObjectEntry> {
         model_resolvers
             .iter()
-            .map(|model_resolver| {
-                let type_name = model_resolver.type_name.item.0;
-                ObjectEntry {
-                    key: type_name,
-                    value: match self.variant {
-                        CodegenVariant::Reader => self.build_reader_client_edge_model_resolver(
-                            &model_resolver.model_field_id,
-                            &model_resolver.type_name,
-                            &model_resolver.resolver_info,
+            .map(|model_resolver| ObjectEntry {
+                key: model_resolver.type_name.item.0,
+                value: match self.variant {
+                    CodegenVariant::Reader => self.build_reader_client_edge_model_resolver(
+                        model_resolver,
+                        relay_resolver_metadata,
+                    ),
+                    CodegenVariant::Normalization => self
+                        .build_normalization_client_edge_model_resolver(
+                            model_resolver,
                             relay_resolver_metadata,
                         ),
-                        CodegenVariant::Normalization => self
-                            .build_normalization_client_edge_model_resolver(
-                                model_resolver.type_name,
-                                relay_resolver_metadata,
-                            ),
-                    },
-                }
+                },
             })
             .collect()
     }
 
     fn build_normalization_client_edge_model_resolver(
         &mut self,
-        type_name: WithLocation<ObjectName>,
-        relay_resolver_metadata: &RelayResolverMetadata,
+        model_resolver: &ClientEdgeModelResolver,
+        backing_resolver_metadata: &RelayResolverMetadata,
     ) -> Primitive {
-        let import_path = self.project_config.js_module_import_identifier(
-            &self
-                .project_config
-                .artifact_path_for_definition(self.definition_source_location),
-            &PathBuf::from(type_name.location.source_location().path()),
-        );
-        let variable_name = relay_resolver_metadata.generate_local_resolver_name(self.schema);
-        let resolver_module = JSModuleDependency {
-            path: import_path,
-            import_name: ModuleImportName::Named {
-                name: type_name.item.0,
-                import_as: Some(variable_name),
-            },
-        };
+        let model_resolver_metadata =
+            client_edge_model_resolver_metadata(model_resolver, backing_resolver_metadata);
+        let resolver_module = self.resolver_js_module_dependency(&model_resolver_metadata);
 
         let object_props = object! {
             resolver_module: Primitive::JSModuleDependency(resolver_module),
@@ -1519,34 +2133,15 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
 
     fn build_reader_client_edge_model_resolver(
         &mut self,
-        model_field_id: &FieldID,
-        type_name: &WithLocation<ObjectName>,
-        resolver_info: &ResolverInfo,
+        model_resolver: &ClientEdgeModelResolver,
         backing_resolver_metadata: &RelayResolverMetadata,
     ) -> Primitive {
-        let fragment_name = resolver_info.fragment_name.unwrap();
-
-        let path = format!(
-            "{}.{}",
-            backing_resolver_metadata.field_path, *RELAY_RESOLVER_MODEL_INSTANCE_FIELD
-        )
-        .intern();
-
-        let model_resolver_metadata = RelayResolverMetadata {
-            field_id: *model_field_id,
-            import_path: resolver_info.import_path,
-            import_name: Some(type_name.item.0),
-            field_alias: None,
-            field_path: path,
-            field_arguments: vec![], // The model resolver field does not take GraphQL arguments.
-            live: resolver_info.live,
-            output_type_info: ResolverOutputTypeInfo::ScalarField,
-            fragment_data_injection_mode: resolver_info
-                .fragment_data_injection_mode
-                .map(|mode| (WithLocation::new(type_name.location, fragment_name), mode)),
-            type_confirmed: resolver_info.type_confirmed,
-            resolver_type: resolver_info.resolver_type,
-        };
+        let model_resolver_metadata =
+            client_edge_model_resolver_metadata(model_resolver, backing_resolver_metadata);
+        let fragment_name = model_resolver
+            .resolver_info
+            .fragment_name
+            .expect(MODEL_RESOLVER_FRAGMENT_EXPECTATION);
         let fragment_primitive = Primitive::Key(self.object(object! {
             args: Primitive::SkippableNull,
             kind: Primitive::String(CODEGEN_CONSTANTS.fragment_spread),
@@ -1567,7 +2162,23 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         if field.arguments.is_empty() {
             Primitive::SkippableNull
         } else {
-            self.build_arguments(&relay_resolver_metadata.field_arguments)
+            // For shadow resolvers (magic fragments), the consumer's field arguments that
+            // match the root fragment's @argumentDefinitions (e.g. `ids`) are partitioned
+            // into fragment_arguments to parameterize the root-fragment spread. Those same
+            // values must also reach the resolver function at read time, so include both
+            // buckets — mirroring the normalization path. Non-shadow resolvers continue to
+            // receive field_arguments only.
+            let read_time_arguments: Vec<&Argument> =
+                if relay_resolver_metadata.return_fragment.is_some() {
+                    relay_resolver_metadata
+                        .field_arguments
+                        .iter()
+                        .chain(relay_resolver_metadata.fragment_arguments.iter())
+                        .collect()
+                } else {
+                    relay_resolver_metadata.field_arguments.iter().collect()
+                };
+            self.build_arguments_from_refs(read_time_arguments)
                 .map_or_else(
                     || {
                         // Passing an empty array here, rather than `null`, allows the runtime
@@ -1597,26 +2208,9 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             CODEGEN_CONSTANTS.relay_resolver
         };
 
-        let import_path = self.project_config.js_module_import_identifier(
-            &self
-                .project_config
-                .artifact_path_for_definition(self.definition_source_location),
-            &PathBuf::from(relay_resolver_metadata.import_path.lookup()),
-        );
-
         let args = self.build_reader_relay_resolver_args(relay_resolver_metadata);
 
-        let variable_name = relay_resolver_metadata.generate_local_resolver_name(self.schema);
-        let resolver_js_module = JSModuleDependency {
-            path: import_path,
-            import_name: match relay_resolver_metadata.import_name {
-                Some(name) => ModuleImportName::Named {
-                    name,
-                    import_as: Some(variable_name),
-                },
-                None => ModuleImportName::Default(variable_name),
-            },
-        };
+        let resolver_js_module = self.resolver_js_module_dependency(relay_resolver_metadata);
 
         let resolver_module = if let Some((fragment_name, injection_mode)) =
             relay_resolver_metadata.fragment_data_injection_mode
@@ -1633,10 +2227,10 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
 
             let resolver_fn = match relay_resolver_metadata.resolver_type {
                 ResolverSchemaGenType::ResolverModule => {
-                    ResolverJSFunction::Module(resolver_js_module)
+                    Box::new(Primitive::JSModuleDependency(resolver_js_module))
                 }
                 ResolverSchemaGenType::PropertyLookup { property_name } => {
-                    ResolverJSFunction::PropertyLookup(property_name.to_string())
+                    Box::new(Primitive::PropertyAccessor(property_name.to_string()))
                 }
             };
 
@@ -1694,7 +2288,89 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 Primitive::String(self.schema.get_type_name(normalization_info.inner_type))
             };
 
-            let normalization_info = if normalization_info.weak_object_instance_field.is_some() {
+            // A shadow (`@returnFragment`) resolver returning a non-Node SERVER
+            // VALUE type is read INLINE IN PLACE off the transplanted
+            // `client:<parentid>:<field>` record. It takes the same
+            // inline reader branch as `OutputType`/`WeakModel` (no
+            // `ensureClientRecord`, no refetch) but must NOT carry a
+            // `normalizationNode`: the value is already normalized once by the
+            // transplant, so a second normalization would double-store it. We emit
+            // a dedicated `ServerWeak` kind WITHOUT a `normalizationNode`;
+            // `LiveResolverCache._setResolverValue` skips re-normalization for it,
+            // and the reader sources `storeID` from the resolver-returned `__id`.
+            // This read-in-place classification is the single source of truth in
+            // `relay_schema::definitions::is_server_weak_shadow_return`, shared
+            // with `field_transform` (which routed it to this `Composite` arm),
+            // the nested-objects pass (which skips its normalization operation),
+            // and `relay-typegen` (which emits a `{__typename, __id}` identity
+            // return type rather than a dangling `$normalization` import). A
+            // `@weak` model is a client-extension type, so the helper returns
+            // `false` for it and the `weak_object_instance_field` branch below
+            // still handles weak returns.
+            let is_server_weak = relay_schema::definitions::is_server_weak_shadow_return(
+                self.schema,
+                normalization_info.inner_type,
+                self.project_config.schema_config.node_interface_id_field,
+                relay_resolver_metadata.return_fragment.is_some(),
+            );
+
+            // An INTERFACE/UNION shadow return with inline (weak/value)
+            // implementors. The abstract type has no object id, so each
+            // implementor's kind is emitted per `__typename` in an `inlineKinds`
+            // map (`WeakModel` for an `@weak` member, `ServerWeak` for a non-Node
+            // server-value member) and the runtime dispatches per concrete
+            // `__typename` at read time. Like the concrete weak/value arms it
+            // carries NO `normalizationNode` (no abstract normalization operation
+            // exists), so it never falls into the `OutputType` branch below (which
+            // would emit a dangling `$normalization` import). `concrete_type` is
+            // `null` (abstract). Every abstract inline return — pure-weak,
+            // pure-value, AND mixed — takes this one first-class `AbstractInline`
+            // shape, so the concrete `WeakModel`/`ServerWeak` arms below stay
+            // untouched (the concrete `@weak` path stores its model as-is, no
+            // per-`__typename` unwrap overload).
+            let abstract_inline_kinds = if relay_resolver_metadata.return_fragment.is_some()
+                && normalization_info.inner_type.is_abstract_type()
+            {
+                relay_schema::definitions::abstract_shadow_return_inline_kinds_by_typename(
+                    self.schema,
+                    normalization_info.inner_type,
+                    self.project_config.schema_config.node_interface_id_field,
+                )
+            } else {
+                None
+            };
+
+            let normalization_info = if let Some(kinds_by_typename) = abstract_inline_kinds {
+                let inline_kind_entries: Vec<ObjectEntry> = kinds_by_typename
+                    .iter()
+                    .map(|(type_name, kind)| {
+                        let kind_constant = match kind {
+                            relay_schema::definitions::AbstractInlineKind::WeakModel => {
+                                CODEGEN_CONSTANTS.weak_model
+                            }
+                            relay_schema::definitions::AbstractInlineKind::ServerWeak => {
+                                CODEGEN_CONSTANTS.server_weak
+                            }
+                        };
+                        ObjectEntry {
+                            key: *type_name,
+                            value: Primitive::String(kind_constant),
+                        }
+                    })
+                    .collect();
+                object! {
+                    kind: Primitive::String(CODEGEN_CONSTANTS.abstract_inline),
+                    concrete_type: concrete_type,
+                    plural: Primitive::Bool(normalization_info.plural),
+                    inline_kinds: Primitive::Key(self.object(inline_kind_entries)),
+                }
+            } else if is_server_weak {
+                object! {
+                    kind: Primitive::String(CODEGEN_CONSTANTS.server_weak),
+                    concrete_type: concrete_type,
+                    plural: Primitive::Bool(normalization_info.plural),
+                }
+            } else if normalization_info.weak_object_instance_field.is_some() {
                 object! {
                     kind: Primitive::String(CODEGEN_CONSTANTS.weak_model),
                     concrete_type: concrete_type,
@@ -1859,8 +2535,8 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
 
     // This function creates a node that is the UNION of the nodes that would be created for read time resolvers
     // and for exec time resolvers (so runtime has ALL the information it needs to run for both resolver modes.)
-    // Surprisingly, this function can stay exactly the same as build_client_edge_with_enabled_resolver_normalization_ast
-    // (the function for exec time resolver nodes).
+    // For C2C (client-to-client) edges, we emit ClientEdgeToClientObject with model resolvers.
+    // For C2S (client-to-server) edges, we emit ClientEdgeToServerObject with the operation reference.
     fn build_client_edge_exec_and_read_time(
         &mut self,
         context: &mut ContextualMetadata,
@@ -1876,7 +2552,9 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         }
         let backing_field = backing_field_primitives.into_iter().next().unwrap();
 
-        let client_edge_model_resolvers = match &client_edge_metadata.metadata_directive {
+        let selections_item = self.build_linked_field(context, client_edge_metadata.linked_field);
+
+        match &client_edge_metadata.metadata_directive {
             ClientEdgeMetadataDirective::ClientObject {
                 model_resolvers, ..
             } => {
@@ -1890,7 +2568,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                         client_edge_metadata.backing_field
                     ),
                 };
-                field_directives.and_then(|field_directives| {
+                let client_edge_model_resolvers = field_directives.and_then(|field_directives| {
                     let resolver_metadata = RelayResolverMetadata::find(field_directives).unwrap();
                     let is_weak_resolver = matches!(
                         resolver_metadata.output_type_info,
@@ -1906,27 +2584,36 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                     } else {
                         Some(Primitive::Key(self.object(model_resolver_primitives)))
                     }
-                })
+                });
+
+                let obj = match client_edge_model_resolvers {
+                    Some(model_resolvers) => object! {
+                        kind: Primitive::String(CODEGEN_CONSTANTS.client_edge_to_client_object),
+                        client_edge_model_resolvers: model_resolvers,
+                        client_edge_backing_field_key: backing_field,
+                        client_edge_selections_key: selections_item,
+                    },
+                    None => object! {
+                        kind: Primitive::String(CODEGEN_CONSTANTS.client_edge_to_client_object),
+                        client_edge_backing_field_key: backing_field,
+                        client_edge_selections_key: selections_item,
+                    },
+                };
+                Primitive::Key(self.object(obj))
             }
-            ClientEdgeMetadataDirective::ServerObject { .. } => None,
-        };
-
-        let selections_item = self.build_linked_field(context, client_edge_metadata.linked_field);
-
-        let obj = match client_edge_model_resolvers {
-            Some(model_resolvers) => object! {
-                kind: Primitive::String(CODEGEN_CONSTANTS.client_edge_to_client_object),
-                client_edge_model_resolvers: model_resolvers,
-                client_edge_backing_field_key: backing_field,
-                client_edge_selections_key: selections_item,
-            },
-            None => object! {
-                kind: Primitive::String(CODEGEN_CONSTANTS.client_edge_to_client_object),
-                client_edge_backing_field_key: backing_field,
-                client_edge_selections_key: selections_item,
-            },
-        };
-        Primitive::Key(self.object(obj))
+            ClientEdgeMetadataDirective::ServerObject { query_name, .. } => {
+                // C2S (client-to-server) edges need to emit ClientEdgeToServerObject
+                // with the operation reference so the executor can trigger the waterfall fetch.
+                context.has_client_to_server_resolvers = true;
+                let obj = object! {
+                    kind: Primitive::String(CODEGEN_CONSTANTS.client_edge_to_server_object),
+                    operation: Primitive::GraphQLModuleDependency(GraphQLModuleDependency::Name(ExecutableDefinitionName::OperationDefinitionName(*query_name))),
+                    client_edge_backing_field_key: backing_field,
+                    client_edge_selections_key: selections_item,
+                };
+                Primitive::Key(self.object(obj))
+            }
+        }
     }
 
     fn build_normalization_client_edge(
@@ -1959,10 +2646,9 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 client_edge_selections_key: selections_item,
             }))
         } else {
-            // If a Client Edge models an edge to the server, its generated
-            // query's normalization AST will take care of
-            // normalization/retention of selections hanging off the edge. So,
-            // we just need to include the backing field.
+            // For read-time C2S edges, the waterfall query is handled by the
+            // OperationExecutor using the reader AST's ClientEdgeToServerObject node.
+            // The normalization AST only needs the backing resolver field.
             backing_field
         }
     }
@@ -2024,7 +2710,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                  }))
              }
 
-             ClientEdgeMetadataDirective::ClientObject { type_name, model_resolvers, .. } => {
+             ClientEdgeMetadataDirective::ClientObject { type_name, model_resolvers, server_object_operations, .. } => {
                  if self.project_config.feature_flags.disable_resolver_reader_ast {
                      selections_item
                  } else {
@@ -2056,18 +2742,51 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                          });
                          let client_edge_model_resolvers = if let Some(model_resolver_field) = model_resolver_field {
                              Primitive::Key(model_resolver_field)
+                         } else if type_name.is_none() {
+                             // Abstract edge (`concreteType: null`): the concrete
+                             // type is only known at read time from the resolver's
+                             // returned `__typename`. Emit an empty (non-null)
+                             // dispatch map so the runtime takes the `modelResolvers
+                             // != null` path -- a returned server `__typename` is
+                             // absent from the map and reads off the raw store id
+                             // (the transplanted record), while a client
+                             // `__typename` would route to its model resolver. A
+                             // `null` map would instead send the read down the
+                             // concrete-client-object path (`ensureClientRecord`),
+                             // which mis-namespaces a server pointer.
+                             Primitive::Key(self.object(vec![]))
                          } else {
+                             // Concrete client object edge (`concreteType` set):
+                             // `ensureClientRecord(id, concreteType)` is correct.
                              Primitive::Null
+                         };
+                         let server_op = if server_object_operations.is_empty() {
+                             Primitive::Null
+                         } else {
+                             let entries: Vec<ObjectEntry> = server_object_operations
+                                 .iter()
+                                 .map(|op| ObjectEntry {
+                                     key: op.type_name.0,
+                                     value: Primitive::GraphQLModuleDependency(
+                                         GraphQLModuleDependency::Name(
+                                             ExecutableDefinitionName::OperationDefinitionName(op.query_name),
+                                         ),
+                                     ),
+                                 })
+                                 .collect();
+                             Primitive::Key(self.object(entries))
                          };
                          Primitive::Key(self.object(object! {
                              kind: Primitive::String(CODEGEN_CONSTANTS.client_edge_to_client_object),
                              concrete_type: concrete_type,
                              client_edge_model_resolvers: client_edge_model_resolvers,
+                             server_object_operations: server_op,
                              client_edge_backing_field_key: backing_field,
                              client_edge_selections_key: selections_item,
                          }))
                  }
              }
+
          };
 
         if let Some(required_metadata) = required_metadata {
@@ -2319,7 +3038,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             ));
         }
 
-        var_defs.sort_unstable_by(|(name_a, _), (name_b, _)| name_a.cmp(name_b));
+        var_defs.sort_unstable_by_key(|(name_a, _)| *name_a);
         let mut sorted_var_defs = Vec::with_capacity(var_defs.len());
 
         for (_, var_def) in var_defs {
@@ -2330,7 +3049,10 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
     }
 
     fn build_arguments(&mut self, arguments: &[Argument]) -> Option<AstKey> {
-        let mut sorted_args: Vec<&Argument> = arguments.iter().collect();
+        self.build_arguments_from_refs(arguments.iter().collect())
+    }
+
+    fn build_arguments_from_refs(&mut self, mut sorted_args: Vec<&Argument>) -> Option<AstKey> {
         sorted_args.sort_unstable_by_key(|arg| arg.name.item);
 
         let args = sorted_args
@@ -2466,8 +3188,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         inline_fragment: &InlineFragment,
     ) -> Vec<Primitive> {
         let fragment_name = module_metadata.fragment_name;
-        let fragment_name_str = fragment_name.0.lookup();
-        let underscore_idx = fragment_name_str.find('_').unwrap_or_else(|| {
+        let module_prop_name = fragment_prop_name(fragment_name).unwrap_or_else(|| {
             panic!(
                 "@module fragments should be named 'FragmentName_propName', got '{fragment_name}'."
             )
@@ -2489,7 +3210,7 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
             },
             document_name: Primitive::String(module_metadata.key),
             fragment_name: Primitive::String(fragment_name.0),
-            fragment_prop_name: Primitive::String(fragment_name_str[underscore_idx + 1..].intern()),
+            fragment_prop_name: Primitive::String(module_prop_name),
             kind: Primitive::String(CODEGEN_CONSTANTS.module_import),
         };
 
@@ -2504,49 +3225,69 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
                 if (module_metadata.read_time_resolvers || should_use_reader_module_imports)
                     && let Some(dynamic_module_provider) = self
                         .project_config
-                        .module_import_config
+                        .effective_module_import_config()
                         .dynamic_module_provider
                 {
+                    let resolved_component_module = resolve_module_import_name(
+                        self.project_config,
+                        &self
+                            .project_config
+                            .artifact_path_for_definition(self.definition_source_location),
+                        module_metadata.module_name,
+                        module_metadata.module_source_location,
+                        dynamic_module_provider,
+                    );
                     module_import.push(ObjectEntry {
                         key: CODEGEN_CONSTANTS.component_module_provider,
                         value: Primitive::DynamicImport {
                             provider: dynamic_module_provider,
-                            module: module_metadata.module_name,
+                            module: resolved_component_module,
                         },
                     });
                 }
             }
             CodegenVariant::Normalization => {
-                if let Some(dynamic_module_provider) = self
-                    .project_config
-                    .module_import_config
-                    .dynamic_module_provider
-                    && (self.project_config.module_import_config.surface.is_none()
-                        || self.project_config.module_import_config.surface == Some(Surface::All)
-                        || (self.project_config.module_import_config.surface
-                            == Some(Surface::Resolvers)
+                let effective_config = self.project_config.effective_module_import_config();
+                if let Some(dynamic_module_provider) = effective_config.dynamic_module_provider
+                    && (effective_config.surface.is_none()
+                        || effective_config.surface == Some(Surface::All)
+                        || (effective_config.surface == Some(Surface::Resolvers)
                             && module_metadata.read_time_resolvers))
                 {
-                    let operation_module_provider = match self
-                        .project_config
-                        .module_import_config
-                        .operation_module_provider
+                    let operation_module_provider = match effective_config.operation_module_provider
                     {
                         Some(operation_module_provider) => operation_module_provider,
                         None => dynamic_module_provider,
                     };
+                    let artifact_path = self
+                        .project_config
+                        .artifact_path_for_definition(self.definition_source_location);
+                    let resolved_component_module = resolve_module_import_name(
+                        self.project_config,
+                        &artifact_path,
+                        module_metadata.module_name,
+                        module_metadata.module_source_location,
+                        dynamic_module_provider,
+                    );
+                    let resolved_operation_module = resolve_normalization_import(
+                        self.project_config,
+                        &artifact_path,
+                        fragment_name,
+                        module_metadata.fragment_source_location.source_location(),
+                        operation_module_provider,
+                    );
                     module_import.push(ObjectEntry {
                         key: CODEGEN_CONSTANTS.component_module_provider,
                         value: Primitive::DynamicImport {
                             provider: dynamic_module_provider,
-                            module: module_metadata.module_name,
+                            module: resolved_component_module,
                         },
                     });
                     module_import.push(ObjectEntry {
                         key: CODEGEN_CONSTANTS.operation_module_provider,
                         value: Primitive::DynamicImport {
                             provider: operation_module_provider,
-                            module: get_normalization_fragment_filename(fragment_name),
+                            module: resolved_operation_module,
                         },
                     });
                 }
@@ -2638,35 +3379,23 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
         operation: &OperationDefinition,
         request_parameters: RequestParameters<'_>,
     ) -> AstKey {
-        let mut metadata_items: Vec<ObjectEntry> = operation
-            .directives
-            .iter()
-            .filter_map(|directive| {
-                if directive.name.item == *INTERNAL_METADATA_DIRECTIVE {
-                    if directive.arguments.len() != 1 {
-                        panic!("@__metadata directive should have only one argument!");
-                    }
-
-                    let arg = &directive.arguments[0];
-                    let key = arg.name.item;
-                    let value = match &arg.value.item {
-                        Value::Constant(value) => self.build_constant_value(value),
-                        _ => {
-                            panic!("@__metadata directive expect only constant argument values.");
-                        }
-                    };
-
-                    Some(ObjectEntry { key: key.0, value })
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let mut metadata_items = self.build_internal_metadata_directives(&operation.directives);
 
         // add connection metadata
         let connection_metadata = extract_connection_metadata_from_directive(&operation.directives);
         if let Some(connection_metadata) = connection_metadata {
             metadata_items.push(self.build_connection_metadata(connection_metadata))
+        }
+
+        if let Some(server_variables) = request_parameters.server_variables {
+            let names = server_variables
+                .iter()
+                .map(|name| Primitive::String(*name))
+                .collect();
+            metadata_items.push(ObjectEntry {
+                key: intern!("server_variables"),
+                value: Primitive::Key(self.array(names)),
+            });
         }
 
         // sort metadata keys
@@ -2735,64 +3464,57 @@ impl<'schema, 'builder, 'config> CodegenBuilder<'schema, 'builder, 'config> {
 
         self.object(params_object)
     }
+}
 
-    fn build_actor_change(
-        &mut self,
-        context: &mut ContextualMetadata,
-        actor_change: &InlineFragment,
-    ) -> Primitive {
-        let linked_field = match &actor_change.selections[0] {
-            Selection::LinkedField(linked_field) => linked_field.clone(),
-            _ => panic!("Expect to have a single linked field in the actor change fragment"),
-        };
+const MODEL_RESOLVER_FRAGMENT_EXPECTATION: &str = "should have a generated fragment: a client edge model resolver is always backed by a `@__RelayResolverModel` type";
 
-        match self.variant {
-            CodegenVariant::Normalization => {
-                let linked_field_value = self.build_linked_field(context, &linked_field);
+/// Describe a client edge's MODEL resolver — the one that materializes the model
+/// the edge points at — as a resolver in its own right, separate from the
+/// BACKING FIELD resolver that returns the edge.
+///
+/// The reader and the normalization AST both derive their module reference from
+/// this one construction, so they cannot disagree about which module backs a
+/// given model.
+///
+/// The `field_id` here must be the model's, not the backing field's. The name the
+/// artifact binds the import to comes from `generate_local_resolver_name`, which
+/// is derived from the field's parent type and field name — so building this from
+/// the backing field would name the model's import after the backing field (say
+/// `best_friend`), which is the name that field's own resolver import already
+/// uses. One name, two different modules, and whichever is emitted second wins.
+fn client_edge_model_resolver_metadata(
+    model_resolver: &ClientEdgeModelResolver,
+    backing_resolver_metadata: &RelayResolverMetadata,
+) -> RelayResolverMetadata {
+    let ClientEdgeModelResolver {
+        model_field_id,
+        type_name,
+        resolver_info,
+    } = model_resolver;
 
-                Primitive::Key(self.object(object! {
-                    kind: Primitive::String(CODEGEN_CONSTANTS.actor_change),
-                    linked_field_property: linked_field_value,
-                }))
-            }
-            CodegenVariant::Reader => {
-                let schema_field = self.schema.field(linked_field.definition.item);
-                let (name, alias) = self.build_field_name_and_alias(
-                    schema_field.name.item,
-                    linked_field.alias,
-                    &linked_field.directives,
-                );
-                let args = self.build_arguments(&linked_field.arguments);
-                let fragment_spread = linked_field
-                    .selections
-                    .iter()
-                    .find(|item| matches!(item, Selection::FragmentSpread(_)))
-                    .unwrap();
-                let fragment_spread_key =
-                    self.build_selections_from_selection(context, fragment_spread)[0].assert_key();
-
-                Primitive::Key(self.object(object! {
-                    kind: Primitive::String(CODEGEN_CONSTANTS.actor_change),
-                    :build_alias(alias, name),
-                    name: Primitive::String(name),
-                    storage_key: match args {
-                            None => Primitive::SkippableNull,
-                            Some(key) => {
-                                if is_static_storage_key_available(&linked_field.arguments) {
-                                    Primitive::StorageKey(name, key)
-                                } else {
-                                    Primitive::SkippableNull
-                                }
-                            }
-                        },
-                    args: match args {
-                            None => Primitive::SkippableNull,
-                            Some(key) => Primitive::Key(key),
-                        },
-                    fragment_spread_property: Primitive::Key(fragment_spread_key),
-                }))
-            }
-        }
+    RelayResolverMetadata {
+        field_id: *model_field_id,
+        import_path: resolver_info.import_path,
+        import_name: Some(type_name.item.0),
+        field_alias: None,
+        field_path: format!(
+            "{}.{}",
+            backing_resolver_metadata.field_path, *RELAY_RESOLVER_MODEL_INSTANCE_FIELD
+        )
+        .intern(),
+        field_arguments: vec![], // The model resolver field does not take GraphQL arguments.
+        fragment_arguments: vec![],
+        live: resolver_info.live,
+        output_type_info: ResolverOutputTypeInfo::ScalarField,
+        fragment_data_injection_mode: resolver_info.fragment_data_injection_mode.map(|mode| {
+            let fragment_name = resolver_info
+                .fragment_name
+                .expect(MODEL_RESOLVER_FRAGMENT_EXPECTATION);
+            (WithLocation::new(type_name.location, fragment_name), mode)
+        }),
+        type_confirmed: resolver_info.type_confirmed,
+        resolver_type: resolver_info.resolver_type,
+        return_fragment: None,
     }
 }
 
@@ -2805,6 +3527,49 @@ fn is_type_discriminator_selection(selection: &Selection) -> bool {
     } else {
         false
     }
+}
+
+/// Whether a selection set reaches a field outside every `ClientExtension`.
+///
+/// By the time codegen runs, the `client_extensions` transform has wrapped every
+/// client-extension selection in an inline fragment carrying
+/// `CLIENT_EXTENSION_DIRECTIVE_NAME`, so anything reachable without crossing one
+/// of those is server data. That precondition is what makes the wrapper a usable
+/// signal here, and it is why this cannot be reused from the pre-transform
+/// validation phase, which sees no wrappers at all.
+///
+/// Keying on the wrapper rather than on `field.is_extension` matters: resolver
+/// backing fields such as `__context` and `__rawThreadObject` are not flagged as
+/// extensions in the schema, but they do sit inside the wrapper.
+///
+/// A client edge is decided by its target rather than by descending into it. Its
+/// linked field looks like a server `LinkedField`, but a `ClientObject` edge
+/// resolves entirely on the client, and a `ServerObject` edge resolves through a
+/// separate waterfall request rather than this fragment's own normalization.
+/// Only the latter counts.
+///
+/// A `FragmentSpread` surviving to codegen is opaque — a `@no_inline` fragment
+/// lives in its own artifact — so it counts as server data. That errs toward
+/// "reads server data", which is the safe direction: a resolver evaluated later
+/// than necessary is correct, one evaluated before its data exists is not.
+fn selections_reach_server_field(selections: &[Selection]) -> bool {
+    selections.iter().any(|selection| match selection {
+        Selection::InlineFragment(fragment) => {
+            if let Some(client_edge_metadata) = ClientEdgeMetadata::find(fragment) {
+                return matches!(
+                    client_edge_metadata.metadata_directive,
+                    ClientEdgeMetadataDirective::ServerObject { .. }
+                );
+            }
+            let is_client_extension = fragment.directives.len() == 1
+                && fragment.directives[0].name.item == *CLIENT_EXTENSION_DIRECTIVE_NAME;
+            !is_client_extension && selections_reach_server_field(&fragment.selections)
+        }
+        Selection::Condition(condition) => selections_reach_server_field(&condition.selections),
+        Selection::LinkedField(_) | Selection::ScalarField(_) | Selection::FragmentSpread(_) => {
+            true
+        }
+    })
 }
 
 // Storage key is only pre-computable if the arguments don't contain variables
@@ -2842,6 +3607,91 @@ fn build_alias(alias: Option<StringKey>, name: StringKey) -> ObjectEntry {
     }
 }
 
+/// The component module of a `@module` selection, as the artifact at
+/// `artifact_path` names it in its `componentModuleProvider`.
+pub fn resolve_module_import_name(
+    project_config: &ProjectConfig,
+    artifact_path: &PathBuf,
+    module_name: StringKey,
+    module_source_location: common::SourceLocationKey,
+    provider: ModuleProvider,
+) -> StringKey {
+    if !matches!(provider, ModuleProvider::Custom { .. }) {
+        return module_name;
+    }
+    let module_name_str = module_name.lookup();
+    let is_relative = module_name_str.starts_with("./") || module_name_str.starts_with("../");
+
+    if matches!(project_config.js_module_format, JsModuleFormat::Haste) || !is_relative {
+        module_name
+    } else {
+        assert!(
+            !module_source_location.is_generated(),
+            "Cannot resolve relative @module path '{}' from a generated source location",
+            module_name_str
+        );
+        let mut source_dir = PathBuf::from(module_source_location.path());
+        source_dir.pop();
+        let module_path = normalize_path(&source_dir.join(PathBuf::from(module_name_str)));
+
+        project_config.js_module_import_identifier(artifact_path, &module_path)
+    }
+}
+
+/// The normalization of a `@module` fragment, as the artifact at
+/// `artifact_path` names it in its `operationModuleProvider`.
+pub fn resolve_normalization_import(
+    project_config: &ProjectConfig,
+    artifact_path: &PathBuf,
+    fragment_name: FragmentDefinitionName,
+    fragment_source_location: common::SourceLocationKey,
+    provider: ModuleProvider,
+) -> StringKey {
+    if !matches!(provider, ModuleProvider::Custom { .. })
+        || matches!(project_config.js_module_format, JsModuleFormat::Haste)
+    {
+        return get_normalization_fragment_filename(fragment_name);
+    }
+    assert!(
+        !fragment_source_location.is_generated(),
+        "Cannot resolve normalization import path for fragment '{}' from a generated source location",
+        fragment_name
+    );
+    let normalization_filename = format!(
+        "{}.graphql",
+        get_normalization_operation_name(fragment_name.0)
+    );
+    let norm_artifact_path = project_config
+        .path_for_language_specific_artifact(fragment_source_location, normalization_filename);
+    project_config.js_module_import_identifier(artifact_path, &norm_artifact_path)
+}
+
+/// Collapse `.` and `..` segments in a path without touching the filesystem.
+/// Unlike `Path::canonicalize`, this works on paths that don't exist on disk
+/// and doesn't resolve symlinks.
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                // If the path is empty or already ends with `..`, we can't collapse
+                // further — accumulate another `..`. Otherwise pop the last segment.
+                match normalized.components().next_back() {
+                    Some(std::path::Component::ParentDir) | None => {
+                        normalized.push(component);
+                    }
+                    _ => {
+                        normalized.pop();
+                    }
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => normalized.push(component),
+        }
+    }
+    normalized
+}
+
 /// Computes the md5 hash of a string.
 pub fn md5(data: &str) -> String {
     let mut md5 = Md5::new();
@@ -2853,7 +3703,497 @@ pub fn md5(data: &str) -> String {
 #[derive(Default)]
 struct ContextualMetadata {
     has_client_edges: bool,
+    has_client_to_server_resolvers: bool,
     has_exec_time_resolvers_directive: bool,
     has_exec_time_resolvers_enabled_provider: bool,
+    has_server_to_client_resolvers: bool,
     use_experimental_provider: Option<WithLocation<StringKey>>,
+}
+
+#[cfg(test)]
+mod selections_reach_server_field_tests {
+    use std::sync::Arc;
+
+    use ::intern::string_key::Intern;
+    use common::Location;
+    use schema::FieldID;
+
+    // Brings in the IR types and `CLIENT_EXTENSION_DIRECTIVE_NAME` /
+    // `ClientEdgeMetadataDirective`, which `build_ast` already imports.
+    use super::*;
+
+    /// The classifier matches on selection variants and directives only; it never
+    /// resolves a `FieldID` against a schema. An arbitrary id is therefore
+    /// sufficient, and these tests need no schema.
+    const ANY_FIELD: FieldID = FieldID(0);
+
+    fn scalar_field() -> Selection {
+        Selection::ScalarField(Arc::new(ScalarField {
+            alias: None,
+            definition: WithLocation::generated(ANY_FIELD),
+            arguments: vec![],
+            directives: vec![],
+        }))
+    }
+
+    fn linked_field(selections: Vec<Selection>) -> Selection {
+        Selection::LinkedField(Arc::new(LinkedField {
+            alias: None,
+            definition: WithLocation::generated(ANY_FIELD),
+            arguments: vec![],
+            directives: vec![],
+            selections,
+        }))
+    }
+
+    fn fragment_spread() -> Selection {
+        Selection::FragmentSpread(Arc::new(FragmentSpread {
+            fragment: WithLocation::generated(FragmentDefinitionName("SomeFragment".intern())),
+            arguments: vec![],
+            signature: None,
+            directives: vec![],
+        }))
+    }
+
+    fn inline_fragment(directives: Vec<Directive>, selections: Vec<Selection>) -> Selection {
+        Selection::InlineFragment(Arc::new(InlineFragment {
+            type_condition: None,
+            directives,
+            selections,
+            spread_location: Location::generated(),
+        }))
+    }
+
+    fn condition(selections: Vec<Selection>) -> Selection {
+        Selection::Condition(Arc::new(Condition {
+            selections,
+            value: ConditionValue::Constant(true),
+            passing_value: true,
+            location: Location::generated(),
+        }))
+    }
+
+    fn directive(name: DirectiveName) -> Directive {
+        Directive {
+            name: WithLocation::generated(name),
+            arguments: vec![],
+            data: None,
+            location: Location::generated(),
+        }
+    }
+
+    /// What the `client_extensions` transform wraps client-extension selections in.
+    fn client_extension_wrapper(selections: Vec<Selection>) -> Selection {
+        inline_fragment(
+            vec![directive(*CLIENT_EXTENSION_DIRECTIVE_NAME)],
+            selections,
+        )
+    }
+
+    /// A client edge is modelled as an inline fragment with exactly two
+    /// selections — the backing field, then the linked field holding the
+    /// consumer's selections. `ClientEdgeMetadata::find` asserts that shape, so
+    /// the fixture has to honour it.
+    fn client_edge(metadata_directive: ClientEdgeMetadataDirective) -> Selection {
+        inline_fragment(
+            vec![metadata_directive.into()],
+            vec![scalar_field(), linked_field(vec![scalar_field()])],
+        )
+    }
+
+    fn server_object_edge() -> Selection {
+        client_edge(ClientEdgeMetadataDirective::ServerObject {
+            query_name: OperationDefinitionName("SomeClientEdgeQuery".intern()),
+            unique_id: 0,
+        })
+    }
+
+    fn client_object_edge() -> Selection {
+        client_edge(ClientEdgeMetadataDirective::ClientObject {
+            type_name: None,
+            unique_id: 0,
+            model_resolvers: vec![],
+            server_object_operations: vec![],
+        })
+    }
+
+    #[test]
+    fn empty_selection_set_reaches_nothing() {
+        assert!(!selections_reach_server_field(&[]));
+    }
+
+    #[test]
+    fn plain_fields_are_server_data() {
+        assert!(selections_reach_server_field(&[scalar_field()]));
+        assert!(selections_reach_server_field(&[linked_field(vec![])]));
+    }
+
+    /// A spread surviving to codegen is opaque, so it is treated as server data
+    /// even though its contents are unknown.
+    #[test]
+    fn opaque_fragment_spread_is_server_data() {
+        assert!(selections_reach_server_field(&[fragment_spread()]));
+    }
+
+    /// The central negative: a client-extension wrapper is a hard stop. Without
+    /// it, every resolver backing field would look like server data.
+    #[test]
+    fn client_extension_wrapper_is_not_server_data() {
+        assert!(!selections_reach_server_field(&[client_extension_wrapper(
+            vec![scalar_field(), linked_field(vec![scalar_field()])],
+        )]));
+    }
+
+    /// An inline fragment that is not a client-extension wrapper is transparent.
+    #[test]
+    fn plain_inline_fragment_descends() {
+        assert!(selections_reach_server_field(&[inline_fragment(
+            vec![],
+            vec![scalar_field()],
+        )]));
+        assert!(!selections_reach_server_field(&[inline_fragment(
+            vec![],
+            vec![client_extension_wrapper(vec![scalar_field()])],
+        )]));
+    }
+
+    /// A `ServerObject` edge refetches through its own waterfall query rather
+    /// than through this selection set's normalization, but it still counts —
+    /// the resolver cannot produce the pointer before the response arrives.
+    #[test]
+    fn server_object_client_edge_is_server_data() {
+        assert!(selections_reach_server_field(&[server_object_edge()]));
+    }
+
+    /// The other central negative: a `ClientObject` edge resolves entirely on
+    /// the client, so its server-looking `LinkedField` must not be descended
+    /// into.
+    #[test]
+    fn client_object_client_edge_is_not_server_data() {
+        assert!(!selections_reach_server_field(&[client_object_edge()]));
+    }
+
+    #[test]
+    fn condition_is_transparent() {
+        assert!(selections_reach_server_field(&[condition(vec![
+            scalar_field(),
+        ])]));
+        assert!(!selections_reach_server_field(&[condition(vec![
+            client_extension_wrapper(vec![scalar_field()]),
+        ])]));
+    }
+
+    /// Any one server-reaching sibling is enough.
+    #[test]
+    fn a_single_server_sibling_decides_the_set() {
+        assert!(selections_reach_server_field(&[
+            client_extension_wrapper(vec![scalar_field()]),
+            client_object_edge(),
+            scalar_field(),
+        ]));
+        assert!(!selections_reach_server_field(&[
+            client_extension_wrapper(vec![scalar_field()]),
+            client_object_edge(),
+        ]));
+    }
+
+    /// The wrapper is recognised by being the fragment's ONLY directive, which
+    /// mirrors how `build_inline_fragment` decides to emit a `ClientExtension`
+    /// node. An inline fragment carrying an extra directive is not a wrapper to
+    /// either of them, so it is descended into.
+    #[test]
+    fn wrapper_with_an_extra_directive_is_descended_into() {
+        let directives = vec![
+            directive(*CLIENT_EXTENSION_DIRECTIVE_NAME),
+            directive(DirectiveName("someOtherDirective".intern())),
+        ];
+        assert!(selections_reach_server_field(&[inline_fragment(
+            directives,
+            vec![scalar_field()],
+        )]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::normalize_path;
+
+    #[test]
+    fn normalize_path_simple_parent() {
+        // `src/foo/../bar` → `src/bar`
+        assert_eq!(
+            normalize_path(Path::new("src/foo/../bar")),
+            Path::new("src/bar")
+        );
+    }
+
+    #[test]
+    fn normalize_path_exceeds_root() {
+        // `src/foo/../../../../B`: four `..` against two normal segments yields `../../B`
+        assert_eq!(
+            normalize_path(Path::new("src/foo/../../../../B")),
+            Path::new("../../B"),
+        );
+    }
+
+    #[test]
+    fn normalize_path_consecutive_parent_dirs() {
+        // Accumulated `..` segments must not cancel each other out.
+        assert_eq!(
+            normalize_path(Path::new("../../foo")),
+            Path::new("../../foo")
+        );
+    }
+
+    #[test]
+    fn normalize_path_cur_dir_ignored() {
+        // `.` components are dropped.
+        assert_eq!(
+            normalize_path(Path::new("./src/./foo")),
+            Path::new("src/foo")
+        );
+    }
+}
+
+/// relay-runtime's optimized reader reads a field without arguments under its
+/// name instead of calling `getStorageKey()`, which returns a field's static
+/// `storageKey` when it has one, while the normalizer writes the field under
+/// `getStorageKey()` of its normalization AST node. The two keys agree only
+/// while codegen emits a static storage key for fields with arguments alone, in
+/// reader and in normalization ASTs; a field without arguments stored under
+/// another key would read as missing data.
+#[cfg(test)]
+mod static_storage_key_tests {
+    use std::sync::Arc;
+
+    use common::SourceLocationKey;
+    use graphql_ir::Program;
+    use graphql_syntax::parse_executable;
+    use relay_transforms::handle_field_transform;
+
+    use super::*;
+
+    const SCHEMA: &str = r#"
+        type Query {
+          me: User
+        }
+
+        type User {
+          id: ID!
+          name: String
+          username(format: String): String
+          bestFriend: User
+          allFriends: [User]
+          friends(first: Int, orderby: [String]): FriendsConnection
+          photos(sizes: [Int], filter: PhotoFilter): [Photo]
+        }
+
+        input PhotoFilter {
+          kind: String
+          minSize: Int
+        }
+
+        type FriendsConnection {
+          count: Int
+        }
+
+        type Photo {
+          uri: String
+        }
+    "#;
+
+    /// Fields without arguments (scalar, linked, plural, aliased, in an inline
+    /// fragment, under a condition, with a handle), one whose only argument is
+    /// a `null` literal (codegen drops it), and fields whose arguments give a
+    /// static storage key (literals, lists, objects) or don't (variables).
+    const SELECTIONS: &str = r#"
+        id
+        name
+        shortName: name
+        username(format: "short")
+        nullFormat: username(format: null)
+        variableFormat: username(format: $format)
+        bestFriend {
+          name
+        }
+        allFriends {
+          id
+          name
+        }
+        friends(first: 10, orderby: ["name"]) {
+          count
+        }
+        variableFriends: friends(first: $first) {
+          count
+        }
+        photos(sizes: [1, 2], filter: {kind: "square"}) {
+          uri
+        }
+        variablePhotos: photos(filter: {kind: "square", minSize: $minSize}) {
+          uri
+        }
+        ... on User {
+          inlineFriend: bestFriend {
+            id
+          }
+        }
+        conditionalFriend: bestFriend @include(if: $cond) {
+          name
+        }
+        handledFriend: bestFriend @__clientField(handle: "test") {
+          name
+        }
+        handledFriends: friends(first: 5, orderby: ["name"])
+          @__clientField(handle: "test", key: "Test_friends", filters: ["orderby"]) {
+          count
+        }
+        upperName: name @__clientField(handle: "upper")
+    "#;
+
+    #[derive(Debug)]
+    struct FieldNode {
+        kind: StringKey,
+        name: StringKey,
+        has_arguments: bool,
+        has_storage_key: bool,
+    }
+
+    fn collect_field_nodes(builder: &AstBuilder, key: AstKey, nodes: &mut Vec<FieldNode>) {
+        match builder.lookup(key) {
+            Ast::Object(entries) => {
+                let value = |name: StringKey| {
+                    entries
+                        .iter()
+                        .find(|entry| entry.key == name)
+                        .map(|entry| &entry.value)
+                };
+                if let Some(Primitive::String(kind)) = value(CODEGEN_CONSTANTS.kind)
+                    && (*kind == CODEGEN_CONSTANTS.scalar_field
+                        || *kind == CODEGEN_CONSTANTS.linked_field)
+                {
+                    nodes.push(FieldNode {
+                        kind: *kind,
+                        name: value(CODEGEN_CONSTANTS.name)
+                            .expect("a field node should have a name")
+                            .assert_string(),
+                        has_arguments: matches!(
+                            value(CODEGEN_CONSTANTS.args),
+                            Some(Primitive::Key(arguments))
+                                if matches!(builder.lookup(*arguments), Ast::Array(items) if !items.is_empty())
+                        ),
+                        has_storage_key: value(CODEGEN_CONSTANTS.storage_key).is_some_and(
+                            |storage_key| {
+                                !matches!(storage_key, Primitive::SkippableNull | Primitive::Null)
+                            },
+                        ),
+                    });
+                }
+                for entry in entries {
+                    if let Primitive::Key(child) = entry.value {
+                        collect_field_nodes(builder, child, nodes);
+                    }
+                }
+            }
+            Ast::Array(items) => {
+                for item in items {
+                    if let Primitive::Key(child) = item {
+                        collect_field_nodes(builder, *child, nodes);
+                    }
+                }
+            }
+        }
+    }
+
+    fn field_nodes(builder: &AstBuilder, key: AstKey) -> Vec<FieldNode> {
+        let mut nodes = vec![];
+        collect_field_nodes(builder, key, &mut nodes);
+        nodes
+    }
+
+    #[test]
+    fn static_storage_key_only_for_fields_with_arguments() {
+        let schema = Arc::new(
+            relay_schema::build_schema_with_extensions_parallel::<_, &str>(
+                &[(SCHEMA, SourceLocationKey::generated())],
+                &[],
+            )
+            .expect("the test schema should be valid"),
+        );
+        let text = format!(
+            "fragment StaticStorageKeyTestFragment on User {{ {SELECTIONS} }}
+            query StaticStorageKeyTestQuery($format: String, $first: Int, $minSize: Int, $cond: Boolean!) {{
+              me {{ {SELECTIONS} }}
+            }}"
+        );
+        let document = parse_executable(&text, SourceLocationKey::generated())
+            .expect("the test document should parse");
+        let definitions = graphql_ir::build(&schema, &document.definitions)
+            .expect("the test document should be valid");
+        let program = Program::from_definitions(Arc::clone(&schema), definitions);
+        // As in the compiler, the reader AST is built after
+        // `handle_field_transform`, which keeps only the filter arguments of a
+        // handle field, and the normalization AST without it.
+        let reader_program = handle_field_transform(&program);
+        let fragment = reader_program
+            .fragments()
+            .next()
+            .expect("the test document should have a fragment");
+        let operation = program
+            .operations()
+            .next()
+            .expect("the test document should have a query");
+        let project_config = ProjectConfig::default();
+        let mut builder = AstBuilder::default();
+        let reader = build_fragment(
+            &schema,
+            &mut builder,
+            fragment,
+            fragment.name.map(|name| name.0),
+            &project_config,
+        );
+        let normalization = build_operation(
+            &schema,
+            &mut builder,
+            operation,
+            operation.name.map(|name| name.0),
+            &project_config,
+        );
+
+        for (ast, key) in [("reader", reader), ("normalization", normalization)] {
+            let nodes = field_nodes(&builder, key);
+            let without_arguments: Vec<StringKey> = nodes
+                .iter()
+                .filter(|node| node.has_storage_key && !node.has_arguments)
+                .map(|node| node.name)
+                .collect();
+            assert!(
+                without_arguments.is_empty(),
+                "codegen emitted a static storage key for fields without arguments in the {ast} \
+                 AST; relay-runtime's optimized reader reads such fields under their names: \
+                 {without_arguments:?}"
+            );
+            // Each AST has scalar and linked fields without arguments, with a
+            // static storage key, and with variable arguments.
+            for kind in [
+                CODEGEN_CONSTANTS.scalar_field,
+                CODEGEN_CONSTANTS.linked_field,
+            ] {
+                let of_kind = || nodes.iter().filter(|node| node.kind == kind);
+                assert!(
+                    of_kind().any(|node| !node.has_arguments),
+                    "expected {kind} nodes without arguments in the {ast} AST: {nodes:?}"
+                );
+                assert!(
+                    of_kind().any(|node| node.has_arguments && node.has_storage_key),
+                    "expected {kind} nodes with a static storage key in the {ast} AST: {nodes:?}"
+                );
+                assert!(
+                    of_kind().any(|node| node.has_arguments && !node.has_storage_key),
+                    "expected {kind} nodes with variable arguments in the {ast} AST: {nodes:?}"
+                );
+            }
+        }
+    }
 }

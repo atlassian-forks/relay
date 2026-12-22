@@ -498,6 +498,17 @@ pub enum ValidationMessage {
         deprecation_reason: Option<StringKey>,
     },
 
+    #[error("The enum value `{enum_value}` of type `{enum_name}` is deprecated.{}",
+    match deprecation_reason {
+        Some(reason) => format!(" Deprecation reason: \"{reason}\""),
+        None => "".to_string()
+    })]
+    DeprecatedEnumValue {
+        enum_value: StringKey,
+        enum_name: StringKey,
+        deprecation_reason: Option<StringKey>,
+    },
+
     #[error("Missing required {}: `{}`",
         if missing_arg_names.len() > 1 { "arguments" } else { "argument" },
         missing_arg_names
@@ -534,7 +545,7 @@ pub enum ValidationMessage {
         fragment_name: FragmentDefinitionName,
     },
 
-    #[error("No fields can have an alias that start with two underscores.")]
+    #[error("No fields or fragments can have an alias that starts with two underscores.")]
     NoDoubleUnderscoreAlias,
 
     #[error(
@@ -562,6 +573,11 @@ pub enum ValidationMessage {
         "Unexpected `@RelayResolver` field referenced in mutation response. Relay Resolver fields may not be read as part of a mutation response."
     )]
     ResolverInMutation,
+
+    #[error(
+        "Unexpected `@throwOnFieldError` directive on a mutation. Mutations do not support `@throwOnFieldError`. Consider using `@catch(to: RESULT)` instead."
+    )]
+    ThrowOnFieldErrorInMutation,
 
     #[error("Expected the `as` argument of the @alias directive to be a static string.")]
     FragmentAliasDirectiveDynamicNameArg,
@@ -618,7 +634,22 @@ pub enum ValidationMessageWithData {
     },
 
     #[error("Unknown argument '{argument_name}'.{suggestions}", suggestions = did_you_mean(suggestions))]
-    UnknownArgument {
+    UnknownFragmentArgument {
+        argument_name: StringKey,
+        suggestions: Vec<StringKey>,
+    },
+
+    #[error("Unknown argument '{argument_name}' on directive '@{directive_name}'.{suggestions}", suggestions = did_you_mean(suggestions))]
+    UnknownDirectiveArgument {
+        directive_name: StringKey,
+        argument_name: StringKey,
+        suggestions: Vec<StringKey>,
+    },
+
+    #[error("Unknown argument '{argument_name}' on field '{parent_type_name}.{field_name}'.{suggestions}", suggestions = did_you_mean(suggestions))]
+    UnknownFieldArgument {
+        parent_type_name: StringKey,
+        field_name: StringKey,
         argument_name: StringKey,
         suggestions: Vec<StringKey>,
     },
@@ -632,7 +663,9 @@ pub enum ValidationMessageWithData {
 impl WithDiagnosticData for ValidationMessageWithData {
     fn get_data(&self) -> Vec<Box<dyn DiagnosticDisplay>> {
         match self {
-            ValidationMessageWithData::UnknownArgument { suggestions, .. }
+            ValidationMessageWithData::UnknownFragmentArgument { suggestions, .. }
+            | ValidationMessageWithData::UnknownFieldArgument { suggestions, .. }
+            | ValidationMessageWithData::UnknownDirectiveArgument { suggestions, .. }
             | ValidationMessageWithData::UnknownType { suggestions, .. }
             | ValidationMessageWithData::UnknownField { suggestions, .. }
             | ValidationMessageWithData::UndefinedFragment { suggestions, .. } => suggestions

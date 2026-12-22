@@ -28,6 +28,8 @@ pub use build::DIRECTIVE_ARGUMENTS;
 pub use build::FIXME_FAT_INTERFACE;
 pub use build::FragmentVariablesSemantic;
 pub use build::RelayMode;
+pub use build::ValidationLevel;
+pub use build::build_constant_value;
 pub use build::build_directive;
 pub use build::build_ir as build;
 pub use build::build_ir_in_relay_mode;
@@ -56,13 +58,14 @@ pub use crate::errors::ValidationMessageWithData;
 
 /// Re-exported values to be used by the `associated_data_impl!` macro.
 pub mod reexport {
+    pub use std::sync::LazyLock;
+
     pub use common::NamedItem;
     pub use common::WithLocation;
     pub use fnv::FnvHasher;
     pub use intern::string_key;
     pub use intern::string_key::Intern;
     pub use intern::string_key::StringKey;
-    pub use once_cell::sync::Lazy;
 
     pub use crate::associated_data::AsAny;
 }

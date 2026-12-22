@@ -45,17 +45,16 @@ type ContainerState = {
  * updates.
  */
 function createContainerWithFragments<
-  Props: {...},
-  TComponent: component(...Props),
+  Props extends {...},
+  TComponent extends component(...Props),
 >(
   Component: TComponent,
   fragments: FragmentMap,
-): component(...$RelayProps<React.ElementConfig<TComponent>, RelayProp>) {
+): component(...$RelayProps<Props, RelayProp>) {
   const containerName = getContainerName(Component);
 
   return class extends React.Component<ContainerProps, ContainerState> {
-    // $FlowFixMe[missing-local-annot]
-    static displayName = containerName;
+    static displayName: ?string = containerName;
     constructor(props: $FlowFixMe) {
       super(props);
       const relayContext = assertRelayContext(props.__relayContext);
@@ -235,8 +234,7 @@ function createContainerWithFragments<
       }
     }
 
-    // $FlowFixMe[missing-local-annot]
-    render() {
+    render(): React.Node {
       // eslint-disable-next-line no-unused-vars
       const {componentRef, __relayContext, __rootIsQueryRenderer, ...props} =
         this.props;
@@ -265,7 +263,10 @@ function getRelayProp(environment: IEnvironment) {
  * `fragmentSpec` is memoized once per environment, rather than once per
  * instance of the container constructed/rendered.
  */
-function createContainer<Props: {...}, TComponent: component(...Props)>(
+function createContainer<
+  Props extends {...},
+  TComponent extends component(...Props),
+>(
   Component: TComponent,
   fragmentSpec: GeneratedNodeMap,
 ): component(...$RelayProps<Props, RelayProp>) {

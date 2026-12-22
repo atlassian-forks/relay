@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<7851e90d0a341de0a38cf41b25d4832f>>
+ * @generated SignedSource<<236e9d9137572d85783b16a4e3cd6bb4>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -21,20 +20,20 @@ import type { ReaderFragment, RefetchableFragment } from 'relay-runtime';
 import type { FragmentType, Result } from "relay-runtime";
 declare export opaque type usePaginationFragmentCatchTestFragment$fragmentType: FragmentType;
 type usePaginationFragmentCatchTestRefetchableFragmentQuery$variables = any;
-export type usePaginationFragmentCatchTestFragment$data = {|
-  +friends: Result<?{|
-    +edges: ?ReadonlyArray<?{|
-      +node: ?{|
-        +__typename: "User",
-      |},
-    |}>,
-  |}, unknown>,
-  +id: string,
-  +$fragmentType: usePaginationFragmentCatchTestFragment$fragmentType,
-|};
+export type usePaginationFragmentCatchTestFragment$data = {
+  readonly friends: Result<?{
+    readonly edges: ?ReadonlyArray<?{
+      readonly node: ?{
+        readonly __typename: "User",
+      },
+    }>,
+  }, unknown>,
+  readonly id: string,
+  readonly $fragmentType: usePaginationFragmentCatchTestFragment$fragmentType,
+};
 export type usePaginationFragmentCatchTestFragment$key = {
-  +$data?: usePaginationFragmentCatchTestFragment$data,
-  +$fragmentSpreads: usePaginationFragmentCatchTestFragment$fragmentType,
+  readonly $data?: usePaginationFragmentCatchTestFragment$data,
+  readonly $fragmentSpreads: usePaginationFragmentCatchTestFragment$fragmentType,
   ...
 };
 */
@@ -62,7 +61,7 @@ return {
         "count": "first",
         "cursor": "after",
         "direction": "forward",
-        "path": (v0/*: any*/)
+        "path": (v0/*:: as any*/)
       }
     ],
     "refetch": {
@@ -72,7 +71,7 @@ return {
           "cursor": "after"
         },
         "backward": null,
-        "path": (v0/*: any*/)
+        "path": (v0/*:: as any*/)
       },
       "fragmentPathInResult": [
         "node"
@@ -176,10 +175,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "9891621f45f6e7e053b94ff3999fd7d1";
+  (node/*:: as any*/).hash = "9891621f45f6e7e053b94ff3999fd7d1";
 }
 
-module.exports = ((node/*: any*/)/*: RefetchableFragment<
+module.exports = ((node/*:: as any*/)/*:: as RefetchableFragment<
   usePaginationFragmentCatchTestFragment$fragmentType,
   usePaginationFragmentCatchTestFragment$data,
   usePaginationFragmentCatchTestRefetchableFragmentQuery$variables,

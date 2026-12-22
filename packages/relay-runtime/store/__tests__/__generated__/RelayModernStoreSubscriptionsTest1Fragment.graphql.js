@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<0f03bcff0e0a086df0f75536258e12a1>>
+ * @generated SignedSource<<b99aa4b896c3daeb755922e5f226e1ab>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,17 +19,17 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type RelayModernStoreSubscriptionsTest1Fragment$fragmentType: FragmentType;
-export type RelayModernStoreSubscriptionsTest1Fragment$data = {|
-  +emailAddresses: ?ReadonlyArray<?string>,
-  +name: ?string,
-  +profilePicture: ?{|
-    +uri: ?string,
-  |},
-  +$fragmentType: RelayModernStoreSubscriptionsTest1Fragment$fragmentType,
-|};
+export type RelayModernStoreSubscriptionsTest1Fragment$data = {
+  readonly emailAddresses: ?ReadonlyArray<?string>,
+  readonly name: ?string,
+  readonly profilePicture: ?{
+    readonly uri: ?string,
+  },
+  readonly $fragmentType: RelayModernStoreSubscriptionsTest1Fragment$fragmentType,
+};
 export type RelayModernStoreSubscriptionsTest1Fragment$key = {
-  +$data?: RelayModernStoreSubscriptionsTest1Fragment$data,
-  +$fragmentSpreads: RelayModernStoreSubscriptionsTest1Fragment$fragmentType,
+  readonly $data?: RelayModernStoreSubscriptionsTest1Fragment$data,
+  readonly $fragmentSpreads: RelayModernStoreSubscriptionsTest1Fragment$fragmentType,
   ...
 };
 */
@@ -90,10 +89,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "44361045253a4616961f066af4240126";
+  (node/*:: as any*/).hash = "44361045253a4616961f066af4240126";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   RelayModernStoreSubscriptionsTest1Fragment$fragmentType,
   RelayModernStoreSubscriptionsTest1Fragment$data,
 >*/);

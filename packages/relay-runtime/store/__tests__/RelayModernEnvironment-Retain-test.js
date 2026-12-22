@@ -86,7 +86,6 @@ describe('retain()', () => {
   });
 
   it('releases data when disposed', () => {
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     const {dispose} = environment.retain(operation);
     const selector = createReaderSelector(
       ParentQuery.fragment,
@@ -94,6 +93,8 @@ describe('retain()', () => {
       {},
       operation.request,
     );
+    /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+     * unsoundness in flow */
     dispose();
     // GC runs asynchronously; data should still be in the store
     expect(environment.lookup(selector).data).toEqual({
@@ -104,6 +105,6 @@ describe('retain()', () => {
     });
     jest.runAllTimers();
     // After GC runs data is missing
-    expect(environment.lookup(selector).data).toBe(undefined);
+    expect(environment.lookup(selector).data).toEqual({me: undefined});
   });
 });

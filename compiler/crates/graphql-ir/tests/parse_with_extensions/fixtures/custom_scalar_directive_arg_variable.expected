@@ -44,7 +44,7 @@ extend type Query {
                     },
                     type_: NonNull(
                         Named(
-                            Scalar(9),
+                            Scalar(10),
                         ),
                     ),
                     default_value: None,
@@ -57,7 +57,7 @@ extend type Query {
                     alias: None,
                     definition: WithLocation {
                         location: custom_scalar_directive_arg_variable.graphql:100:115,
-                        item: FieldID(527),
+                        item: FieldID(533),
                     },
                     arguments: [],
                     directives: [
@@ -88,7 +88,7 @@ extend type Query {
                                                 },
                                                 type_: NonNull(
                                                     Named(
-                                                        Scalar(9),
+                                                        Scalar(10),
                                                     ),
                                                 ),
                                             },
@@ -105,7 +105,7 @@ extend type Query {
                             alias: None,
                             definition: WithLocation {
                                 location: custom_scalar_directive_arg_variable.graphql:160:170,
-                                item: FieldID(529),
+                                item: FieldID(535),
                             },
                             arguments: [],
                             directives: [],
@@ -116,7 +116,7 @@ extend type Query {
                     alias: None,
                     definition: WithLocation {
                         location: custom_scalar_directive_arg_variable.graphql:181:203,
-                        item: FieldID(528),
+                        item: FieldID(534),
                     },
                     arguments: [],
                     directives: [
@@ -147,7 +147,7 @@ extend type Query {
                                                 },
                                                 type_: NonNull(
                                                     Named(
-                                                        Scalar(9),
+                                                        Scalar(10),
                                                     ),
                                                 ),
                                             },

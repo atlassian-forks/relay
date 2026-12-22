@@ -19,30 +19,30 @@ const {useDebugValue} = require('react');
 const {getFragment} = require('relay-runtime');
 
 type HasSpread<TFragmentType> = {
-  +$fragmentSpreads: TFragmentType,
+  readonly $fragmentSpreads: TFragmentType,
   ...
 };
 
 // if the key is non-nullable, return non-nullable value
-declare hook useFragment<TFragmentType: FragmentType, TData>(
+declare hook useFragment<TFragmentType extends FragmentType, TData>(
   fragment: Fragment<TFragmentType, TData>,
   key: HasSpread<TFragmentType>,
 ): TData;
 
 // if the key is nullable, return nullable value
-declare hook useFragment<TFragmentType: FragmentType, TData>(
+declare hook useFragment<TFragmentType extends FragmentType, TData>(
   fragment: Fragment<TFragmentType, TData>,
   key: ?HasSpread<TFragmentType>,
 ): ?TData;
 
 // if the key is a non-nullable array of keys, return non-nullable array
-declare hook useFragment<TFragmentType: FragmentType, TData>(
+declare hook useFragment<TFragmentType extends FragmentType, TData>(
   fragment: Fragment<TFragmentType, TData>,
   key: ReadonlyArray<HasSpread<TFragmentType>>,
 ): TData;
 
 // if the key is a nullable array of keys, return nullable array
-declare hook useFragment<TFragmentType: FragmentType, TData>(
+declare hook useFragment<TFragmentType extends FragmentType, TData>(
   fragment: Fragment<TFragmentType, TData>,
   key: ?ReadonlyArray<HasSpread<TFragmentType>>,
 ): ?TData;
@@ -53,7 +53,6 @@ hook useFragment(fragment: GraphQLTaggedNode, key: unknown): unknown {
   const data = useFragmentInternal(fragmentNode, key, 'useFragment()');
   if (__DEV__) {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    // $FlowFixMe[react-rule-hook]
     // $FlowFixMe[react-rule-hook-conditional]
     useDebugValue({fragment: fragmentNode.name, data});
   }

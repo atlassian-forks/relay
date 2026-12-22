@@ -19,7 +19,9 @@ use docblock_shared::ARGUMENT_TYPE;
 use docblock_shared::DEFAULT_VALUE;
 use docblock_shared::KEY_RESOLVER_ID_FIELD;
 use docblock_shared::PROVIDER_ARG_NAME;
+use docblock_shared::RELAY_RSC_VALUE_SCALAR_NAME;
 use docblock_shared::ResolverSourceHash;
+use docblock_shared::SERVER_DIRECTIVE;
 use graphql_ir::FragmentDefinitionName;
 use graphql_ir::reexport::StringKey;
 use graphql_syntax::ConstantValue;
@@ -34,7 +36,6 @@ use graphql_syntax::Token;
 use graphql_syntax::TokenKind;
 use graphql_syntax::TypeAnnotation;
 use graphql_syntax::parse_field_definition;
-use graphql_syntax::parse_field_definition_stub;
 use graphql_syntax::parse_identifier;
 use graphql_syntax::parse_identifier_and_implements_interfaces;
 use graphql_syntax::parse_type;
@@ -43,8 +44,6 @@ use intern::string_key::Intern;
 use relay_config::ProjectName;
 
 use crate::DocblockIr;
-use crate::LegacyVerboseResolverIr;
-use crate::On;
 use crate::ParseOptions;
 use crate::ResolverFieldDocblockIr;
 use crate::ResolverTypeDocblockIr;
@@ -52,7 +51,6 @@ use crate::errors::ErrorMessagesWithData;
 use crate::errors::IrParsingErrorMessages;
 use crate::ir::Argument;
 use crate::ir::IrField;
-use crate::ir::OutputType;
 use crate::ir::PopulatedIrField;
 use crate::ir::StrongObjectIr;
 use crate::ir::TerseRelayResolverIr;
@@ -61,69 +59,86 @@ use crate::ir::WeakObjectIr;
 use crate::untyped_representation::AllowedFieldName;
 use crate::untyped_representation::UntypedDocblockRepresentation;
 
+/// Tracks which docblock tag was used by the author.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UsedTag {
+    RelayResolver,
+    RelayType,
+    RelayField,
+}
+
 pub(crate) fn parse_docblock_ir(
     project_name: &ProjectName,
     untyped_representation: UntypedDocblockRepresentation,
-    definitions_in_file: Option<&Vec<ExecutableDefinition>>,
+    definitions_in_file: Option<&[ExecutableDefinition]>,
     parse_options: &ParseOptions<'_>,
     // The location corresponding to the entire docblock. Used for error messages like
     // "this field is missing".
     docblock_location: Location,
 ) -> DiagnosticsResult<Option<DocblockIr>> {
-    // Categorization:
-    // - If there is no @RelayResolver field, return Ok(None)
-    // - If there is an unpopulated @RelayResolver field, parse a RelayResolverIr
-    // - If there is a populated @RelayResolver field and its value contains a '.'
-    //   (dot character), parse a TerseRelayResolver
-    // - If there is a populated @RelayResolver field and a populated @weak field,
-    //   emit an error.
-    // - If there is a populated @RelayResolver field and an unpopulated @weak field,
-    //   parse a WeakResolverIr
-    // - Otherwise, if there is a populated @RelayResolver field and no @weak field,
-    //   parse a StrongResolverIr
-    //
-    // Categorization is infallible (except as detailed above); we assume that the user
-    // got that part right and surface errors accordingly, even though it might be better
-    // (for example) if a user includes multiple strong-only fields *and* a @weak field to
-    // suggest the the user removes the @weak field. But we don't do that.
-
     let UntypedDocblockRepresentation {
         description,
         mut fields,
         source_hash,
     } = untyped_representation;
 
-    let resolver_field = match fields.remove(&AllowedFieldName::RelayResolverField) {
-        Some(resolver_field) => resolver_field,
-        None => return Ok(None),
-    };
+    // Extract all three possible resolver tags
+    let relay_resolver_field = fields.remove(&AllowedFieldName::RelayResolverField);
+    let relay_type_field = fields.remove(&AllowedFieldName::RelayTypeField);
+    let relay_field_field = fields.remove(&AllowedFieldName::RelayFieldField);
+
+    // Determine which single tag was used (error if multiple)
+    let (used_tag, resolver_field) =
+        match (relay_resolver_field, relay_type_field, relay_field_field) {
+            (None, None, None) => return Ok(None),
+            (Some(field), None, None) => (UsedTag::RelayResolver, field),
+            (None, Some(field), None) => (UsedTag::RelayType, field),
+            (None, None, Some(field)) => (UsedTag::RelayField, field),
+            // Multiple tags present - error
+            (a, b, c) => {
+                // Find the location of the first present tag for the error
+                let first_location = [&a, &b, &c]
+                    .iter()
+                    .filter_map(|f| f.as_ref())
+                    .map(|f| f.key_location())
+                    .next()
+                    .expect("at least one tag must be present in this match arm");
+                return Err(vec![Diagnostic::error(
+                    IrParsingErrorMessages::MultipleResolverTags,
+                    first_location,
+                )]);
+            }
+        };
+
+    // All three tags use the same inference logic: the dot in the value
+    // determines whether this is a type or field definition.
+    // Tag-specific errors (wrong tag for the inferred kind) are checked
+    // after parsing in check_resolver_tag_validity.
     let parsed_docblock_ir = match resolver_field {
-        IrField::UnpopulatedIrField(unpopulated_ir_field) => {
-            // Check if legacy verbose syntax is enabled
-            if !parse_options
-                .enable_legacy_verbose_resolver_syntax
-                .is_fully_enabled()
-            {
+        IrField::UnpopulatedIrField(unpopulated_ir_field) => match used_tag {
+            UsedTag::RelayResolver => {
                 return Err(vec![Diagnostic::error(
                     IrParsingErrorMessages::LegacyVerboseSyntaxDeprecated,
                     unpopulated_ir_field.key_location,
                 )]);
             }
-
-            let legacy_verbose_resolver = parse_relay_resolver_ir(
-                &mut fields,
-                definitions_in_file,
-                description,
-                None, // This might be necessary for field hack source links
-                docblock_location,
-                unpopulated_ir_field,
-                source_hash,
-            )?;
-
-            DocblockIr::Field(ResolverFieldDocblockIr::LegacyVerboseResolver(
-                legacy_verbose_resolver,
-            ))
-        }
+            UsedTag::RelayType => {
+                return Err(vec![Diagnostic::error(
+                    IrParsingErrorMessages::FieldWithMissingData {
+                        field_name: AllowedFieldName::RelayTypeField,
+                    },
+                    unpopulated_ir_field.key_location,
+                )]);
+            }
+            UsedTag::RelayField => {
+                return Err(vec![Diagnostic::error(
+                    IrParsingErrorMessages::FieldWithMissingData {
+                        field_name: AllowedFieldName::RelayFieldField,
+                    },
+                    unpopulated_ir_field.key_location,
+                )]);
+            }
+        },
         IrField::PopulatedIrField(populated_ir_field) => {
             if populated_ir_field.value.item.lookup().contains('.') {
                 DocblockIr::Field(ResolverFieldDocblockIr::TerseRelayResolver(
@@ -146,7 +161,7 @@ pub(crate) fn parse_docblock_ir(
                         parse_weak_object_ir(
                             &mut fields,
                             description,
-                            None, // This might be necessary for field hack source links
+                            None,
                             docblock_location,
                             populated_ir_field,
                             weak_field,
@@ -175,81 +190,74 @@ pub(crate) fn parse_docblock_ir(
         parsed_docblock_ir.get_variant_name(),
     )?;
 
+    // After parsing, check feature flag and tag correctness
+    check_resolver_tag_validity(
+        used_tag,
+        &parsed_docblock_ir,
+        parse_options,
+        resolver_field.key_location(),
+    )?;
+
     Ok(Some(parsed_docblock_ir))
 }
 
-fn parse_relay_resolver_ir(
-    fields: &mut HashMap<AllowedFieldName, IrField>,
-    definitions_in_file: Option<&Vec<ExecutableDefinition>>,
-    description: Option<WithLocation<StringKey>>,
-    hack_source: Option<WithLocation<StringKey>>,
-    location: Location,
-    _resolver_field: UnpopulatedIrField,
-    source_hash: ResolverSourceHash,
-) -> DiagnosticsResult<LegacyVerboseResolverIr> {
-    let root_fragment =
-        get_optional_populated_field_named(fields, AllowedFieldName::RootFragmentField)?;
-    let return_fragment =
-        get_optional_populated_field_named(fields, AllowedFieldName::ReturnFragmentField)?;
-    let field_name =
-        get_required_populated_field_named(fields, AllowedFieldName::FieldNameField, location)?;
-    let field_string = field_name.value;
-    let field_string_offset = field_string.location.span().start;
-    let field_definition_stub = parse_field_definition_stub(
-        field_string.item.lookup(),
-        field_string.location.source_location(),
-        field_string_offset,
-    )?;
-    let (fragment_type_condition, fragment_arguments) = parse_fragment_definition(
-        root_fragment,
-        field_name.value.location.source_location(),
-        &field_definition_stub.arguments,
-        definitions_in_file,
-    )?;
+/// After successfully parsing the docblock IR, validate that the tag used
+/// is consistent with the feature flag and the kind of definition parsed.
+fn check_resolver_tag_validity(
+    used_tag: UsedTag,
+    parsed_ir: &DocblockIr,
+    parse_options: &ParseOptions<'_>,
+    tag_location: Location,
+) -> DiagnosticsResult<()> {
+    let is_type = matches!(parsed_ir, DocblockIr::Type(_));
 
-    let edge_to_opt = get_optional_populated_field_named(fields, AllowedFieldName::EdgeToField)?;
-    let output_type_opt =
-        get_optional_populated_field_named(fields, AllowedFieldName::OutputTypeField)?;
+    // Extract the name to check against the feature flag
+    let name = match parsed_ir {
+        DocblockIr::Type(ResolverTypeDocblockIr::StrongObjectResolver(ir)) => ir.type_name.value,
+        DocblockIr::Type(ResolverTypeDocblockIr::WeakObjectType(ir)) => ir.type_name.value,
+        DocblockIr::Field(ResolverFieldDocblockIr::TerseRelayResolver(ir)) => ir.field.name.value,
+    };
 
-    if let Some(output_type) = output_type_opt {
-        return Err(vec![Diagnostic::error(
-            IrParsingErrorMessages::UnexpectedOutputType {
-                field_name: field_definition_stub.name.value,
-            },
-            output_type.key_location,
-        )]);
+    let legacy_tag_allowed = parse_options
+        .allow_legacy_relay_resolver_tag
+        .is_enabled_for(name);
+
+    match used_tag {
+        UsedTag::RelayResolver => {
+            if !legacy_tag_allowed {
+                // Legacy tag not allowed - suggest the correct new tag
+                if is_type {
+                    return Err(vec![Diagnostic::error_with_data(
+                        ErrorMessagesWithData::UseRelayTypeTag,
+                        tag_location,
+                    )]);
+                } else {
+                    return Err(vec![Diagnostic::error_with_data(
+                        ErrorMessagesWithData::UseRelayFieldTag,
+                        tag_location,
+                    )]);
+                }
+            }
+        }
+        UsedTag::RelayType => {
+            if !is_type {
+                return Err(vec![Diagnostic::error_with_data(
+                    ErrorMessagesWithData::RelayTypeTagUsedForField,
+                    tag_location,
+                )]);
+            }
+        }
+        UsedTag::RelayField => {
+            if is_type {
+                return Err(vec![Diagnostic::error_with_data(
+                    ErrorMessagesWithData::RelayFieldTagUsedForType,
+                    tag_location,
+                )]);
+            }
+        }
     }
 
-    let output_type = combine_edge_to_and_output_type(edge_to_opt, output_type_opt)?;
-
-    let on_type_opt = fields.remove(&AllowedFieldName::OnTypeField);
-    let on_interface_opt = fields.remove(&AllowedFieldName::OnInterfaceField);
-    let on = combine_on_type_on_interface_fields(
-        on_type_opt,
-        on_interface_opt,
-        location,
-        &fragment_type_condition,
-    )?;
-
-    validate_field_arguments(&field_definition_stub.arguments, location.source_location())?;
-
-    Ok(LegacyVerboseResolverIr {
-        live: get_optional_unpopulated_field_named(fields, AllowedFieldName::LiveField)?,
-        on,
-        root_fragment: root_fragment
-            .map(|root_fragment| root_fragment.value.map(FragmentDefinitionName)),
-        return_fragment: return_fragment
-            .map(|return_fragment| return_fragment.value.map(FragmentDefinitionName)),
-        description,
-        hack_source,
-        deprecated: fields.remove(&AllowedFieldName::DeprecatedField),
-        location,
-        field: field_definition_stub,
-        output_type,
-        fragment_arguments,
-        source_hash,
-        semantic_non_null: None,
-    })
+    Ok(())
 }
 
 fn parse_strong_object_ir(
@@ -297,7 +305,7 @@ fn parse_weak_object_ir(
     source_hash: ResolverSourceHash,
     parse_options: &ParseOptions<'_>,
 ) -> DiagnosticsResult<WeakObjectIr> {
-    // Validate that the right hand side of the @RelayResolver field is a valid identifier
+    // Validate that the right hand side of the resolver tag is a valid identifier
     let (identifier, implements_interfaces) = if parse_options
         .enable_interface_output_type
         .is_fully_enabled()
@@ -329,7 +337,7 @@ fn parse_terse_relay_resolver_ir(
     fields: &mut HashMap<AllowedFieldName, IrField>,
     description: Option<WithLocation<StringKey>>,
     relay_resolver_field: PopulatedIrField,
-    definitions_in_file: Option<&Vec<ExecutableDefinition>>,
+    definitions_in_file: Option<&[ExecutableDefinition]>,
     location: Location,
     source_hash: ResolverSourceHash,
     parse_options: &ParseOptions<'_>,
@@ -338,9 +346,24 @@ fn parse_terse_relay_resolver_ir(
         get_optional_populated_field_named(fields, AllowedFieldName::RootFragmentField)?;
     let return_fragment =
         get_optional_populated_field_named(fields, AllowedFieldName::ReturnFragmentField)?;
+    let live = get_optional_unpopulated_field_named(fields, AllowedFieldName::LiveField)?;
+    let may_waterfall =
+        get_optional_unpopulated_field_named(fields, AllowedFieldName::MayWaterfallField)?;
+    // `@mayWaterfall` only makes sense on a shadow resolver: it declares that the
+    // returned pointer may target a different server object. Without
+    // `@returnFragment` there is no such pointer, so the tag would be a silent
+    // no-op — reject it instead.
+    if let Some(may_waterfall_field) = may_waterfall {
+        if return_fragment.is_none() {
+            return Err(vec![Diagnostic::error(
+                IrParsingErrorMessages::MayWaterfallRequiresReturnFragment,
+                may_waterfall_field.key_location,
+            )]);
+        }
+    }
     let type_str: WithLocation<StringKey> = relay_resolver_field.value;
 
-    // Validate that the right hand side of the @RelayResolver field is a valid identifier
+    // Validate that the right hand side of the resolver tag is a valid identifier
     let type_name = extract_identifier(relay_resolver_field)?;
 
     let (start, end) = type_name.span.as_usize();
@@ -379,14 +402,30 @@ fn parse_terse_relay_resolver_ir(
         value: description.item,
     });
 
-    validate_field_type_annotation(&field, type_str, parse_options)?;
-    validate_field_arguments(&field.arguments, location.source_location())?;
+    let is_rsc_resolver_field = field.type_.inner().name.value == RELAY_RSC_VALUE_SCALAR_NAME.0;
+    if is_rsc_resolver_field {
+        validate_rsc_resolver_field(
+            &field,
+            root_fragment.as_ref(),
+            return_fragment.as_ref(),
+            live.as_ref(),
+            definitions_in_file,
+            parse_options,
+            type_str.location.source_location(),
+        )?;
+    } else {
+        validate_field_type_annotation(&field, type_str, parse_options)?;
+    }
+    if !is_rsc_resolver_field {
+        validate_field_arguments(field.arguments.as_ref(), location.source_location())?;
+    }
 
     let (fragment_type_condition, fragment_arguments) = parse_fragment_definition(
         root_fragment,
         relay_resolver_field.value.location.source_location(),
-        &field.arguments,
+        field.arguments.as_ref(),
         definitions_in_file,
+        is_rsc_resolver_field,
     )?;
 
     if let Some(fragment_type_condition) = fragment_type_condition {
@@ -418,7 +457,8 @@ fn parse_terse_relay_resolver_ir(
             .map(|return_fragment| return_fragment.value.map(FragmentDefinitionName)),
         location,
         deprecated: fields.remove(&AllowedFieldName::DeprecatedField),
-        live: get_optional_unpopulated_field_named(fields, AllowedFieldName::LiveField)?,
+        live,
+        may_waterfall,
         semantic_non_null,
         fragment_arguments,
         source_hash,
@@ -427,146 +467,115 @@ fn parse_terse_relay_resolver_ir(
     })
 }
 
-fn combine_on_type_on_interface_fields(
-    on_type_opt: Option<IrField>,
-    on_interface_opt: Option<IrField>,
-    location: Location,
-    fragment_type_condition: &Option<WithLocation<StringKey>>,
-) -> Result<On, Diagnostic> {
-    match (on_type_opt, on_interface_opt) {
-        (None, None) => Err(Diagnostic::error(
-            IrParsingErrorMessages::ExpectedOneOrTheOther {
-                field_1: AllowedFieldName::OnTypeField,
-                field_2: AllowedFieldName::OnInterfaceField,
-            },
-            location,
-        )),
-        (Some(on_type), None) => {
-            let on_type: PopulatedIrField = on_type.try_into().map_err(|_| {
-                Diagnostic::error(
-                    IrParsingErrorMessages::MissingFieldValue {
-                        field_name: AllowedFieldName::OnTypeField,
-                    },
-                    on_type.key_location(),
-                )
-            })?;
-            match fragment_type_condition {
-                Some(fragment_type_condition) => {
-                    if on_type.value.item == fragment_type_condition.item {
-                        Ok(On::Type(on_type))
-                    } else {
-                        Err(Diagnostic::error(
-                            IrParsingErrorMessages::MismatchRootFragmentTypeCondition {
-                                fragment_type_condition: fragment_type_condition.item,
-                                on_field_value: on_type.value.item,
-                                on_field_name: AllowedFieldName::OnTypeField,
-                            },
-                            on_type.value.location,
-                        )
-                        .annotate(
-                            "with fragment type condition",
-                            fragment_type_condition.location,
-                        ))
-                    }
-                }
-                None => Ok(On::Type(on_type)),
-            }
-        }
-        (None, Some(on_interface)) => {
-            let on_interface: PopulatedIrField = on_interface.try_into().map_err(|_| {
-                Diagnostic::error(
-                    IrParsingErrorMessages::MissingFieldValue {
-                        field_name: AllowedFieldName::OnInterfaceField,
-                    },
-                    on_interface.key_location(),
-                )
-            })?;
-            match fragment_type_condition {
-                Some(fragment_type_condition) => {
-                    if on_interface.value.item == fragment_type_condition.item {
-                        Ok(On::Interface(on_interface))
-                    } else {
-                        Err(Diagnostic::error(
-                            IrParsingErrorMessages::MismatchRootFragmentTypeCondition {
-                                fragment_type_condition: fragment_type_condition.item,
-                                on_field_value: on_interface.value.item,
-                                on_field_name: AllowedFieldName::OnInterfaceField,
-                            },
-                            on_interface.value.location,
-                        )
-                        .annotate(
-                            "with fragment type condition",
-                            fragment_type_condition.location,
-                        ))
-                    }
-                }
-                None => Ok(On::Interface(on_interface)),
-            }
-        }
-        (Some(on_type), Some(on_interface)) => Err(Diagnostic::error(
-            IrParsingErrorMessages::IncompatibleFields {
-                field_1: AllowedFieldName::OnTypeField,
-                field_2: AllowedFieldName::OnInterfaceField,
-            },
-            on_type.key_location(),
-        )
-        .annotate("@onInterface", on_interface.key_location())),
+fn validate_rsc_resolver_field(
+    field: &FieldDefinition,
+    root_fragment: Option<&PopulatedIrField>,
+    return_fragment: Option<&PopulatedIrField>,
+    live: Option<&UnpopulatedIrField>,
+    definitions_in_file: Option<&[ExecutableDefinition]>,
+    parse_options: &ParseOptions<'_>,
+    source_location: SourceLocationKey,
+) -> DiagnosticsResult<()> {
+    let field_name = field.name.value;
+    let field_location = Location::new(source_location, field.name.span);
+
+    if !parse_options.enable_relay_rsc {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldFeatureDisabled { field_name },
+            field_location,
+        )]);
     }
-}
 
-fn combine_edge_to_and_output_type(
-    edge_to_opt: Option<PopulatedIrField>,
-    output_type_opt: Option<PopulatedIrField>,
-) -> DiagnosticsResult<Option<OutputType>> {
-    match (edge_to_opt, output_type_opt) {
-        (None, None) => Ok(None),
-        (Some(edge_to), None) => {
-            parse_type_annotation(edge_to.value).map(|val| Some(OutputType::EdgeTo(val)))
-        }
-        (None, Some(output_type)) => {
-            parse_type_annotation(output_type.value).map(|val| Some(OutputType::Output(val)))
-        }
-        (Some(edge_to), Some(output_type)) => Err(vec![
-            Diagnostic::error(
-                IrParsingErrorMessages::IncompatibleFields {
-                    field_1: AllowedFieldName::EdgeToField,
-                    field_2: AllowedFieldName::OutputTypeField,
-                },
-                edge_to.key_location,
-            )
-            .annotate("@outputType", output_type.key_location),
-        ]),
+    if !matches!(field.type_, TypeAnnotation::Named(_)) {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldInvalidType { field_name },
+            Location::new(field_location.source_location(), field.type_.span()),
+        )]);
     }
-}
 
-fn parse_type_annotation(
-    value: WithLocation<StringKey>,
-) -> DiagnosticsResult<WithLocation<TypeAnnotation>> {
-    let type_annotation = parse_type(
-        value.item.lookup(),
-        value.location.source_location(),
-        value.location.span().start,
-    )?;
+    if let Some(live) = live {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldLiveUnsupported { field_name },
+            live.key_location,
+        )]);
+    }
 
-    let valid_type_annotation = match &type_annotation {
-        TypeAnnotation::Named(_) => type_annotation,
-        TypeAnnotation::List(item_type) => match &item_type.type_ {
-            TypeAnnotation::NonNull(_) => {
-                return Err(vec![Diagnostic::error(
-                    IrParsingErrorMessages::UnexpectedNonNullableItemInListEdgeTo {},
-                    value.location,
-                )]);
-            }
-            _ => type_annotation,
-        },
-        TypeAnnotation::NonNull(_) => {
-            return Err(vec![Diagnostic::error(
-                IrParsingErrorMessages::UnexpectedNonNullableEdgeTo {},
-                value.location,
-            )]);
-        }
+    if let Some(return_fragment) = return_fragment {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldReturnFragmentUnsupported { field_name },
+            return_fragment.key_location,
+        )]);
+    }
+
+    let Some(root_fragment) = root_fragment else {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldRequiresRootFragment { field_name },
+            field_location,
+        )]);
     };
-    Ok(WithLocation::new(value.location, valid_type_annotation))
+    let fragment_name = root_fragment.value.item;
+    let fragment_definition =
+        assert_fragment_definition(root_fragment.value, fragment_name, definitions_in_file)?;
+
+    if fragment_definition
+        .directives
+        .named(SERVER_DIRECTIVE.0)
+        .is_none()
+    {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldRequiresServerFragment {
+                field_name,
+                fragment_name,
+            },
+            fragment_definition.location,
+        )]);
+    }
+
+    let is_plural = fragment_definition
+        .directives
+        .named("relay".intern())
+        .and_then(|directive| directive.arguments.as_ref())
+        .and_then(|arguments| arguments.items.named("plural".intern()))
+        .is_some_and(|argument| {
+            matches!(
+                &argument.value,
+                graphql_syntax::Value::Constant(ConstantValue::Boolean(value)) if value.value
+            )
+        });
+    if is_plural {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldPluralRootFragment {
+                field_name,
+                fragment_name,
+            },
+            fragment_definition.location,
+        )]);
+    }
+
+    let fragment_prop_name = fragment_name
+        .lookup()
+        .rsplit_once('_')
+        .map_or(fragment_name.lookup(), |(_, suffix)| suffix);
+    if fragment_prop_name.is_empty() {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldEmptyFragmentProp {
+                field_name,
+                fragment_name,
+            },
+            root_fragment.value.location,
+        )]);
+    }
+    if fragment_prop_name == "args" {
+        return Err(vec![Diagnostic::error(
+            IrParsingErrorMessages::RscResolverFieldReservedFragmentProp {
+                field_name,
+                fragment_name,
+            },
+            root_fragment.value.location,
+        )]);
+    }
+
+    Ok(())
 }
 
 fn get_optional_unpopulated_field_named(
@@ -587,21 +596,6 @@ fn get_optional_populated_field_named(
         .remove(&field_name)
         .map(|field_value| try_into_populated_field(field_name, field_value))
         .transpose()
-}
-
-fn get_required_populated_field_named(
-    fields: &mut HashMap<AllowedFieldName, IrField>,
-    field_name: AllowedFieldName,
-    location: Location,
-) -> Result<PopulatedIrField, Diagnostic> {
-    get_optional_populated_field_named(fields, field_name).and_then(|e| {
-        e.ok_or_else(|| {
-            Diagnostic::error(
-                IrParsingErrorMessages::MissingField { field_name },
-                location,
-            )
-        })
-    })
 }
 
 fn try_into_unpopulated_field(
@@ -631,8 +625,9 @@ fn try_into_populated_field(
 fn parse_fragment_definition(
     root_fragment: Option<PopulatedIrField>,
     source_location: SourceLocationKey,
-    field_arguments: &Option<List<InputValueDefinition>>,
-    definitions_in_file: Option<&Vec<ExecutableDefinition>>,
+    field_arguments: Option<&List<InputValueDefinition>>,
+    definitions_in_file: Option<&[ExecutableDefinition]>,
+    allow_compatible_argument_overlap: bool,
 ) -> DiagnosticsResult<(Option<WithLocation<StringKey>>, Option<Vec<Argument>>)> {
     let fragment_definition = root_fragment
         .map(|root_fragment| {
@@ -650,13 +645,14 @@ fn parse_fragment_definition(
         .transpose()?;
 
     if let (Some(field_arguments), Some(fragment_definition), Some(fragment_arguments)) =
-        (&field_arguments, &fragment_definition, &fragment_arguments)
+        (field_arguments, &fragment_definition, &fragment_arguments)
     {
         validate_fragment_arguments(
             source_location,
             field_arguments,
             fragment_definition.location.source_location(),
             fragment_arguments,
+            allow_compatible_argument_overlap,
         )?;
     }
     let fragment_type_condition = fragment_definition.as_ref().map(|fragment_definition| {
@@ -675,9 +671,41 @@ pub fn validate_fragment_arguments(
     field_arguments: &List<InputValueDefinition>,
     fragment_source_location: SourceLocationKey,
     fragment_arguments: &[Argument],
+    allow_compatible_argument_overlap: bool,
 ) -> DiagnosticsResult<()> {
     for field_arg in &field_arguments.items {
         if let Some(fragment_arg) = fragment_arguments.named(field_arg.name.value) {
+            if allow_compatible_argument_overlap {
+                if is_input_type_subtype(&field_arg.type_, &fragment_arg.type_) {
+                    if let Some(default_value) = &fragment_arg.default_value
+                        && !is_constant_value_compatible_with_type(default_value, &field_arg.type_)
+                    {
+                        return Err(vec![Diagnostic::error(
+                            IrParsingErrorMessages::RscResolverFieldArgumentDefaultValueMismatch {
+                                argument_name: field_arg.name.value,
+                                default_value: default_value.to_string(),
+                                field_type: field_arg.type_.to_string(),
+                            },
+                            Location::new(fragment_source_location, default_value.span()),
+                        )]);
+                    }
+                    continue;
+                }
+                return Err(vec![
+                    Diagnostic::error(
+                        IrParsingErrorMessages::RscResolverFieldArgumentTypeMismatch {
+                            argument_name: field_arg.name.value,
+                            field_type: field_arg.type_.to_string(),
+                            fragment_type: fragment_arg.type_.to_string(),
+                        },
+                        Location::new(field_source_location, field_arg.name.span),
+                    )
+                    .annotate(
+                        "root fragment argument is declared here",
+                        Location::new(fragment_source_location, fragment_arg.name.span),
+                    ),
+                ]);
+            }
             return Err(vec![
                 Diagnostic::error(
                     IrParsingErrorMessages::ConflictingArguments,
@@ -693,10 +721,49 @@ pub fn validate_fragment_arguments(
     Ok(())
 }
 
+// A public field may narrow wrapper nullability, so retained fragment defaults
+// must remain valid under that narrower type, including nested list items.
+fn is_constant_value_compatible_with_type(value: &ConstantValue, type_: &TypeAnnotation) -> bool {
+    match type_ {
+        TypeAnnotation::NonNull(inner) => {
+            !matches!(value, ConstantValue::Null(_))
+                && is_constant_value_compatible_with_type(value, &inner.type_)
+        }
+        TypeAnnotation::List(inner) => match value {
+            ConstantValue::Null(_) => true,
+            ConstantValue::List(items) => items
+                .items
+                .iter()
+                .all(|item| is_constant_value_compatible_with_type(item, &inner.type_)),
+            _ => is_constant_value_compatible_with_type(value, &inner.type_),
+        },
+        TypeAnnotation::Named(_) => true,
+    }
+}
+
+// Every value accepted by the public field must also be valid for the fragment:
+// non-null may flow to nullable, lists recurse, and named input types must match.
+fn is_input_type_subtype(field_type: &TypeAnnotation, fragment_type: &TypeAnnotation) -> bool {
+    match (field_type, fragment_type) {
+        (TypeAnnotation::NonNull(field), TypeAnnotation::NonNull(fragment)) => {
+            is_input_type_subtype(&field.type_, &fragment.type_)
+        }
+        (TypeAnnotation::NonNull(field), fragment) => is_input_type_subtype(&field.type_, fragment),
+        (_, TypeAnnotation::NonNull(_)) => false,
+        (TypeAnnotation::List(field), TypeAnnotation::List(fragment)) => {
+            is_input_type_subtype(&field.type_, &fragment.type_)
+        }
+        (TypeAnnotation::Named(field), TypeAnnotation::Named(fragment)) => {
+            field.name.value == fragment.name.value
+        }
+        _ => false,
+    }
+}
+
 pub fn assert_fragment_definition(
     root_fragment: WithLocation<StringKey>,
     fragment_name: StringKey,
-    definitions_in_file: Option<&Vec<ExecutableDefinition>>,
+    definitions_in_file: Option<&[ExecutableDefinition]>,
 ) -> Result<FragmentDefinition, Diagnostic> {
     let fragment_definition = definitions_in_file.and_then(|defs| {
         defs.iter().find(|item| {
@@ -776,7 +843,7 @@ pub fn extract_fragment_arguments(
                                 panic!("Expect ConstantValue::String as a type");
                             }
                         } else {
-                            panic!("Expect the constant value for the argDef: {:?}", &arg.value);
+                            panic!("Expect the constant value for the argDef: {:?}", arg.value);
                         };
 
                     Some(type_.map(|type_| Argument {
@@ -809,11 +876,11 @@ fn validate_field_type_annotation(
 }
 
 fn validate_field_arguments(
-    arguments: &Option<List<InputValueDefinition>>,
+    arguments: Option<&List<InputValueDefinition>>,
     source_location: SourceLocationKey,
 ) -> DiagnosticsResult<()> {
     let mut errors = vec![];
-    if let Some(field_arguments) = &arguments {
+    if let Some(field_arguments) = arguments {
         for argument in field_arguments.items.iter() {
             if let Some(default_value) = &argument.default_value {
                 errors.push(Diagnostic::error(

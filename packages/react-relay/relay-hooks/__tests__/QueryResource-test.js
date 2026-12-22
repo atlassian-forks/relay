@@ -85,7 +85,7 @@ describe('QueryResource', () => {
 
     gqlLiveQueryMissingData = graphql`
       query QueryResourceTest10Query($id: ID!)
-      @live_query(polling_interval: 10000) {
+      @client_polling(interval: 10000) {
         node(id: $id) {
           ... on User {
             id
@@ -115,7 +115,6 @@ describe('QueryResource', () => {
     );
 
     release = jest.fn<ReadonlyArray<unknown>, unknown>();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.retain.mockImplementation((...args) => {
       return {
         dispose: release,
@@ -126,6 +125,74 @@ describe('QueryResource', () => {
   });
 
   describe('prepare', () => {
+    describe('default fetch policy for exec-time resolver queries', () => {
+      it('uses store-and-network when exec-time resolvers are enabled', () => {
+        const execTimeRequest = {
+          ...gqlQuery,
+          operation: {
+            ...gqlQuery.operation,
+            use_exec_time_resolvers: true,
+          },
+        };
+        const execTimeQuery = createOperationDescriptor(
+          execTimeRequest,
+          variables,
+          {force: true},
+        );
+
+        QueryResource.prepare(
+          execTimeQuery,
+          fetchQuery(environment, execTimeQuery),
+          null,
+          renderPolicy,
+        );
+
+        expect(
+          environment.mock.isLoading(
+            execTimeQuery.request.node,
+            execTimeQuery.request.variables,
+            {force: true},
+          ),
+        ).toBe(true);
+      });
+
+      it('uses store-only for a client-only query with a disabled provider', () => {
+        const clientRequest = {
+          ...gqlQueryMissingData,
+          operation: {
+            ...gqlQueryMissingData.operation,
+            exec_time_resolvers_enabled_provider: {get: () => false},
+          },
+          params: {
+            ...gqlQueryMissingData.params,
+            cacheID: 'client-query',
+            id: null,
+            text: null,
+          },
+        };
+        const clientQuery = createOperationDescriptor(
+          clientRequest,
+          variables,
+          {force: true},
+        );
+
+        QueryResource.prepare(
+          clientQuery,
+          fetchQuery(environment, clientQuery),
+          null,
+          renderPolicy,
+        );
+
+        expect(
+          environment.mock.isLoading(
+            clientQuery.request.node,
+            clientQuery.request.variables,
+            {force: true},
+          ),
+        ).toBe(false);
+      });
+    });
+
     describe('fetchPolicy: store-or-network', () => {
       beforeEach(() => {
         fetchPolicy = 'store-or-network';
@@ -159,9 +226,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -193,9 +258,7 @@ describe('QueryResource', () => {
             },
             operation: queryMissingData,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -222,9 +285,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -244,7 +305,6 @@ describe('QueryResource', () => {
 
           // Assert query is temporarily retained during call to prepare
           expect(release).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           const result2 = QueryResource.prepare(
@@ -256,7 +316,6 @@ describe('QueryResource', () => {
 
           // Assert query is still temporarily retained during second call to prepare
           expect(release).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           const expected = {
@@ -273,7 +332,6 @@ describe('QueryResource', () => {
           };
           expect(result1).toEqual(expected);
           expect(result2).toEqual(expected);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -316,7 +374,6 @@ describe('QueryResource', () => {
           expect(networkExecute).toBeCalledTimes(1);
 
           // Assert query is temporarily retained during call to prepare
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -363,7 +420,6 @@ describe('QueryResource', () => {
             operation: queryMissingData,
           });
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -393,7 +449,6 @@ describe('QueryResource', () => {
           }
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -450,9 +505,7 @@ describe('QueryResource', () => {
               },
               operation: queryWithFragments,
             });
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(0);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
 
             // Assert that query is released after enough time has passed without
@@ -507,9 +560,7 @@ describe('QueryResource', () => {
               },
               operation: queryWithFragments,
             });
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(1);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
 
             // Assert that query is released after enough time has passed without
@@ -567,9 +618,7 @@ describe('QueryResource', () => {
               expect(typeof promise.then).toBe('function');
               thrown = true;
             }
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(1);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
             expect(thrown).toBe(true);
 
@@ -609,9 +658,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -637,9 +684,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -665,7 +710,6 @@ describe('QueryResource', () => {
 
           // Assert query is temporarily retained during call to prepare
           expect(release).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           let promise2;
@@ -683,13 +727,11 @@ describe('QueryResource', () => {
 
           // Assert query is still temporarily retained during second call to prepare
           expect(release).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that same promise was thrown
           expect(promise1).toBe(promise2);
           // Assert that network was only called once
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -738,7 +780,6 @@ describe('QueryResource', () => {
           expect(networkExecute).toBeCalledTimes(1);
 
           // Assert query is temporarily retained during call to prepare
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -785,7 +826,6 @@ describe('QueryResource', () => {
             operation: queryMissingData,
           });
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -815,7 +855,6 @@ describe('QueryResource', () => {
           }
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -869,7 +908,6 @@ describe('QueryResource', () => {
 
           // Assert that it didn't make a second request
           expect(promise1).toBe(promise2);
-          // $FlowFixMe[method-unbinding] misfiring of method unbinding check
           expect(environment.execute).toBeCalledTimes(1);
         });
 
@@ -920,9 +958,7 @@ describe('QueryResource', () => {
               },
               operation: queryWithFragments,
             });
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(0);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
 
             // Assert that query is released after enough time has passed without
@@ -972,9 +1008,7 @@ describe('QueryResource', () => {
               thrown = true;
             }
 
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(1);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
             expect(thrown).toEqual(true);
 
@@ -1031,9 +1065,7 @@ describe('QueryResource', () => {
               thrown = true;
             }
 
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(1);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
             expect(thrown).toEqual(true);
 
@@ -1073,9 +1105,7 @@ describe('QueryResource', () => {
             };
             expect(result).toEqual(expectedResult);
 
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.execute).toBeCalledTimes(1);
-            // $FlowFixMe[method-unbinding] added when improving typing for this parameters
             expect(environment.retain).toBeCalledTimes(1);
             expect(thrown).toEqual(true);
 
@@ -1147,9 +1177,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1181,9 +1209,7 @@ describe('QueryResource', () => {
             },
             operation: queryMissingData,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1210,9 +1236,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -1249,9 +1273,7 @@ describe('QueryResource', () => {
           };
           expect(result1).toEqual(expected);
           expect(result2).toEqual(expected);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1293,7 +1315,6 @@ describe('QueryResource', () => {
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
           // Assert query is temporarily retained during call to prepare
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1340,7 +1361,6 @@ describe('QueryResource', () => {
             operation: queryMissingData,
           });
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1370,7 +1390,6 @@ describe('QueryResource', () => {
           }
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1409,9 +1428,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1437,9 +1454,7 @@ describe('QueryResource', () => {
             expect(typeof p.then).toEqual('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toEqual(true);
 
@@ -1465,7 +1480,6 @@ describe('QueryResource', () => {
 
           // Assert query is temporarily retained during call to prepare
           expect(release).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           let promise2;
@@ -1483,13 +1497,11 @@ describe('QueryResource', () => {
 
           // Assert query is still temporarily retained during second call to prepare
           expect(release).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that same promise was thrown
           expect(promise1).toBe(promise2);
           // Assert that network was only called once
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1536,7 +1548,6 @@ describe('QueryResource', () => {
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
           // Assert query is temporarily retained during call to prepare
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1583,7 +1594,6 @@ describe('QueryResource', () => {
             operation: queryMissingData,
           });
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1613,7 +1623,6 @@ describe('QueryResource', () => {
           }
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1651,9 +1660,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -1680,9 +1687,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -1710,9 +1715,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -1763,7 +1766,6 @@ describe('QueryResource', () => {
           expect(thrownError).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
           // Assert query is temporarily retained during call to prepare
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1800,7 +1802,6 @@ describe('QueryResource', () => {
             operation: query,
           });
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1831,7 +1832,6 @@ describe('QueryResource', () => {
           }
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1863,9 +1863,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -1892,9 +1890,7 @@ describe('QueryResource', () => {
             expect(typeof promise.then).toBe('function');
             thrown = true;
           }
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
           expect(thrown).toBe(true);
 
@@ -1945,7 +1941,6 @@ describe('QueryResource', () => {
           expect(thrownError).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
           // Assert query is temporarily retained during call to prepare
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -1982,7 +1977,6 @@ describe('QueryResource', () => {
             operation: query,
           });
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2013,7 +2007,6 @@ describe('QueryResource', () => {
           }
           expect(thrown).toEqual(true);
           expect(networkExecute).toBeCalledTimes(1);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2058,9 +2051,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2092,9 +2083,7 @@ describe('QueryResource', () => {
             },
             operation: queryMissingData,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2127,9 +2116,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2168,9 +2155,7 @@ describe('QueryResource', () => {
             },
             operation: query,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2202,9 +2187,7 @@ describe('QueryResource', () => {
             },
             operation: queryMissingData,
           });
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.execute).toBeCalledTimes(0);
-          // $FlowFixMe[method-unbinding] added when improving typing for this parameters
           expect(environment.retain).toBeCalledTimes(1);
 
           // Assert that query is released after enough time has passed without
@@ -2228,11 +2211,8 @@ describe('QueryResource', () => {
         fetchPolicy,
         renderPolicy,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.execute).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
       // Data retention ownership is established permanently:
@@ -2240,9 +2220,7 @@ describe('QueryResource', () => {
       // - New permanent retain is established
       const disposable = QueryResource.retain(result);
       expect(release).toBeCalledTimes(0);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
       // Running timers won't release the query since it has been
@@ -2261,7 +2239,6 @@ describe('QueryResource', () => {
       // Assert that disposing releases the query
       disposable.dispose();
       expect(release).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(1);
       expect(
         QueryResource.TESTS_ONLY__getCacheEntry(
@@ -2279,12 +2256,9 @@ describe('QueryResource', () => {
         fetchPolicy,
         renderPolicy,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.execute).toBeCalledTimes(1);
       expect(release).toBeCalledTimes(0);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
       // Running timers before calling `retain` auto-releases the query
@@ -2305,15 +2279,12 @@ describe('QueryResource', () => {
       // the query again.
       const disposable = QueryResource.retain(result);
       expect(release).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(2);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[1][0]).toEqual(queryMissingData);
 
       // Assert that disposing releases the query
       disposable.dispose();
       expect(release).toBeCalledTimes(2);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(2);
       expect(
         QueryResource.TESTS_ONLY__getCacheEntry(
@@ -2331,12 +2302,9 @@ describe('QueryResource', () => {
         fetchPolicy,
         renderPolicy,
       );
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.execute).toBeCalledTimes(0);
       expect(release).toBeCalledTimes(0);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[0][0]).toEqual(query);
 
       // Running timers before calling `retain` auto-releases the query
@@ -2347,15 +2315,12 @@ describe('QueryResource', () => {
       // Calling retain should retain the query.
       const disposable = QueryResource.retain(result);
       expect(release).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(2);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[1][0]).toEqual(query);
 
       // Assert that disposing releases the query
       disposable.dispose();
       expect(release).toBeCalledTimes(2);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(2);
     });
 
@@ -2368,13 +2333,10 @@ describe('QueryResource', () => {
       );
       // Assert query is temporarily retained
       expect(release).toBeCalledTimes(0);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
       // Assert rerquest was started
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.execute).toBeCalledTimes(1);
       expect(
         environment.mock.isLoading(
@@ -2406,13 +2368,10 @@ describe('QueryResource', () => {
       );
       // Assert query is temporarily retained
       expect(release).toBeCalledTimes(0);
-      // $FlowFixMe[method-unbinding] misfiring of method unbinding check
       expect(environment.retain).toBeCalledTimes(1);
-      // $FlowFixMe[method-unbinding] misfiring of method unbinding check
       expect(environment.retain.mock.calls[0][0]).toEqual(liveQueryMissingData);
 
       // Assert rerquest was started
-      // $FlowFixMe[method-unbinding] misfiring of method unbinding check
       expect(environment.execute).toBeCalledTimes(1);
       expect(
         environment.mock.isLoading(
@@ -2435,6 +2394,46 @@ describe('QueryResource', () => {
       ).toEqual(false);
     });
 
+    it('cancels an exec-time resolver query after releasing it while the request is still in flight', () => {
+      const execTimeRequest = {
+        ...gqlQueryMissingData,
+        operation: {
+          ...gqlQueryMissingData.operation,
+          use_exec_time_resolvers: true,
+        },
+      };
+      const execTimeQuery = createOperationDescriptor(
+        execTimeRequest,
+        variables,
+        {force: true},
+      );
+      const result = QueryResource.prepare(
+        execTimeQuery,
+        fetchQuery(environment, execTimeQuery),
+        fetchPolicy,
+        renderPolicy,
+      );
+
+      expect(
+        environment.mock.isLoading(
+          execTimeQuery.request.node,
+          execTimeQuery.request.variables,
+          {force: true},
+        ),
+      ).toBe(true);
+
+      const disposable = QueryResource.retain(result);
+      disposable.dispose();
+
+      expect(
+        environment.mock.isLoading(
+          execTimeQuery.request.node,
+          execTimeQuery.request.variables,
+          {force: true},
+        ),
+      ).toBe(false);
+    });
+
     describe('when retaining the same query multiple times', () => {
       it('correctly retains query after temporarily retaining multiple times during render phase', () => {
         QueryResource.prepare(
@@ -2445,9 +2444,7 @@ describe('QueryResource', () => {
         );
         // Assert query is temporarily retained
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         const result = QueryResource.prepare(
@@ -2458,13 +2455,10 @@ describe('QueryResource', () => {
         );
         // Assert query is still temporarily retained
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert network is only called once
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.execute).toBeCalledTimes(1);
 
         // Permanently retain the second result, which is what would happen
@@ -2473,13 +2467,11 @@ describe('QueryResource', () => {
 
         // Assert permanent retain is established and nothing is released
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Assert that disposing correctly releases the query
         disposable.dispose();
         expect(release).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
       });
 
@@ -2492,9 +2484,7 @@ describe('QueryResource', () => {
         );
         // Assert query is temporarily retained
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         const result = QueryResource.prepare(
@@ -2505,13 +2495,10 @@ describe('QueryResource', () => {
         );
         // Assert query is still temporarily retained
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert network is only called once
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.execute).toBeCalledTimes(1);
 
         // Permanently retain the second result, which is what would happen
@@ -2520,20 +2507,17 @@ describe('QueryResource', () => {
 
         // Assert permanent retain is established and nothing is released
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Running timers won't release the query since it has been
         // permanently retained
         jest.runAllTimers();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Assert that disposing correctly releases the query
         disposable.dispose();
         expect(release).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
       });
 
@@ -2546,13 +2530,10 @@ describe('QueryResource', () => {
         );
         // Assert query is temporarily retained
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert network is called once
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.execute).toBeCalledTimes(1);
 
         // Permanently retain the result, which is what would happen
@@ -2561,14 +2542,12 @@ describe('QueryResource', () => {
 
         // Assert permanent retain is established and nothing is released
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Running timers won't release the query since it has been
         // permanently retained
         jest.runAllTimers();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Simulate rendering a second time, but without committing
@@ -2581,23 +2560,19 @@ describe('QueryResource', () => {
 
         // Assert query is still retained
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert that disposing the first disposable doesn't release the
         // query since it's still temporarily retained
         disposable.dispose();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Assert that if the render never commits, the temporary retain
         // is released.
         jest.runAllTimers();
         expect(release).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
       });
 
@@ -2623,9 +2598,7 @@ describe('QueryResource', () => {
         );
         // Assert query is temporarily retained
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         const result2 = QueryResource.prepare(
@@ -2636,33 +2609,27 @@ describe('QueryResource', () => {
         );
         // Assert query is still temporarily retained
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert network is only called once
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.execute).toBeCalledTimes(1);
 
         const disposable1 = QueryResource.retain(result1);
 
         // Assert permanent retain is established and nothing is released
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         const disposable2 = QueryResource.retain(result2);
 
         // Assert permanent retain is still established
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Assert that disposing the first disposable doesn't release the query
         disposable1.dispose();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
         expect(
           QueryResource.TESTS_ONLY__getCacheEntry(
@@ -2684,7 +2651,6 @@ describe('QueryResource', () => {
         // Assert that disposing the last disposable fully releases the query
         disposable2.dispose();
         expect(release).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
         expect(
           QueryResource.TESTS_ONLY__getCacheEntry(
@@ -2726,9 +2692,7 @@ describe('QueryResource', () => {
         );
         // Assert query is temporarily retained
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         const result2 = QueryResource.prepare(
@@ -2739,40 +2703,33 @@ describe('QueryResource', () => {
         );
         // Assert query is still temporarily retained
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert network is only called once
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.execute).toBeCalledTimes(1);
 
         const disposable1 = QueryResource.retain(result1);
 
         // Assert permanent retain is established and nothing is released
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         const disposable2 = QueryResource.retain(result2);
 
         // Assert permanent retain is still established
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Running timers won't release the query since it has been
         // permanently retained
         jest.runAllTimers();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Assert that disposing the first disposable doesn't release the query
         disposable1.dispose();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
         expect(
           QueryResource.TESTS_ONLY__getCacheEntry(
@@ -2794,7 +2751,6 @@ describe('QueryResource', () => {
         // Assert that disposing the last disposable fully releases the query
         disposable2.dispose();
         expect(release).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
         expect(
           QueryResource.TESTS_ONLY__getCacheEntry(
@@ -2825,19 +2781,15 @@ describe('QueryResource', () => {
         );
         // Assert query is temporarily retained
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // Assert network is called
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.execute).toBeCalledTimes(1);
 
         // Assert permanent retain is established
         const disposable1 = QueryResource.retain(result1);
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Prepare the query again after it has been permanently retained.
@@ -2850,9 +2802,7 @@ describe('QueryResource', () => {
         );
         // Assert query is still retained
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain.mock.calls[0][0]).toEqual(queryMissingData);
 
         // First disposable will be called when query component finally unmounts
@@ -2860,26 +2810,22 @@ describe('QueryResource', () => {
 
         // Assert that query is still temporarily retained by new render
         expect(release).toHaveBeenCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Permanently retain the query after the initial retain has been
         // disposed of. This will occur when the query component remounts.
         const disposable2 = QueryResource.retain(result2);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Running timers won't release the query since it has been
         // permanently retained
         jest.runAllTimers();
         expect(release).toBeCalledTimes(0);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
 
         // Assert that disposing the last disposable fully releases the query
         disposable2.dispose();
         expect(release).toBeCalledTimes(1);
-        // $FlowFixMe[method-unbinding] added when improving typing for this parameters
         expect(environment.retain).toBeCalledTimes(1);
       });
     });
@@ -2925,7 +2871,6 @@ describe('QueryResource, with an environment meant for SSR', () => {
     fetchObservable = fetchQuery(environment, query);
 
     release = jest.fn<ReadonlyArray<unknown>, unknown>();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.retain.mockImplementation((...args) => {
       return {
         dispose: release,
@@ -2961,9 +2906,7 @@ describe('QueryResource, with an environment meant for SSR', () => {
         },
         operation: query,
       });
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.execute).not.toHaveBeenCalled();
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       expect(environment.retain).not.toHaveBeenCalled();
       jest.runAllTimers();
       expect(release).not.toHaveBeenCalled();

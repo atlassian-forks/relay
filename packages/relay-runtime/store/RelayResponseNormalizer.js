@@ -15,6 +15,9 @@ import type {ActorIdentifier} from '../multi-actor-environment/ActorIdentifier';
 import type {PayloadData, PayloadError} from '../network/RelayNetworkTypes';
 import type {
   NormalizationActorChange,
+  NormalizationArgument,
+  NormalizationClientEdgeToClientObject,
+  NormalizationClientEdgeToServerObject,
   NormalizationDefer,
   NormalizationInlineFragment,
   NormalizationLinkedField,
@@ -23,6 +26,7 @@ import type {
   NormalizationNode,
   NormalizationResolverField,
   NormalizationScalarField,
+  NormalizationSplitOperation,
   NormalizationStream,
 } from '../util/NormalizationNode';
 import type {DataID, Variables} from '../util/RelayRuntimeTypes';
@@ -57,6 +61,7 @@ const {
   ROOT_ID,
   ROOT_TYPE,
   TYPENAME_KEY,
+  formatStorageKey,
   getArgumentValues,
   getHandleStorageKey,
   getModuleComponentKey,
@@ -69,18 +74,17 @@ const invariant = require('invariant');
 const warning = require('warning');
 
 export type GetDataID = (
-  fieldValue: {+[string]: unknown},
+  fieldValue: {readonly [key: string]: unknown},
   typeName: string,
 ) => unknown;
 
 export type NormalizationOptions = {
-  +getDataID: GetDataID,
-  +treatMissingFieldsAsNull: boolean,
-  +deferDeduplicatedFields: boolean,
-  +log: ?LogFunction,
-  +path?: ReadonlyArray<string>,
-  +shouldProcessClientComponents?: ?boolean,
-  +actorIdentifier?: ?ActorIdentifier,
+  readonly getDataID: GetDataID,
+  readonly treatMissingFieldsAsNull: boolean,
+  readonly deferDeduplicatedFields: boolean,
+  readonly log: ?LogFunction,
+  readonly path?: ReadonlyArray<string>,
+  readonly actorIdentifier?: ?ActorIdentifier,
 };
 
 /**
@@ -124,9 +128,21 @@ class RelayResponseNormalizer {
   _recordSource: MutableRecordSource;
   _variables: Variables;
   _useExecTimeResolvers: boolean;
-  _shouldProcessClientComponents: ?boolean;
   _errorTrie: RelayErrorTrie | null;
   _log: ?LogFunction;
+  _s2cExecutions: Map<
+    DataID,
+    {
+      selections: Array<
+        | NormalizationClientEdgeToClientObject
+        | NormalizationClientEdgeToServerObject
+        | NormalizationLiveResolverField
+        | NormalizationResolverField,
+      >,
+      typeName: string,
+    },
+  >;
+  _isPerfStorageKeysEnabled: boolean;
 
   constructor(
     recordSource: MutableRecordSource,
@@ -147,8 +163,9 @@ class RelayResponseNormalizer {
     this._path = options.path ? [...options.path] : [];
     this._recordSource = recordSource;
     this._variables = variables;
-    this._shouldProcessClientComponents = options.shouldProcessClientComponents;
     this._log = options.log;
+    this._s2cExecutions = new Map();
+    this._isPerfStorageKeysEnabled = RelayFeatureFlags.ENABLE_PERF_STORAGE_KEYS;
   }
 
   normalizeResponse(
@@ -172,6 +189,16 @@ class RelayResponseNormalizer {
       followupPayloads: this._followupPayloads,
       incrementalPlaceholders: this._incrementalPlaceholders,
       isFinal: false,
+      s2cExecutions:
+        this._s2cExecutions.size > 0
+          ? Array.from(this._s2cExecutions.entries()).map(
+              ([recordID, entry]) => ({
+                recordID,
+                selections: entry.selections,
+                typeName: entry.typeName,
+              }),
+            )
+          : undefined,
       source: this._recordSource,
     };
   }
@@ -253,7 +280,8 @@ class RelayResponseNormalizer {
         }
         case 'TypeDiscriminator': {
           const {abstractKey} = selection;
-          // $FlowFixMe[method-unbinding] - data could be prototype less
+          /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this
+           * typing unsoundness in flow */
           const implementsInterface = Object.prototype.hasOwnProperty.call(
             data,
             abstractKey,
@@ -277,7 +305,11 @@ class RelayResponseNormalizer {
           const args = selection.args
             ? getArgumentValues(selection.args, this._variables)
             : {};
-          const fieldKey = getStorageKey(selection, this._variables);
+          // As in `_normalizeField`: `args` holds the values `getStorageKey`
+          // would format.
+          const fieldKey = this._isPerfStorageKeysEnabled
+            ? formatStorageKey(selection.name, args)
+            : getStorageKey(selection, this._variables);
           const handleKey = getHandleStorageKey(selection, this._variables);
           this._handleFieldPayloads.push({
             args,
@@ -305,26 +337,52 @@ class RelayResponseNormalizer {
           this._traverseSelections(selection, record, data);
           this._isClientExtension = isClientExtension;
           break;
-        case 'ClientComponent':
-          if (this._shouldProcessClientComponents === false) {
-            break;
-          }
-          this._traverseSelections(selection.fragment, record, data);
-          break;
         case 'ActorChange':
           this._normalizeActorChange(selection, record, data);
           break;
         case 'RelayResolver':
-        case 'RelayLiveResolver':
+        case 'RelayLiveResolver': {
           if (!this._useExecTimeResolvers) {
             this._normalizeResolver(selection, record, data);
+            break;
+          }
+          const rootFragment = selection.resolverInfo?.rootFragment;
+          if (rootFragment != null) {
+            this._normalizeResolverRootFragment(
+              rootFragment,
+              selection.args,
+              record,
+              data,
+            );
+            this._collectS2CExecution(selection, record);
           }
           break;
+        }
         case 'ClientEdgeToClientObject':
+        case 'ClientEdgeToServerObject': {
+          // Both variants share the same shape (linkedField, backingField,
+          // resolverInfo) for the purposes of normalization. C2S edges are
+          // only intended for the exec-time path (compiler enforces it), so
+          // the !useExecTimeResolvers branch is treated as a regular client
+          // edge backing — the read path will fail later if a C2S edge ever
+          // reaches it without exec-time resolvers enabled.
           if (!this._useExecTimeResolvers) {
             this._normalizeResolver(selection.backingField, record, data);
+            break;
+          }
+          const edgeRootFragment =
+            selection.backingField.resolverInfo?.rootFragment;
+          if (edgeRootFragment != null) {
+            this._normalizeResolverRootFragment(
+              edgeRootFragment,
+              selection.backingField.args,
+              record,
+              data,
+            );
+            this._collectS2CExecution(selection, record);
           }
           break;
+        }
         default:
           selection as empty;
           invariant(
@@ -359,7 +417,8 @@ class RelayResponseNormalizer {
         this._traverseSelections(selection, record, data);
       }
     } else {
-      // $FlowFixMe[method-unbinding] - data could be prototype less
+      /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this typing
+       * unsoundness in flow */
       const implementsInterface = Object.prototype.hasOwnProperty.call(
         data,
         abstractKey,
@@ -386,6 +445,59 @@ class RelayResponseNormalizer {
     if (resolver.fragment != null) {
       this._normalizeInlineFragment(resolver.fragment, record, data);
     }
+  }
+
+  /**
+   * The exec-time counterpart of `_normalizeResolver`. A resolver's root
+   * fragment is spread into the operation text, so the server sends its fields,
+   * but it rides the artifact as a SplitOperation hanging off `resolverInfo`
+   * rather than as sibling selections — so only an explicit descent writes it
+   * to the store. Without this the field arrives in the response and is
+   * dropped, and the exec-time projection has nothing to copy.
+   *
+   * `hasServerField` is set by the compiler on the split operation. An
+   * identity-only or client-only root fragment — the overwhelming majority —
+   * therefore costs one property read and no traversal.
+   *
+   * The split operation is written against the root fragment's own
+   * `@argumentDefinitions` (e.g. `nodes(ids: $ids)`), which the operation need
+   * not declare, so it is walked in the fragment's scope, bound from the
+   * resolver field's arguments — as a `FragmentSpread` is.
+   */
+  _normalizeResolverRootFragment(
+    rootFragment: NormalizationSplitOperation,
+    args: ?ReadonlyArray<NormalizationArgument>,
+    record: Record,
+    data: PayloadData,
+  ): void {
+    if (rootFragment.metadata?.hasServerField === true) {
+      const prevVariables = this._variables;
+      this._variables = getLocalVariables(
+        this._variables,
+        rootFragment.argumentDefinitions,
+        args,
+      );
+      this._traverseSelections(rootFragment, record, data);
+      this._variables = prevVariables;
+    }
+  }
+
+  _collectS2CExecution(
+    selection:
+      | NormalizationClientEdgeToClientObject
+      | NormalizationClientEdgeToServerObject
+      | NormalizationLiveResolverField
+      | NormalizationResolverField,
+    record: Record,
+  ): void {
+    const recordID = RelayModernRecord.getDataID(record);
+    const typeName = RelayModernRecord.getType(record);
+    let entry = this._s2cExecutions.get(recordID);
+    if (entry == null) {
+      entry = {selections: [], typeName};
+      this._s2cExecutions.set(recordID, entry);
+    }
+    entry.selections.push(selection);
   }
 
   _normalizeDefer(
@@ -510,7 +622,24 @@ class RelayResponseNormalizer {
       selection.name,
     );
     const responseKey = selection.alias || selection.name;
-    const storageKey = getStorageKey(selection, this._variables);
+    // A field without arguments is stored under its name: the compiler emits a
+    // static `storageKey` only for fields with arguments. With the flag on,
+    // fields and handles skip `getStorageKey` so that its hot caller, the
+    // reader, trains it: V8 checks shapes in the order a property access first
+    // saw them.
+    let storageKey;
+    if (!this._isPerfStorageKeysEnabled) {
+      storageKey = getStorageKey(selection, this._variables);
+    } else if (selection.args == null) {
+      storageKey = selection.name;
+    } else {
+      storageKey =
+        selection.storageKey ||
+        formatStorageKey(
+          selection.name,
+          getArgumentValues(selection.args, this._variables),
+        );
+    }
     const fieldValue = data[responseKey];
     const isNoncompliantlyNullish =
       RelayFeatureFlags.ENABLE_NONCOMPLIANT_ERROR_HANDLING_ON_LISTS &&
@@ -719,9 +848,7 @@ class RelayResponseNormalizer {
     );
     const nextID =
       this._getDataId(
-        // $FlowFixMe[incompatible-variance]
         fieldValue,
-        // $FlowFixMe[incompatible-variance]
         field.concreteType ?? this._getRecordType(fieldValue),
       ) ||
       // Reuse previously generated client IDs
@@ -740,14 +867,12 @@ class RelayResponseNormalizer {
     RelayModernRecord.setLinkedRecordID(record, storageKey, nextID);
     let nextRecord = this._recordSource.get(nextID);
     if (!nextRecord) {
-      // $FlowFixMe[incompatible-variance]
       const typeName = field.concreteType || this._getRecordType(fieldValue);
       nextRecord = RelayModernRecord.create(nextID, typeName);
       this._recordSource.set(nextID, nextRecord);
     } else {
       this._validateRecordType(nextRecord, field, fieldValue);
     }
-    // $FlowFixMe[incompatible-variance]
     this._traverseSelections(field, nextRecord, fieldValue);
   }
 
@@ -785,9 +910,7 @@ class RelayResponseNormalizer {
       );
       const nextID =
         this._getDataId(
-          // $FlowFixMe[incompatible-variance]
           item,
-          // $FlowFixMe[incompatible-variance]
           field.concreteType ?? this._getRecordType(item),
         ) ||
         (prevIDs && prevIDs[nextIndex]) || // Reuse previously generated client IDs:
@@ -806,7 +929,6 @@ class RelayResponseNormalizer {
       nextIDs.push(nextID);
       let nextRecord = this._recordSource.get(nextID);
       if (!nextRecord) {
-        // $FlowFixMe[incompatible-variance]
         const typeName = field.concreteType || this._getRecordType(item);
         nextRecord = RelayModernRecord.create(nextID, typeName);
         this._recordSource.set(nextID, nextRecord);
@@ -820,7 +942,6 @@ class RelayResponseNormalizer {
           storageKey,
         );
       }
-      // $FlowFixMe[incompatible-variance]
       this._traverseSelections(field, nextRecord, item);
       this._errorTrie = oldErrorTrie;
       this._path.pop();
@@ -834,7 +955,7 @@ class RelayResponseNormalizer {
   _validateRecordType(
     record: Record,
     field: NormalizationLinkedField,
-    payload: Object,
+    payload: any,
   ): void {
     if (RelayFeatureFlags.ENABLE_STORE_ID_COLLISION_LOGGING) {
       const typeName = field.concreteType ?? this._getRecordType(payload);

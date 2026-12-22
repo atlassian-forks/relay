@@ -36,7 +36,7 @@ const RangeOperations = Object.freeze({
 export type RangeOperation = Values<typeof RangeOperations>;
 
 type RangeBehaviorsFunction = (connectionArgs: {
-  [name: string]: $FlowFixMe,
+  [name: string]: unknown,
   ...
 }) => RangeOperation;
 type RangeBehaviorsObject = {[key: string]: RangeOperation, ...};
@@ -78,11 +78,9 @@ type NodeDeleteConfig = {
 };
 
 export type DeclarativeMutationConfig =
-  | RangeAddConfig
-  | RangeDeleteConfig
-  | NodeDeleteConfig;
+  RangeAddConfig | RangeDeleteConfig | NodeDeleteConfig;
 
-function convert<TMutation: MutationParameters>(
+function convert<TMutation extends MutationParameters>(
   configs: Array<DeclarativeMutationConfig>,
   request: ConcreteRequest,
   optimisticUpdater?: ?SelectorStoreUpdater<TMutation['response']>,

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use ::intern::string_key::Intern;
 use ::intern::string_key::StringKey;
 use common::ConsoleLogger;
+use common::FeatureFlag;
 use common::FeatureFlags;
 use common::ScalarName;
 use common::SourceLocationKey;
@@ -29,6 +30,8 @@ use relay_codegen::JsModuleFormat;
 use relay_codegen::print_provided_variables;
 use relay_config::CustomType;
 use relay_config::CustomTypeImport;
+use relay_config::ModuleImportConfig;
+use relay_config::ModuleProvider;
 use relay_config::ProjectConfig;
 use relay_config::ProjectName;
 use relay_test_schema::get_test_schema;
@@ -40,7 +43,24 @@ use relay_typegen::TypegenLanguage;
 
 type FnvIndexMap<K, V> = IndexMap<K, V, FnvBuildHasher>;
 
+fn typename_discriminated_unions_flag(fixture: &Fixture<'_>) -> FeatureFlag {
+    match fixture.file_name {
+        "typename-discriminated-unions.graphql" => FeatureFlag::Limited {
+            allowlist: [
+                "TypenameDiscriminatedUnionsSingleArmEnabled".intern(),
+                "TypenameDiscriminatedUnionsCommonFieldEnabled".intern(),
+                "TypenameDiscriminatedUnionsNestedEnabledQuery".intern(),
+                "TypenameDiscriminatedUnionsNamedFragmentEnabled".intern(),
+            ]
+            .into_iter()
+            .collect(),
+        },
+        _ => FeatureFlag::Enabled,
+    }
+}
+
 pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> {
+    let enable_relay_rsc = fixture.content.contains("# relay:enable_relay_rsc");
     let parts = fixture.content.split("%extensions%").collect::<Vec<_>>();
     let (source, schema) = match parts.as_slice() {
         [source, extensions] => (source, get_test_schema_with_extensions(extensions)),
@@ -99,6 +119,16 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
     let project_config = ProjectConfig {
         name: ProjectName::default(),
         js_module_format: JsModuleFormat::Haste,
+        module_import_config: if enable_relay_rsc {
+            ModuleImportConfig {
+                dynamic_module_provider: Some(ModuleProvider::Custom {
+                    statement: "() => import('<$module>')".intern(),
+                }),
+                ..Default::default()
+            }
+        } else {
+            ModuleImportConfig::default()
+        },
         typegen_config: TypegenConfig {
             language: TypegenLanguage::TypeScript,
             custom_scalar_types,
@@ -106,9 +136,21 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
                 .content
                 .contains("# typegen_config.use_import_type_syntax = true"),
             custom_error_type,
+            rsc_node_type: if fixture.content.contains("# relay:rsc_node_type = unknown") {
+                Some(CustomType::Name("unknown".intern()))
+            } else if fixture.content.contains("# relay:rsc_node_type") {
+                Some(CustomType::Path(CustomTypeImport {
+                    name: "ReactNode".intern(),
+                    path: "react".into(),
+                }))
+            } else {
+                TypegenConfig::default().rsc_node_type
+            },
             ..Default::default()
         },
         feature_flags: Arc::new(FeatureFlags {
+            enable_relay_rsc,
+            enable_typename_discriminated_unions: typename_discriminated_unions_flag(fixture),
             ..Default::default()
         }),
         ..Default::default()

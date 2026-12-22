@@ -20,25 +20,25 @@ const {FRAGMENTS_KEY} = require('./RelayStoreUtils');
 const invariant = require('invariant');
 
 type HasSpread<TFragmentType> = {
-  +$fragmentSpreads: TFragmentType,
+  readonly $fragmentSpreads: TFragmentType,
   ...
 };
 
 /**
  * Reads an @inline data fragment that was spread into the parent fragment.
  */
-declare function readInlineData<TFragmentType: FragmentType, TData>(
+declare function readInlineData<TFragmentType extends FragmentType, TData>(
   fragment: InlineFragment<TFragmentType, TData>,
   key: HasSpread<TFragmentType>,
 ): TData;
-declare function readInlineData<TFragmentType: FragmentType, TData>(
+declare function readInlineData<TFragmentType extends FragmentType, TData>(
   fragment: InlineFragment<TFragmentType, TData>,
   key: ?HasSpread<TFragmentType>,
 ): ?TData;
 
 function readInlineData(
   fragment: GraphQLTaggedNode,
-  fragmentRef: unknown,
+  fragmentRef: ?{[key: string]: {[key: string]: unknown}, ...},
 ): unknown {
   const inlineDataFragment = getInlineDataFragment(fragment);
   if (fragmentRef == null) {
@@ -49,7 +49,6 @@ function readInlineData(
     'readInlineData(): Expected an object, got `%s`.',
     typeof fragmentRef,
   );
-  // $FlowFixMe[incompatible-use]
   const inlineData = fragmentRef[FRAGMENTS_KEY]?.[inlineDataFragment.name];
   invariant(
     inlineData != null,

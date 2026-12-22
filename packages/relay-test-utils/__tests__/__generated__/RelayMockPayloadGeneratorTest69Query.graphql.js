@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<309957a62e905d3425d4f81481e7e955>>
+ * @generated SignedSource<<e94f554ec44c3536364e08019f8782fa>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -18,21 +17,21 @@
 
 /*::
 import type { ConcreteRequest, Query } from 'relay-runtime';
-export type RelayMockPayloadGeneratorTest69Query$variables = {||};
-export type RelayMockPayloadGeneratorTest69Query$data = {|
-  +a: ?{|
-    +id: string,
-    +name: ?string,
-  |},
-  +b: ?{|
-    +emailAddresses: ?ReadonlyArray<?string>,
-    +id: string,
-  |},
-|};
-export type RelayMockPayloadGeneratorTest69Query = {|
+export type RelayMockPayloadGeneratorTest69Query$variables = {};
+export type RelayMockPayloadGeneratorTest69Query$data = {
+  readonly a: ?{
+    readonly id: string,
+    readonly name: ?string,
+  },
+  readonly b: ?{
+    readonly emailAddresses: ?ReadonlyArray<?string>,
+    readonly id: string,
+  },
+};
+export type RelayMockPayloadGeneratorTest69Query = {
   response: RelayMockPayloadGeneratorTest69Query$data,
   variables: RelayMockPayloadGeneratorTest69Query$variables,
-|};
+};
 */
 
 var node/*: ConcreteRequest*/ = (function(){
@@ -52,7 +51,7 @@ v1 = [
     "name": "me",
     "plural": false,
     "selections": [
-      (v0/*: any*/),
+      (v0/*:: as any*/),
       {
         "alias": null,
         "args": null,
@@ -71,7 +70,7 @@ v1 = [
     "name": "me",
     "plural": false,
     "selections": [
-      (v0/*: any*/),
+      (v0/*:: as any*/),
       {
         "alias": null,
         "args": null,
@@ -89,7 +88,7 @@ return {
     "kind": "Fragment",
     "metadata": null,
     "name": "RelayMockPayloadGeneratorTest69Query",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Query",
     "abstractKey": null
   },
@@ -98,7 +97,7 @@ return {
     "argumentDefinitions": [],
     "kind": "Operation",
     "name": "RelayMockPayloadGeneratorTest69Query",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "aa793dad7066cf4e3f72d5686a723d95",
@@ -112,10 +111,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "48d7660f11592357fff0034ab33441bc";
+  (node/*:: as any*/).hash = "48d7660f11592357fff0034ab33441bc";
 }
 
-module.exports = ((node/*: any*/)/*: Query<
+module.exports = ((node/*:: as any*/)/*:: as Query<
   RelayMockPayloadGeneratorTest69Query$variables,
   RelayMockPayloadGeneratorTest69Query$data,
 >*/);

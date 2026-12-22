@@ -24,11 +24,10 @@ type ValidationContext = {
   visitedPaths: Set<string>,
   path: string,
   variables: Variables,
-  missingDiff: Object,
-  extraDiff: Object,
+  missingDiff: any,
+  extraDiff: any,
   moduleImportPaths: Set<string>,
 };
-// $FlowFixMe[method-unbinding] added when improving typing for this parameters
 const hasOwnProperty = Object.prototype.hasOwnProperty;
 
 let validateMutation:
@@ -41,7 +40,7 @@ let validateMutation:
 if (__DEV__) {
   const addFieldToDiff = (
     path: string,
-    diff: Object,
+    diff: any,
     isScalar: void | boolean,
   ) => {
     let deepLoc = diff;
@@ -56,9 +55,9 @@ if (__DEV__) {
     });
   };
   validateMutation = (
-    optimisticResponse: Object,
+    optimisticResponse: any,
     mutation: ConcreteRequest,
-    variables: ?Object,
+    variables: ?any,
   ) => {
     const operationName = mutation.operation.name;
     const context: ValidationContext = {
@@ -90,7 +89,7 @@ if (__DEV__) {
   };
 
   const validateSelections = (
-    optimisticResponse: Object,
+    optimisticResponse: any,
     selections: ReadonlyArray<NormalizationSelection>,
     context: ValidationContext,
   ) => {
@@ -100,7 +99,7 @@ if (__DEV__) {
   };
 
   const validateSelection = (
-    optimisticResponse: Object,
+    optimisticResponse: any,
     selection: NormalizationSelection,
     context: ValidationContext,
   ): void => {
@@ -108,7 +107,6 @@ if (__DEV__) {
       case 'Condition':
         validateSelections(optimisticResponse, selection.selections, context);
         return;
-      case 'ClientComponent':
       case 'FragmentSpread':
         validateSelections(
           optimisticResponse,
@@ -146,6 +144,7 @@ if (__DEV__) {
       case 'TypeDiscriminator':
         return validateAbstractKey(context, selection.abstractKey);
       case 'ClientEdgeToClientObject':
+      case 'ClientEdgeToServerObject':
       case 'LinkedHandle':
       case 'ScalarHandle':
       case 'Defer':
@@ -176,7 +175,7 @@ if (__DEV__) {
   };
 
   const validateField = (
-    optimisticResponse: Object,
+    optimisticResponse: any,
     field: NormalizationField,
     context: ValidationContext,
   ) => {
@@ -185,6 +184,8 @@ if (__DEV__) {
     context.visitedPaths.add(path);
     switch (field.kind) {
       case 'ScalarField':
+        /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this typing
+         * unsoundness in flow */
         if (hasOwnProperty.call(optimisticResponse, fieldName) === false) {
           addFieldToDiff(path, context.missingDiff, true);
         }
@@ -193,6 +194,8 @@ if (__DEV__) {
         const selections = field.selections;
         if (
           optimisticResponse[fieldName] === null ||
+          /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this
+           * typing unsoundness in flow */
           (hasOwnProperty.call(optimisticResponse, fieldName) &&
             optimisticResponse[fieldName] === undefined)
         ) {
@@ -229,7 +232,7 @@ if (__DEV__) {
   };
 
   const validateOptimisticResponse = (
-    optimisticResponse: Object,
+    optimisticResponse: any,
     context: ValidationContext,
   ) => {
     if (Array.isArray(optimisticResponse)) {
@@ -261,4 +264,8 @@ if (__DEV__) {
   };
 }
 
-module.exports = validateMutation as (Object, ConcreteRequest, ?Object) => void;
+module.exports = validateMutation as (
+  v0: any,
+  v1: ConcreteRequest,
+  v2: ?any,
+) => void;

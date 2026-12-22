@@ -979,7 +979,9 @@ skipIf(
       ],
       [
         {
+          fieldError: null,
           fieldPath: 'username',
+          fieldValue: undefined,
           handled: true,
           kind: 'missing_required_field.throw',
           owner: 'ResolverThatThrows',
@@ -1512,6 +1514,107 @@ describe('client-only fragments', () => {
     // $FlowFixMe[incompatible-use]
     expect(renderer.toJSON()).toEqual('Loading...');
   });
+
+  test('logs suspense.resolver with isMount=true when suspending during initial mount', () => {
+    const logger = jest.fn();
+    const environment = new RelayModernEnvironment({
+      network: RelayNetwork.create(jest.fn()),
+      store: new RelayModernStore(RelayRecordSource.create()),
+      log: logger,
+    });
+    environment.commitPayload(
+      createOperationDescriptor(LiveResolversTestLiveResolverSuspenseQuery, {
+        id: '1',
+      }),
+      {
+        node: {__typename: 'User', id: '1'},
+      },
+    );
+
+    // Start with counter=1 (odd) so the resolver suspends on mount
+    GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+
+    let renderer;
+    TestRenderer.act(() => {
+      renderer = TestRenderer.create(
+        <Environment environment={environment}>
+          <TestComponent id="1" />
+        </Environment>,
+      );
+    });
+
+    expect(renderer?.toJSON()).toEqual('Loading...');
+
+    const resolverEvents = logger.mock.calls
+      .map(call => call[0])
+      .filter(event => event.name === 'suspense.resolver');
+    expect(resolverEvents.length).toBeGreaterThan(0);
+    // Component hasn't mounted yet, so isMount should be true
+    expect(resolverEvents[0]).toMatchObject({
+      name: 'suspense.resolver',
+      isMount: true,
+    });
+    expect(resolverEvents[0].fragment.name).toBe(
+      'LiveResolversTestCounterUserFragment',
+    );
+    expect(resolverEvents[0].fragmentOwner.node.params.name).toBe(
+      'LiveResolversTestLiveResolverSuspenseQuery',
+    );
+  });
+
+  test('logs suspense.resolver with isMount=false when suspending after mount', () => {
+    const logger = jest.fn();
+    const environment = new RelayModernEnvironment({
+      network: RelayNetwork.create(jest.fn()),
+      store: new RelayModernStore(RelayRecordSource.create()),
+      log: logger,
+    });
+    environment.commitPayload(
+      createOperationDescriptor(LiveResolversTestLiveResolverSuspenseQuery, {
+        id: '1',
+      }),
+      {
+        node: {__typename: 'User', id: '1'},
+      },
+    );
+
+    // Start with counter=0 (even), component mounts without suspending
+    let renderer;
+    TestRenderer.act(() => {
+      renderer = TestRenderer.create(
+        <Environment environment={environment}>
+          <TestComponent id="1" />
+        </Environment>,
+      );
+    });
+    expect(renderer?.toJSON()).toEqual('0');
+
+    // Clear logs, then increment to odd to trigger suspense after mount
+    logger.mockClear();
+    TestRenderer.act(() => {
+      GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+    });
+    TestRenderer.act(() => jest.runAllImmediates());
+
+    // $FlowFixMe[incompatible-use]
+    expect(renderer.toJSON()).toEqual('Loading...');
+
+    const resolverEvents = logger.mock.calls
+      .map(call => call[0])
+      .filter(event => event.name === 'suspense.resolver');
+    expect(resolverEvents.length).toBeGreaterThan(0);
+    // Component was already mounted, so isMount should be false
+    expect(resolverEvents[0]).toMatchObject({
+      name: 'suspense.resolver',
+      isMount: false,
+    });
+    expect(resolverEvents[0].fragment.name).toBe(
+      'LiveResolversTestCounterUserFragment',
+    );
+    expect(resolverEvents[0].fragmentOwner.node.params.name).toBe(
+      'LiveResolversTestLiveResolverSuspenseQuery',
+    );
+  });
 });
 
 test('Subscriptions cleaned up correctly after GC', () => {
@@ -1564,22 +1667,6 @@ test('Subscriptions cleaned up correctly after GC', () => {
   });
   expect(snapshot.isMissingData).toBe(false);
 
-  // Note: this is another issue with GC here.
-  // Our GC will remove **all** records from the store(including __ROOT__) if they are not retained.
-  //
-  // So in this test we need to retain some unrelevant records in the store to keep the __ROOT__
-  // record arount after GC run.
-  environment.retain(
-    createOperationDescriptor(
-      graphql`
-        query LiveResolversTestWithGCCounterQuery {
-          counter_no_fragment
-        }
-      `,
-      {},
-    ),
-  );
-
   const subscriptionsCountBeforeGCRun = GLOBAL_STORE.getSubscriptionsCount();
 
   // Go-go-go! Clean the store!
@@ -1618,6 +1705,51 @@ test('Subscriptions cleaned up correctly after GC', () => {
     live_counter_with_possible_missing_fragment_data: 1,
   });
   expect(snapshot.isMissingData).toBe(false);
+});
+
+test('useClientQuery reads a Live Resolver after GC evicts every record', () => {
+  const store = new RelayModernStore(RelayRecordSource.create(), {
+    gcReleaseBufferSize: 0,
+  });
+  const environment = new RelayModernEnvironment({
+    network: RelayNetwork.create(jest.fn()),
+    store,
+  });
+
+  // Nothing is retained, so GC evicts every record, the root included.
+  store.scheduleGC();
+  jest.runAllImmediates();
+
+  function TestComponent() {
+    const data = useClientQuery(
+      graphql`
+        query LiveResolversTestAfterFullGCQuery {
+          counter_no_fragment
+        }
+      `,
+      {},
+    );
+    return data.counter_no_fragment;
+  }
+
+  let renderer;
+  TestRenderer.act(() => {
+    renderer = TestRenderer.create(
+      <RelayEnvironmentProvider environment={environment}>
+        <React.Suspense fallback="Loading...">
+          <TestComponent />
+        </React.Suspense>
+      </RelayEnvironmentProvider>,
+    );
+  });
+  // $FlowFixMe[incompatible-use]
+  expect(renderer.toJSON()).toEqual('0');
+
+  TestRenderer.act(() => {
+    GLOBAL_STORE.dispatch({type: 'INCREMENT'});
+  });
+  // $FlowFixMe[incompatible-use]
+  expect(renderer.toJSON()).toEqual('1');
 });
 
 test('Errors when reading a @live resolver that does not return a LiveState object', () => {

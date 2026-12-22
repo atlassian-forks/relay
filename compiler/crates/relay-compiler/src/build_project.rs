@@ -24,12 +24,16 @@ pub mod get_artifacts_file_hash_map;
 mod log_program_stats;
 mod persist_operations;
 mod project_asts;
+mod shadow_return_conversion;
 mod source_control;
 mod validate;
 
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 pub use artifact_generated_types::ArtifactGeneratedTypes;
 use build_ir::BuildIRResult;
@@ -58,6 +62,7 @@ use graphql_ir::FragmentDefinitionNameSet;
 use graphql_ir::Program;
 use indexmap::IndexSet;
 use log::debug;
+use log::error;
 use log::info;
 use log::warn;
 use petgraph::unionfind::UnionFind;
@@ -89,6 +94,7 @@ use crate::artifact_map::ArtifactMap;
 use crate::artifact_map::ArtifactSourceKey;
 use crate::compiler_state::ArtifactMapKind;
 use crate::compiler_state::CompilerState;
+use crate::compiler_state::SchemaChangeCheck;
 use crate::config::Config;
 use crate::config::ProjectConfig;
 use crate::errors::BuildProjectError;
@@ -221,6 +227,10 @@ fn build_raw_program_chunks(
         if !buffer.is_empty() {
             chunks.push(buffer);
         }
+        // LPT (longest-processing-time) scheduling: sort chunks DESC by
+        // definition count so rayon dispatches the biggest chunks first and
+        // smaller chunks fill tail-end idle slots.
+        chunks.sort_by_key(|chunk| std::cmp::Reverse(chunk.len()));
         log_event.stop(chunkify_time);
         chunks
     };
@@ -245,8 +255,12 @@ pub fn validate_program(
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
     let timer = log_event.start("validate_time");
     log_event.number("validate_documents_count", program.document_count());
-    let result = validate(program, project_config, &config.additional_validations)
-        .map(|result| result.diagnostics);
+    let result = validate(
+        program,
+        project_config,
+        config.additional_validations.as_ref(),
+    )
+    .map(|result| result.diagnostics);
 
     log_event.stop(timer);
 
@@ -263,8 +277,12 @@ pub fn validate_reader_program(
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
     let timer = log_event.start("validate_reader_time");
     log_event.number("validate_reader_documents_count", program.document_count());
-    let result = validate_reader(program, project_config, &config.additional_validations)
-        .map(|result| result.diagnostics);
+    let result = validate_reader(
+        program,
+        project_config,
+        config.additional_validations.as_ref(),
+    )
+    .map(|result| result.diagnostics);
 
     log_event.stop(timer);
 
@@ -308,24 +326,46 @@ pub fn build_programs(
     log_event: &impl PerfLogEvent,
     perf_logger: Arc<impl PerfLogger + 'static>,
 ) -> Result<BuildProgramsOutput, BuildProjectFailure> {
+    let schema_change_safety_timer = log_event.start("schema_change_safety_time");
     let project_name = project_config.name;
     let mut build_mode = if !compiler_state.has_processed_changes() {
         BuildMode::Full
     } else {
+        log_event.bool(
+            "schema_diff_changed_sources_only",
+            config.schema_diff_changed_sources_only,
+        );
         let project_schema_change = compiler_state.schema_change_safety(
             log_event,
             project_name,
-            &project_config.schema_config,
+            project_config,
+            Some(&schema),
+            config.schema_diff_changed_sources_only,
+            SchemaChangeCheck::Project,
         );
         match project_schema_change {
             SchemaChangeSafety::Unsafe => BuildMode::Full,
             SchemaChangeSafety::Safe | SchemaChangeSafety::SafeWithIncrementalBuild(_) => {
                 let base_schema_change = if let Some(base) = project_config.base {
-                    compiler_state.schema_change_safety(
-                        log_event,
-                        base,
-                        &project_config.schema_config,
-                    )
+                    // When the base project shares the same pending schema
+                    // sources as this project, the expensive schema rebuild
+                    // and diff would produce an identical result — the
+                    // project's own check already captured these changes.
+                    // Skip it and only check extensions/docblocks/full_sources.
+                    if compiler_state.projects_share_pending_schemas(project_name, base)
+                        && !compiler_state.has_pending_non_schema_changes(base)
+                    {
+                        SchemaChangeSafety::Safe
+                    } else {
+                        compiler_state.schema_change_safety(
+                            log_event,
+                            base,
+                            project_config,
+                            None,
+                            config.schema_diff_changed_sources_only,
+                            SchemaChangeCheck::BaseProject,
+                        )
+                    }
                 } else {
                     SchemaChangeSafety::Safe
                 };
@@ -349,6 +389,7 @@ pub fn build_programs(
             }
         }
     };
+    log_event.stop(schema_change_safety_timer);
     if !config.has_schema_change_incremental_build {
         // Killswitch here to bail out of schema based incremental builds
         build_mode = if let BuildMode::IncrementalWithSchemaChanges(_) = build_mode {
@@ -356,6 +397,9 @@ pub fn build_programs(
         } else {
             build_mode
         }
+    }
+    if let BuildMode::IncrementalWithSchemaChanges(changes) = &build_mode {
+        log_event.number("incremental_schema_change_count", changes.len());
     }
     log_event.bool(
         "is_incremental_build",
@@ -387,11 +431,8 @@ pub fn build_programs(
         .into_par_iter()
         .map(
             |program| -> Result<(Programs, Vec<Diagnostic>), Vec<Diagnostic>> {
-                // Call validation rules that go beyond type checking.
-                // FIXME: Return non-fatal diagnostics from transforms (only validations for now)
                 let mut diagnostics =
                     validate_program(config, project_config, &program, log_event)?;
-
                 let programs = transform_program(
                     project_config,
                     Arc::new(program),
@@ -415,6 +456,7 @@ pub fn build_programs(
         .collect::<Vec<_>>();
     log_event.stop(validate_and_transform_all_timer);
 
+    let merge_programs_timer = log_event.start("combine_build_programs_time");
     let results: Vec<(Programs, Vec<Diagnostic>)> =
         try_all(validation_results).map_err(|diagnostics| {
             BuildProjectFailure::Error(BuildProjectError::ValidationErrors {
@@ -432,6 +474,7 @@ pub fn build_programs(
             (programs, diagnostics)
         },
     );
+    log_event.stop(merge_programs_timer);
 
     Ok(WithDiagnostics {
         item: (programs, Arc::new(source_hashes)),
@@ -473,7 +516,9 @@ pub fn build_project(
     let ProjectAstData {
         project_asts,
         base_fragment_names,
-    } = get_project_asts(&schema, graphql_asts_map, project_config)?;
+    } = log_event.time("get_asts_time", || {
+        get_project_asts(&schema, graphql_asts_map, project_config)
+    })?;
 
     if compiler_state.should_cancel_current_build() {
         debug!("Build is cancelled: updates in source code/or new file changes are pending.");
@@ -509,11 +554,13 @@ pub fn build_project(
         .collect();
     log_event.stop(artifacts_timer);
 
+    let merge_timer = log_event.start("merge_programs_time");
     let mut iter: std::vec::IntoIter<Programs> = programs.into_iter();
     let mut programs = iter.next().expect("Expect at least one result");
     for temp_programs in iter {
         merge_programs(&mut programs, temp_programs);
     }
+    log_event.stop(merge_timer);
 
     log_event.number(
         "generated_artifacts",
@@ -563,12 +610,28 @@ pub async fn commit_project(
     // Dirty artifacts that should be removed if no longer in the artifacts map
     mut artifacts_to_remove: DashSet<PathBuf, FnvBuildHasher>,
     source_control_update_status: Arc<SourceControlUpdateStatus>,
+    // Pre-spawned Eden hash map RPC handle, started earlier in compiler.rs
+    // to overlap with build_commit_state processing.
+    hash_map_handle: Option<get_artifacts_file_hash_map::ArtifactHashMapHandle>,
+    // The schema the project's programs were built from, when its persist
+    // config asks for it to be sent with each document. Assembled by the
+    // caller, which holds the compiler state the schema was built from.
+    schema_text: Option<Arc<String>>,
 ) -> Result<ArtifactMap, BuildProjectFailure> {
     let log_event = perf_logger.create_event("commit_project");
     log_event.string("project", project_config.name.to_string());
     let commit_time = log_event.start("commit_project_time");
 
-    let fragment_locations = FragmentLocations::new(programs.typegen.fragments());
+    // Combine fragments from `source` (retains base-project fragments that
+    // `remove_base_fragments` strips from `typegen`) with fragments from
+    // `typegen` (contains synthesized fragments such as resolver model
+    // fragments that are not present in the raw source program).
+    let fragment_locations = FragmentLocations::new(
+        programs
+            .source
+            .fragments()
+            .chain(programs.typegen.fragments()),
+    );
     if source_control_update_status.is_started() {
         debug!("commit_project cancelled before persisting due to source control updates");
         return Err(BuildProjectFailure::Cancelled);
@@ -588,6 +651,7 @@ pub async fn commit_project(
             &(*operation_persister),
             &log_event,
             &programs,
+            schema_text,
         )
         .await?;
         log_event.stop(persist_operations_timer);
@@ -628,15 +692,21 @@ pub async fn commit_project(
         }
     };
 
-    let artifacts_file_hash_map = match &config.get_artifacts_file_hash_map {
-        Some(get_fn) => {
+    // Await the prefetched hash map. The timer measures only the remaining
+    // wait time — if the Eden RPC completed during persist/generate above,
+    // this resolves immediately (~0ms).
+    let artifacts_file_hash_map = match hash_map_handle {
+        Some(handle) => {
             let get_artifacts_file_hash_map_timer =
                 log_event.start("get_artifacts_file_hash_map_time");
-            let res = get_fn(&artifacts).await;
+            let res = handle.await.unwrap_or_else(|e| {
+                error!("hash map prefetch failed: {e}");
+                None
+            });
             log_event.stop(get_artifacts_file_hash_map_timer);
             res
         }
-        _ => None,
+        None => None,
     };
 
     // Write the generated artifacts to disk. This step is separate from
@@ -653,13 +723,14 @@ pub async fn commit_project(
                 should_stop_updating_artifacts,
                 &artifacts,
                 &fragment_locations,
-                &artifacts_file_hash_map,
+                artifacts_file_hash_map.as_ref(),
+                &log_event,
             )?;
             for artifact in &artifacts {
                 if !existing_artifacts.remove(&artifact.path) {
                     debug!(
                         "[{}] new artifact {:?} from definitions {:?}",
-                        project_config.name, &artifact.path, &artifact.artifact_source_keys
+                        project_config.name, artifact.path, artifact.artifact_source_keys
                     );
                 }
             }
@@ -689,7 +760,8 @@ pub async fn commit_project(
                 should_stop_updating_artifacts,
                 &artifacts,
                 &fragment_locations,
-                &artifacts_file_hash_map,
+                artifacts_file_hash_map.as_ref(),
+                &log_event,
             )?;
             artifacts.into_par_iter().for_each(|artifact| {
                 current_paths_map.insert(artifact);
@@ -773,7 +845,7 @@ The compiler may produce outdated artifacts, but it will regenerate the correct 
         project_config.name,
         programs.reader.document_count(),
         programs.normalization.document_count(),
-        programs.operation_text.document_count()
+        programs.operation_text.document_count(),
     );
     log_event.stop(commit_time);
     log_event.complete();
@@ -781,6 +853,7 @@ The compiler may produce outdated artifacts, but it will regenerate the correct 
     Ok(next_artifact_map)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_artifacts<F: Fn() -> bool + Sync + Send>(
     config: &Config,
     project_config: &ProjectConfig,
@@ -788,16 +861,38 @@ fn write_artifacts<F: Fn() -> bool + Sync + Send>(
     should_stop_updating_artifacts: F,
     artifacts: &[Artifact],
     fragment_locations: &FragmentLocations,
-    artifacts_file_hash_map: &Option<FxHashMap<String, Option<String>>>,
+    artifacts_file_hash_map: Option<&FxHashMap<String, Option<String>>>,
+    log_event: &impl PerfLogEvent,
 ) -> Result<(), BuildProjectFailure> {
+    // Cumulative CPU time summed across all parallel rayon threads (not
+    // wall-clock). Accumulated in microseconds (not millis) because
+    // per-artifact operations are sub-millisecond — as_millis() would
+    // truncate each to 0. Converted to ms when logging to Scuba.
+    let codegen_us = AtomicUsize::new(0);
+    let should_write_us = AtomicUsize::new(0);
+    let write_us = AtomicUsize::new(0);
+    let count_written = AtomicUsize::new(0);
+    let count_skipped = AtomicUsize::new(0);
+
     artifacts.par_chunks(8).try_for_each_init(
         || Printer::with_dedupe(project_config),
         |printer, artifacts| {
+            // Accumulate per-chunk to minimize atomic contention across threads.
+            // Only one batch of atomic ops per chunk (8 artifacts) instead of
+            // per artifact.
+            let mut chunk_codegen_us = 0usize;
+            let mut chunk_sw_us = 0usize;
+            let mut chunk_write_us = 0usize;
+            let mut chunk_written = 0usize;
+            let mut chunk_skipped = 0usize;
+
             for artifact in artifacts {
                 if should_stop_updating_artifacts() {
                     return Err(BuildProjectFailure::Cancelled);
                 }
                 let path = config.root_dir.join(&artifact.path);
+
+                let codegen_start = Instant::now();
                 let content = artifact.content.as_bytes(
                     config,
                     project_config,
@@ -806,21 +901,60 @@ fn write_artifacts<F: Fn() -> bool + Sync + Send>(
                     artifact.source_file,
                     fragment_locations,
                 );
+                chunk_codegen_us += codegen_start.elapsed().as_micros() as usize;
+
                 let file_hash = match artifact.path.to_str() {
                     Some(key) => artifacts_file_hash_map
                         .as_ref()
                         .and_then(|map| map.get(key).cloned().flatten()),
                     _ => None,
                 };
-                if config
+
+                let sw_start = Instant::now();
+                let needs_write = config
                     .artifact_writer
-                    .should_write(&path, &content, file_hash)?
-                {
+                    .should_write(&path, &content, file_hash)?;
+                chunk_sw_us += sw_start.elapsed().as_micros() as usize;
+
+                if needs_write {
+                    let write_start = Instant::now();
                     config.artifact_writer.write(path, content)?;
+                    chunk_write_us += write_start.elapsed().as_micros() as usize;
+                    chunk_written += 1;
+                } else {
+                    chunk_skipped += 1;
                 }
             }
+
+            codegen_us.fetch_add(chunk_codegen_us, Ordering::Relaxed);
+            should_write_us.fetch_add(chunk_sw_us, Ordering::Relaxed);
+            write_us.fetch_add(chunk_write_us, Ordering::Relaxed);
+            count_written.fetch_add(chunk_written, Ordering::Relaxed);
+            count_skipped.fetch_add(chunk_skipped, Ordering::Relaxed);
             Ok(())
         },
     )?;
+
+    log_event.number(
+        "write_artifacts_codegen_cpu_time",
+        codegen_us.load(Ordering::Relaxed) / 1000,
+    );
+    log_event.number(
+        "write_artifacts_should_write_cpu_time",
+        should_write_us.load(Ordering::Relaxed) / 1000,
+    );
+    log_event.number(
+        "write_artifacts_write_cpu_time",
+        write_us.load(Ordering::Relaxed) / 1000,
+    );
+    log_event.number(
+        "write_artifacts_count_written",
+        count_written.load(Ordering::Relaxed),
+    );
+    log_event.number(
+        "write_artifacts_count_skipped",
+        count_skipped.load(Ordering::Relaxed),
+    );
+
     Ok(())
 }

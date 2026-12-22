@@ -11,11 +11,11 @@
 
 const {graphql} = require('../../query/GraphQLTag');
 const LiveResolverStore = require('../live-resolvers/LiveResolverStore');
-const {waitForFragmentData} = require('../observeFragmentExperimental');
 const {
   createOperationDescriptor,
 } = require('../RelayModernOperationDescriptor');
 const RelayRecordSource = require('../RelayRecordSource');
+const {waitForFragmentData} = require('../waitForFragmentExperimental');
 const {GLOBAL_STORE} = require('./resolvers/ExampleExternalStateStore');
 const {createMockEnvironment} = require('relay-test-utils-internal');
 
@@ -218,6 +218,6 @@ test('data goes missing due to unrelated query response (@throwOnFieldErrro)', a
     result = e;
   }
   expect(result?.message).toEqual(
-    "Relay: Missing expected data at path 'me.name' in 'waitForFragmentDataTestMissingDataThrowOnFieldErrorFragment'.",
+    "Relay: Missing expected data at path 'me.name' in 'waitForFragmentDataTestMissingDataThrowOnFieldErrorFragment'. See https://relay.dev/docs/next/debugging/why-null/ for likely causes.",
   );
 });

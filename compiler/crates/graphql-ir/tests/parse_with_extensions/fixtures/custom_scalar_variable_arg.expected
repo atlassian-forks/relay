@@ -42,7 +42,7 @@ extend type Query {
                     },
                     type_: NonNull(
                         Named(
-                            Scalar(9),
+                            Scalar(10),
                         ),
                     ),
                     default_value: None,
@@ -55,7 +55,7 @@ extend type Query {
                     alias: None,
                     definition: WithLocation {
                         location: custom_scalar_variable_arg.graphql:100:115,
-                        item: FieldID(527),
+                        item: FieldID(533),
                     },
                     arguments: [
                         Argument {
@@ -77,7 +77,7 @@ extend type Query {
                                         },
                                         type_: NonNull(
                                             Named(
-                                                Scalar(9),
+                                                Scalar(10),
                                             ),
                                         ),
                                     },
@@ -91,7 +91,7 @@ extend type Query {
                             alias: None,
                             definition: WithLocation {
                                 location: custom_scalar_variable_arg.graphql:151:161,
-                                item: FieldID(529),
+                                item: FieldID(535),
                             },
                             arguments: [],
                             directives: [],
@@ -102,7 +102,7 @@ extend type Query {
                     alias: None,
                     definition: WithLocation {
                         location: custom_scalar_variable_arg.graphql:172:194,
-                        item: FieldID(528),
+                        item: FieldID(534),
                     },
                     arguments: [
                         Argument {
@@ -124,7 +124,7 @@ extend type Query {
                                         },
                                         type_: NonNull(
                                             Named(
-                                                Scalar(9),
+                                                Scalar(10),
                                             ),
                                         ),
                                     },

@@ -19,6 +19,9 @@ pub enum SchemaError {
     #[error("Duplicate directive definition '{0}'.")]
     DuplicateDirectiveDefinition(StringKey),
 
+    #[error("Cannot extend directive '{0}', the directive is not defined on the schema.")]
+    ExtendUndefinedDirective(StringKey),
+
     #[error("Cannot extend type '{0}', the type is not defined on the server schema.")]
     ExtendUndefinedType(StringKey),
 
@@ -51,4 +54,14 @@ pub enum SchemaError {
 
     #[error("Reference to undefined directive '{0}'.")]
     UndefinedDirective(StringKey),
+
+    #[error("The directive `@{0}` can only be used once at this location, but was used {1} times.")]
+    RepeatedNonRepeatableDirective(StringKey, usize),
+
+    #[error(
+        "Schema shard files did not form a complete SDL document — the last file in the sequence \
+         did not end with `}}`.\n\n\
+         All files processed in order:\n{all_files}"
+    )]
+    IncompleteSchemaDocument { all_files: String },
 }

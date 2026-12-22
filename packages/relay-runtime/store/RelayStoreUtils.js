@@ -35,13 +35,14 @@ const {stableCopy} = require('../util/stableCopy');
 const invariant = require('invariant');
 
 export type Arguments = {
-  +FRAGMENT_POINTER_IS_WITHIN_UNMATCHED_TYPE_REFINEMENT?: boolean,
-  +[string]: unknown,
+  readonly FRAGMENT_POINTER_IS_WITHIN_UNMATCHED_TYPE_REFINEMENT?: boolean,
+  readonly [key: string]: unknown,
 };
 
 const {VARIABLE, LITERAL, OBJECT_VALUE, LIST_VALUE} = RelayConcreteNode;
 
 const ERRORS_KEY: '__errors' = '__errors';
+const FIELD_GRANULAR_NOTIFICATIONS_KEY = '__fieldGranularNotifications';
 const MODULE_COMPONENT_KEY_PREFIX = '__module_component_';
 const MODULE_OPERATION_KEY_PREFIX = '__module_operation_';
 
@@ -58,7 +59,7 @@ function getArgumentValue(
     // The Relay compiler generates stable ConcreteArgument values.
     return arg.value;
   } else if (arg.kind === OBJECT_VALUE) {
-    const value: {[string]: unknown} = {};
+    const value: {[key: string]: unknown} = {};
     arg.fields.forEach(field => {
       value[field.name] = getArgumentValue(field, variables);
     });
@@ -83,7 +84,7 @@ function getArgumentValues(
 ): Arguments {
   const values: {
     FRAGMENT_POINTER_IS_WITHIN_UNMATCHED_TYPE_REFINEMENT?: boolean,
-    [string]: unknown,
+    [key: string]: unknown,
   } = {};
   if (isWithinUnmatchedTypeRefinement) {
     values[
@@ -163,9 +164,10 @@ function getStorageKey(
 
   const args = getArguments(field);
   const name = field.name;
-  return args && args.length !== 0
-    ? formatStorageKey(name, getArgumentValues(args, variables))
-    : name;
+  if (!args || args.length === 0) {
+    return name;
+  }
+  return formatStorageKey(name, getArgumentValues(args, variables));
 }
 
 /**
@@ -184,10 +186,11 @@ function getReadTimeResolverStorageKey(
     | NormalizationLiveResolverField,
   variables: Variables,
 ): string {
+  if (RelayFeatureFlags.ENABLE_PERF_STORAGE_KEYS) {
+    return getReadTimeResolverStorageKeyPerf(field, variables);
+  }
   const storageKey = getStorageKey(field, variables);
-  return RelayFeatureFlags.ENABLE_READ_TIME_RESOLVER_STORAGE_KEY_PREFIX
-    ? '$r:' + storageKey // Using inlined string to test the performance impact
-    : storageKey;
+  return '$r:' + storageKey;
 }
 
 /**
@@ -241,12 +244,12 @@ function formatStorageKey(name: string, argValues: ?Arguments): string {
     return name;
   }
   const values = [];
-  for (const argName in argValues) {
-    if (argValues.hasOwnProperty(argName)) {
-      const value = argValues[argName];
-      if (value != null) {
-        values.push(argName + ':' + (JSON.stringify(value) ?? 'undefined'));
-      }
+  const argNames = Object.keys(argValues);
+  for (let i = 0; i < argNames.length; i++) {
+    const argName = argNames[i];
+    const value = argValues[argName];
+    if (value != null) {
+      values.push(argName + ':' + (JSON.stringify(value) ?? 'undefined'));
     }
   }
   return values.length === 0 ? name : name + `(${values.join(',')})`;
@@ -258,7 +261,9 @@ function formatStorageKey(name: string, argValues: ?Arguments): string {
  */
 function getStableVariableValue(name: string, variables: Variables): unknown {
   invariant(
-    variables.hasOwnProperty(name),
+    /* $FlowFixMe[invalid-this-arg] Error exposed after fixing this typing
+     * unsoundness in flow */
+    Object.prototype.hasOwnProperty.call(variables, name),
     'getVariableValue(): Undefined variable `%s`.',
     name,
   );
@@ -273,12 +278,16 @@ function getModuleOperationKey(documentName: string): string {
   return `${MODULE_OPERATION_KEY_PREFIX}${documentName}`;
 }
 
+function getFieldNotificationKey(dataID: string, storageKey: string): string {
+  return `__fn:${dataID}:${storageKey}`;
+}
+
 /**
  * Constants shared by all implementations of RecordSource/MutableRecordSource/etc.
  */
 const RelayStoreUtils = {
   ACTOR_IDENTIFIER_KEY: '__actorIdentifier',
-  CLIENT_EDGE_TRAVERSAL_PATH: '__clientEdgeTraversalPath',
+  PARENT_CLIENT_EDGE: '__parentClientEdge',
   FRAGMENTS_KEY: '__fragments',
   FRAGMENT_OWNER_KEY: '__fragmentOwner',
   FRAGMENT_POINTER_IS_WITHIN_UNMATCHED_TYPE_REFINEMENT:
@@ -286,6 +295,7 @@ const RelayStoreUtils = {
   FRAGMENT_PROP_NAME_KEY: '__fragmentPropName',
   MODULE_COMPONENT_KEY: '__module_component', // alias returned by Reader
   ERRORS_KEY,
+  FIELD_GRANULAR_NOTIFICATIONS_KEY,
   ID_KEY: '__id',
   REF_KEY: '__ref',
   REFS_KEY: '__refs',
@@ -310,6 +320,76 @@ const RelayStoreUtils = {
   getStableStorageKey,
   getModuleComponentKey,
   getModuleOperationKey,
+  getFieldNotificationKey,
 } as const;
+
+// ----------------------------------------------------------------------
+// Optimized variants (`*Perf`) of the functions above.
+// Used only when ENABLE_PERF_STORAGE_KEYS is on; with it off the code above runs
+// unchanged.
+
+function getReadTimeResolverStorageKeyPerf(
+  field:
+    | ReaderRelayResolver
+    | ReaderRelayLiveResolver
+    | NormalizationResolverField
+    | NormalizationLiveResolverField,
+  variables: Variables,
+): string {
+  const cached = staticReadTimeResolverStorageKeys.get(field);
+  if (cached != null) {
+    return cached;
+  }
+  const storageKey = '$r:' + getStorageKey(field, variables); // Using inlined string to test the performance impact
+  if (cached === undefined) {
+    staticReadTimeResolverStorageKeys.set(
+      field,
+      argumentsReferenceVariables(getArguments(field)) ? null : storageKey,
+    );
+  }
+  return storageKey;
+}
+
+// Resolver fields are read on every render and notify, and their prefixed
+// storage key used to be rebuilt each time. When no argument references a
+// variable the key depends only on the field node, so it is built once per
+// node. `null` marks nodes whose key depends on variables.
+const staticReadTimeResolverStorageKeys: WeakMap<
+  | ReaderRelayResolver
+  | ReaderRelayLiveResolver
+  | NormalizationResolverField
+  | NormalizationLiveResolverField,
+  string | null,
+> = new WeakMap();
+
+function argumentsReferenceVariables(
+  args: ?ReadonlyArray<?(NormalizationArgument | ReaderArgument)>,
+): boolean {
+  if (args == null) {
+    return false;
+  }
+  for (let ii = 0; ii < args.length; ii++) {
+    if (argumentReferencesVariables(args[ii])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function argumentReferencesVariables(
+  arg: ?(NormalizationArgument | ReaderArgument),
+): boolean {
+  if (arg == null || arg.kind === LITERAL) {
+    return false;
+  }
+  if (arg.kind === OBJECT_VALUE) {
+    return argumentsReferenceVariables(arg.fields);
+  }
+  if (arg.kind === LIST_VALUE) {
+    return argumentsReferenceVariables(arg.items);
+  }
+  // Variables, and any argument kind added later.
+  return true;
+}
 
 module.exports = RelayStoreUtils;

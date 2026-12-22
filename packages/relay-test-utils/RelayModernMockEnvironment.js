@@ -40,10 +40,10 @@ const {
 } = require('relay-runtime');
 
 type PendingRequest = {
-  +request: RequestParameters,
-  +variables: Variables,
-  +cacheConfig: CacheConfig,
-  +sink: Sink<GraphQLSingularResponse>,
+  readonly request: RequestParameters,
+  readonly variables: Variables,
+  readonly cacheConfig: CacheConfig,
+  readonly sink: Sink<GraphQLSingularResponse>,
 };
 
 const MAX_SIZE = 10;
@@ -91,53 +91,52 @@ type OperationMockResolver = (
 ) => ?GraphQLSingularResponse | ?Error;
 
 type MockFunctions = {
-  +clearCache: () => void,
-  +cachePayload: (
+  readonly clearCache: () => void,
+  readonly cachePayload: (
     request: ConcreteRequest | OperationDescriptor,
     variables: Variables,
     payload: GraphQLSingularResponse,
   ) => void,
-  +isLoading: (
+  readonly isLoading: (
     request: ConcreteRequest | OperationDescriptor,
     variables: Variables,
     cacheConfig?: CacheConfig,
   ) => boolean,
-  +reject: (
+  readonly reject: (
     request: ConcreteRequest | OperationDescriptor,
     error: Error | string,
   ) => void,
-  +nextValue: (
+  readonly nextValue: (
     request: ConcreteRequest | OperationDescriptor,
     payload: GraphQLSingularResponse,
   ) => void,
-  +complete: (request: ConcreteRequest | OperationDescriptor) => void,
-  +resolve: (
+  readonly complete: (request: ConcreteRequest | OperationDescriptor) => void,
+  readonly resolve: (
     request: ConcreteRequest | OperationDescriptor,
     payload: ReadonlyArray<GraphQLSingularResponse> | GraphQLSingularResponse,
   ) => void,
-  +getAllOperations: () => ReadonlyArray<OperationDescriptor>,
-  +findOperation: (
+  readonly getAllOperations: () => ReadonlyArray<OperationDescriptor>,
+  readonly findOperation: (
     findFn: (operation: OperationDescriptor) => boolean,
   ) => OperationDescriptor,
-  +queuePendingOperation: (
+  readonly queuePendingOperation: (
     query: GraphQLTaggedNode,
     variables: Variables,
   ) => void,
-  +getMostRecentOperation: () => OperationDescriptor,
-  +resolveMostRecentOperation: (
-    payload:
-      | GraphQLSingularResponse
-      | ((operation: OperationDescriptor) => GraphQLSingularResponse),
+  readonly getMostRecentOperation: () => OperationDescriptor,
+  readonly resolveMostRecentOperation: (
+    payload: | GraphQLSingularResponse
+    | ((operation: OperationDescriptor) => GraphQLSingularResponse),
   ) => void,
-  +rejectMostRecentOperation: (
+  readonly rejectMostRecentOperation: (
     error: Error | ((operation: OperationDescriptor) => Error),
   ) => void,
-  +queueOperationResolver: (resolver: OperationMockResolver) => void,
+  readonly queueOperationResolver: (resolver: OperationMockResolver) => void,
 };
 
 interface MockEnvironment {
-  +mock: MockFunctions;
-  +mockClear: () => void;
+  readonly mock: MockFunctions;
+  readonly mockClear: () => void;
 }
 
 export interface RelayMockEnvironment extends MockEnvironment, IEnvironment {}
@@ -221,9 +220,8 @@ function createMockEnvironment(
     ) {
       cachedPayload = cache.get(cacheID, variables);
     }
-    if (cachedPayload !== null) {
-      // $FlowFixMe[incompatible-type]
-      return Observable.from<GraphQLSingularResponse>(cachedPayload);
+    if (cachedPayload != null) {
+      return Observable.from(cachedPayload);
     }
 
     const currentOperation = pendingOperations.find(
@@ -458,13 +456,10 @@ function createMockEnvironment(
 
   const createExecuteProxy = (
     env: IEnvironment,
-    fn: // $FlowFixMe[method-unbinding] added when improving typing for this parameters
-    | IEnvironment['execute']
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
+    fn:
+      | IEnvironment['execute']
       | IEnvironment['executeSubscription']
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       | IEnvironment['executeWithSource']
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
       | IEnvironment['executeMutation'],
   ) => {
     return (...argumentsList: $FlowFixMe) => {
@@ -475,28 +470,31 @@ function createMockEnvironment(
   };
 
   // $FlowExpectedError[cannot-write]
-  // $FlowFixMe[method-unbinding] added when improving typing for this parameters
+  /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+   * unsoundness in flow */
   environment.execute = createExecuteProxy(environment, environment.execute);
   // $FlowExpectedError[cannot-write]
   environment.executeSubscription = createExecuteProxy(
     environment,
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
+    /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+     * unsoundness in flow */
     environment.executeSubscription,
   );
   // $FlowExpectedError[cannot-write]
   environment.executeWithSource = createExecuteProxy(
     environment,
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
+    /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+     * unsoundness in flow */
     environment.executeWithSource,
   );
   // $FlowExpectedError[cannot-write]
   environment.executeMutation = createExecuteProxy(
     environment,
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
+    /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+     * unsoundness in flow */
     environment.executeMutation,
   );
 
-  // $FlowFixMe[incompatible-type]
   /* $FlowFixMe[invalid-compare] Error discovered during Constant Condition
    * roll out. See https://fburl.com/workplace/4oq3zi07. */
   if (global?.process?.env?.NODE_ENV === 'test') {
@@ -553,41 +551,25 @@ function createMockEnvironment(
 
   // $FlowExpectedError[cannot-write]
   environment.mockClear = () => {
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.applyUpdate.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.commitPayload.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.getStore.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.lookup.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.check.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.subscribe.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.retain.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.execute.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.executeMutation.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     environment.executeSubscription.mockClear();
 
     // $FlowExpectedError[prop-missing]
     store.getSource().clear?.();
 
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     store.getSource.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     store.lookup.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     store.notify.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     store.publish.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     store.retain.mockClear();
-    // $FlowFixMe[method-unbinding] added when improving typing for this parameters
     store.subscribe.mockClear();
 
     cache.clear();

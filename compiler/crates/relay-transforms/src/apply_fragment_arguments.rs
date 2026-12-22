@@ -50,13 +50,16 @@ use intern::string_key::StringKey;
 use intern::string_key::StringKeyIndexMap;
 use intern::string_key::StringKeyMap;
 use itertools::Itertools;
+use schema::Type;
 use scope::Scope;
-use scope::format_local_variable;
+pub(crate) use scope::format_local_variable;
 use thiserror::Error;
 
 use super::get_applied_fragment_name;
+use crate::ClientComponentBoundaryMetadata;
 use crate::RawResponseGenerationMode;
 use crate::RelayResolverMetadata;
+use crate::RscSeamMetadata;
 use crate::match_::DIRECTIVE_SPLIT_OPERATION;
 use crate::match_::SplitOperationMetadata;
 use crate::no_inline::NO_INLINE_DIRECTIVE_NAME;
@@ -326,23 +329,33 @@ impl Transformer<'_> for ApplyFragmentArgumentsTransform<'_, '_, '_> {
                 ),
                 signature: Some(fragment.as_ref().into()),
             }));
-            // If the fragment type is abstract, we need to ensure that it's only evaluated at runtime if the
-            // type of the object matches the fragment's type condition. Rather than reimplement type refinement
-            // for fragment spreads, we wrap the fragment spread in an inline fragment (which may be inlined away)
-            // that ensures it will go through type-refinement at runtime.
-            return if fragment.type_condition.is_abstract_type() {
-                Transformed::Replace(Selection::InlineFragment(Arc::new(InlineFragment {
-                    directives: Default::default(),
-                    selections: vec![next_spread],
-                    type_condition: Some(fragment.type_condition),
-                    spread_location: Location::generated(),
-                })))
-            } else {
-                Transformed::Replace(next_spread)
-            };
+            return with_type_refinement(next_spread, fragment.type_condition);
         }
 
-        match self.apply_fragment(spread, fragment) {
+        let applied_fragment = self.apply_fragment(spread, fragment);
+
+        if self.is_normalization
+            && (ClientComponentBoundaryMetadata::find(&spread.directives).is_some()
+                || RscSeamMetadata::find(&spread.directives).is_some())
+        {
+            let Some(applied_fragment) = applied_fragment else {
+                return Transformed::Delete;
+            };
+
+            let arguments = self.transform_arguments(&spread.arguments);
+            let directives = self.transform_directives(&spread.directives);
+            return with_type_refinement(
+                Selection::FragmentSpread(Arc::new(FragmentSpread {
+                    fragment: applied_fragment.name,
+                    arguments: arguments.replace_or_else(|| spread.arguments.clone()),
+                    directives: directives.replace_or_else(|| spread.directives.clone()),
+                    signature: Some(applied_fragment.as_ref().into()),
+                })),
+                applied_fragment.type_condition,
+            );
+        }
+
+        match applied_fragment {
             Some(applied_fragment) => {
                 let directives = self
                     .transform_directives(&spread.directives)
@@ -367,6 +380,28 @@ impl Transformer<'_> for ApplyFragmentArgumentsTransform<'_, '_, '_> {
         })
     }
 
+    fn transform_arguments(
+        &mut self,
+        arguments: &[graphql_ir::Argument],
+    ) -> TransformedValue<Vec<graphql_ir::Argument>> {
+        if self.scope.has_bindings() {
+            transform_list(arguments, |argument| self.transform_argument(argument))
+        } else {
+            TransformedValue::Keep
+        }
+    }
+
+    fn transform_directives(
+        &mut self,
+        directives: &[Directive],
+    ) -> TransformedValue<Vec<Directive>> {
+        if self.scope.has_bindings() {
+            transform_list(directives, |directive| self.transform_directive(directive))
+        } else {
+            TransformedValue::Keep
+        }
+    }
+
     fn transform_directive(&mut self, directive: &Directive) -> Transformed<Directive> {
         if directive.name.item == RelayResolverMetadata::directive_name()
             && let Some(resolver_metadata) = RelayResolverMetadata::from(directive)
@@ -377,6 +412,20 @@ impl Transformer<'_> for ApplyFragmentArgumentsTransform<'_, '_, '_> {
                     RelayResolverMetadata {
                         field_arguments: new_args,
                         ..resolver_metadata.clone()
+                    }
+                    .into()
+                })
+                .into();
+        }
+        if directive.name.item == RscSeamMetadata::directive_name()
+            && let Some(seam) = RscSeamMetadata::from(directive)
+        {
+            return self
+                .transform_arguments(&seam.component_arguments)
+                .map(|component_arguments| {
+                    RscSeamMetadata {
+                        component_arguments,
+                        ..seam.clone()
                     }
                     .into()
                 })
@@ -463,7 +512,7 @@ impl ApplyFragmentArgumentsTransform<'_, '_, '_> {
             return;
         }
 
-        // We do not need to to write normalization files for base fragments
+        // We do not need to write normalization files for base fragments
         let is_base = self.base_fragment_names.contains(&fragment.name.item);
         if !is_base && !self.no_inline_feature.is_enabled_for(fragment.name.item.0) {
             self.errors.push(Diagnostic::error(
@@ -517,11 +566,23 @@ impl ApplyFragmentArgumentsTransform<'_, '_, '_> {
         {
             for val in parent_documents {
                 if let ConstantValue::String(name) = val {
-                    metadata.parent_documents.insert(
+                    // Determine the correct ExecutableDefinitionName
+                    // variant based on whether the parent document is
+                    // an operation or a fragment.
+                    let def_name = if self
+                        .program
+                        .operation(OperationDefinitionName(*name))
+                        .is_some()
+                    {
+                        graphql_ir::ExecutableDefinitionName::OperationDefinitionName(
+                            OperationDefinitionName(*name),
+                        )
+                    } else {
                         graphql_ir::ExecutableDefinitionName::FragmentDefinitionName(
                             FragmentDefinitionName(*name),
-                        ),
-                    );
+                        )
+                    };
+                    metadata.parent_documents.insert(def_name);
                 } else {
                     panic!("Expected item in the parent_documents to be a StringKey.")
                 }
@@ -765,4 +826,17 @@ enum ValidationMessage {
         name: StringKey,
         document: &'static str,
     },
+}
+
+/// Wraps a spread that normalization does not inline in its fragment's type
+/// refinement, so that the runtime traverses it only for records of that type,
+/// as it would the inlined fragment. `flatten` removes the refinement where the
+/// parent selection already has that type.
+fn with_type_refinement(spread: Selection, type_condition: Type) -> Transformed<Selection> {
+    Transformed::Replace(Selection::InlineFragment(Arc::new(InlineFragment {
+        directives: Default::default(),
+        selections: vec![spread],
+        type_condition: Some(type_condition),
+        spread_location: Location::generated(),
+    })))
 }

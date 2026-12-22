@@ -16,6 +16,8 @@ use relay_config::TypegenConfig;
 use crate::KEY_DATA;
 use crate::KEY_FRAGMENT_SPREADS;
 use crate::KEY_FRAGMENT_TYPE;
+use crate::KEY_SERVER_FRAGMENT;
+use crate::KEY_SERVER_OPERATION;
 use crate::writer::AST;
 use crate::writer::FunctionTypeAssertion;
 use crate::writer::KeyValuePairProp;
@@ -51,6 +53,7 @@ impl Writer for TypeScriptPrinter {
         match ast {
             AST::Any => write!(&mut self.result, "any"),
             AST::Mixed => write!(&mut self.result, "unknown"),
+            AST::Empty => write!(&mut self.result, "never"),
             AST::String => write!(&mut self.result, "string"),
             AST::StringLiteral(literal) => self.write_string_literal(**literal),
             AST::OtherTypename => self.write_other_string(),
@@ -72,9 +75,6 @@ impl Writer for TypeScriptPrinter {
             AST::FragmentReferenceType(fragment) => self.write_fragment_references_type(*fragment),
             AST::ReturnTypeOfFunctionWithName(function_name) => {
                 self.write_return_type_of_function_with_name(*function_name)
-            }
-            AST::ActorChangePoint(_) => {
-                panic!("ActorChangePoint is not supported yet in Typescript")
             }
             AST::ReturnTypeOfMethodCall(object, method_name) => {
                 self.write_return_type_of_method_call(object, *method_name)
@@ -99,6 +99,12 @@ impl Writer for TypeScriptPrinter {
         write!(&mut self.result, "({name} as ")?;
         self.write(value)?;
         writeln!(&mut self.result, ");")
+    }
+
+    fn write_type_definition(&mut self, name: &str, value: &AST) -> FmtResult {
+        write!(&mut self.result, "type {name} = ")?;
+        self.write(value)?;
+        writeln!(&mut self.result, ";")
     }
 
     fn write_export_type(&mut self, name: &str, value: &AST) -> FmtResult {
@@ -237,16 +243,41 @@ impl TypeScriptPrinter {
     }
 
     fn write_object(&mut self, props: &[Prop]) -> FmtResult {
-        if props.is_empty() {
-            write!(&mut self.result, "Record<PropertyKey, never>")?;
-            return Ok(());
+        let spread_count = props
+            .iter()
+            .filter(|prop| matches!(prop, Prop::Spread(_)))
+            .count();
+
+        if spread_count == 0 {
+            return self.write_object_literal(props);
         }
 
-        // Replication of babel printer oddity: objects only containing a spread
-        // are missing a newline.
-        if props.len() == 1
-            && let Prop::Spread(_) = props[0]
-        {
+        let mut needs_separator = false;
+        if spread_count < props.len() {
+            self.write_object_literal(props)?;
+            needs_separator = true;
+        }
+        for prop in props {
+            if let Prop::Spread(spread) = prop {
+                if needs_separator {
+                    write!(&mut self.result, " & ")?;
+                }
+                needs_separator = true;
+                if spread.conditional {
+                    self.write(&AST::GenericType {
+                        outer: intern!("Partial"),
+                        inner: vec![AST::Identifier(spread.value)],
+                    })?;
+                } else {
+                    self.write(&AST::Identifier(spread.value))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write_object_literal(&mut self, props: &[Prop]) -> FmtResult {
+        if props.is_empty() {
             write!(&mut self.result, "Record<PropertyKey, never>")?;
             return Ok(());
         }
@@ -277,6 +308,8 @@ impl TypeScriptPrinter {
                     if key_value_pair.key == *KEY_FRAGMENT_SPREADS
                         || key_value_pair.key == *KEY_FRAGMENT_TYPE
                         || key_value_pair.key == *KEY_DATA
+                        || key_value_pair.key == *KEY_SERVER_FRAGMENT
+                        || key_value_pair.key == *KEY_SERVER_OPERATION
                     {
                         write!(&mut self.result, "\" {}\"", key_value_pair.key)?;
                     } else {
@@ -408,6 +441,7 @@ mod tests {
     use crate::writer::InexactObject;
     use crate::writer::KeyValuePairProp;
     use crate::writer::SortedASTList;
+    use crate::writer::SpreadProp;
 
     fn print_type(ast: &AST) -> String {
         print_type_with_config(ast)
@@ -505,6 +539,110 @@ mod tests {
     }
 
     #[test]
+    fn object_spread_becomes_intersection() {
+        assert_eq!(
+            print_type(&AST::ExactObject(ExactObject::new(vec![Prop::Spread(
+                SpreadProp {
+                    value: intern!("Header_user$normalization"),
+                    conditional: false,
+                }
+            )]))),
+            "Header_user$normalization".to_string()
+        );
+
+        assert_eq!(
+            print_type(&AST::ExactObject(ExactObject::new(vec![
+                Prop::KeyValuePair(KeyValuePairProp {
+                    key: intern!("id"),
+                    optional: false,
+                    read_only: true,
+                    value: AST::String,
+                }),
+                Prop::Spread(SpreadProp {
+                    value: intern!("Header_user$normalization"),
+                    conditional: false,
+                }),
+            ]))),
+            r"{
+  readonly id: string;
+} & Header_user$normalization"
+                .to_string()
+        );
+
+        assert_eq!(
+            print_type(&AST::ExactObject(ExactObject::new(vec![
+                Prop::Spread(SpreadProp {
+                    value: intern!("B$normalization"),
+                    conditional: false,
+                }),
+                Prop::Spread(SpreadProp {
+                    value: intern!("A$normalization"),
+                    conditional: false,
+                }),
+            ]))),
+            "A$normalization & B$normalization".to_string()
+        );
+    }
+
+    #[test]
+    fn conditional_object_spread_becomes_partial_intersection() {
+        assert_eq!(
+            print_type(&AST::ExactObject(ExactObject::new(vec![Prop::Spread(
+                SpreadProp {
+                    value: intern!("Actor_card$normalization"),
+                    conditional: true,
+                }
+            )]))),
+            "Partial<Actor_card$normalization>".to_string()
+        );
+    }
+
+    #[test]
+    fn nullable_object_spread_does_not_need_parentheses() {
+        assert_eq!(
+            print_type(&AST::Nullable(Box::new(AST::ExactObject(
+                ExactObject::new(vec![
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("id"),
+                        optional: false,
+                        read_only: true,
+                        value: AST::String,
+                    }),
+                    Prop::Spread(SpreadProp {
+                        value: intern!("Header_user$normalization"),
+                        conditional: false,
+                    }),
+                ])
+            )))),
+            r"{
+  readonly id: string;
+} & Header_user$normalization | null | undefined"
+                .to_string()
+        );
+    }
+
+    #[test]
+    fn any_type_definition_is_omitted() {
+        let mut printer = Box::new(TypeScriptPrinter::new(&Default::default()));
+        printer
+            .write_any_type_definition("Header_user$normalization")
+            .unwrap();
+        assert_eq!(printer.into_string(), "");
+    }
+
+    #[test]
+    fn explicit_any_type_definition() {
+        let mut printer = Box::new(TypeScriptPrinter::new(&Default::default()));
+        printer
+            .write_type_definition("Header_user$normalization", &AST::Any)
+            .unwrap();
+        assert_eq!(
+            printer.into_string(),
+            "type Header_user$normalization = any;\n"
+        );
+    }
+
+    #[test]
     fn nested_object() {
         assert_eq!(
             print_type(&AST::ExactObject(ExactObject::new(vec![
@@ -587,6 +725,49 @@ mod tests {
   foo: string;
 }"
             .to_string()
+        );
+    }
+
+    #[test]
+    fn one_of_input_object() {
+        assert_eq!(
+            print_type(&AST::Union(SortedASTList::new(vec![
+                AST::ExactObject(ExactObject::new(vec![
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("foo"),
+                        value: AST::String,
+                        read_only: false,
+                        optional: false
+                    }),
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("bar"),
+                        value: AST::Empty,
+                        read_only: false,
+                        optional: true
+                    })
+                ])),
+                AST::ExactObject(ExactObject::new(vec![
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("foo"),
+                        value: AST::Empty,
+                        read_only: false,
+                        optional: true
+                    }),
+                    Prop::KeyValuePair(KeyValuePairProp {
+                        key: intern!("bar"),
+                        value: AST::String,
+                        read_only: false,
+                        optional: false
+                    })
+                ]))
+            ]))),
+            r"{
+  bar?: never;
+  foo: string;
+} | {
+  bar: string;
+  foo?: never;
+}"
         );
     }
 

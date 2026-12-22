@@ -6,31 +6,30 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<623769945819d176c24e3232659b0b2c>>
+ * @generated SignedSource<<7529be6636a3a2a04b6ce075b3492f77>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
 
 'use strict';
 
-// @indirectDataDrivenDependency RelayClient3DModuleTestFragment2BasicUser.basicUser {"branches":{"ClientUser":{"component":"ClientUser.react","fragment":"RelayClient3DModuleTestFragmentClientUser_data$normalization.graphql"},"SpecialUser":{"component":"SpecialUser.react","fragment":"RelayClient3DModuleTestFragmentSpecialUser_data$normalization.graphql"}},"plural":false}
+// @indirectDataDrivenDependency RelayClient3DModuleTestFragment2BasicUser.basicUser {"branches":{"ClientUser":{"component":"ClientUser.react","fragment":"RelayClient3DModuleTestFragmentClientUser_data$normalization.graphql","read_time_resolvers":true},"SpecialUser":{"component":"SpecialUser.react","fragment":"RelayClient3DModuleTestFragmentSpecialUser_data$normalization.graphql","read_time_resolvers":true}},"plural":false}
 
 /*::
 import type { ClientRequest, ClientQuery } from 'relay-runtime';
 import type { RelayClient3DModuleTestFragment2BasicUser$fragmentType } from "./RelayClient3DModuleTestFragment2BasicUser.graphql";
-export type RelayClient3DModuleTestQuery$variables = {||};
-export type RelayClient3DModuleTestQuery$data = {|
-  +persona: ?{|
-    +$fragmentSpreads: RelayClient3DModuleTestFragment2BasicUser$fragmentType,
-  |},
-|};
-export type RelayClient3DModuleTestQuery = {|
+export type RelayClient3DModuleTestQuery$variables = {};
+export type RelayClient3DModuleTestQuery$data = {
+  readonly persona: ?{
+    readonly $fragmentSpreads: RelayClient3DModuleTestFragment2BasicUser$fragmentType,
+  },
+};
+export type RelayClient3DModuleTestQuery = {
   response: RelayClient3DModuleTestQuery$data,
   variables: RelayClient3DModuleTestQuery$variables,
-|};
+};
 */
 
 var node/*: ClientRequest*/ = (function(){
@@ -137,11 +136,11 @@ return {
                     "type": "SpecialUser",
                     "abstractKey": null
                   },
-                  (v0/*: any*/)
+                  (v0/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v0/*: any*/)
+              (v0/*:: as any*/)
             ],
             "storageKey": null
           }
@@ -161,10 +160,10 @@ return {
 })();
 
 if (__DEV__) {
-  (node/*: any*/).hash = "8dbcbcf741954b447de47b29ffdc8244";
+  (node/*:: as any*/).hash = "8dbcbcf741954b447de47b29ffdc8244";
 }
 
-module.exports = ((node/*: any*/)/*: ClientQuery<
+module.exports = ((node/*:: as any*/)/*:: as ClientQuery<
   RelayClient3DModuleTestQuery$variables,
   RelayClient3DModuleTestQuery$data,
 >*/);

@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<a280019227672d13ba90b69cd56a8e36>>
+ * @generated SignedSource<<0ce28a8b06fa952a2eb8269c6e1d2257>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,13 +19,13 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type FragmentResourceTest8Fragment$fragmentType: FragmentType;
-export type FragmentResourceTest8Fragment$data = ReadonlyArray<{|
-  +id: string,
-  +$fragmentType: FragmentResourceTest8Fragment$fragmentType,
-|}>;
+export type FragmentResourceTest8Fragment$data = ReadonlyArray<{
+  readonly id: string,
+  readonly $fragmentType: FragmentResourceTest8Fragment$fragmentType,
+}>;
 export type FragmentResourceTest8Fragment$key = ReadonlyArray<{
-  +$data?: FragmentResourceTest8Fragment$data,
-  +$fragmentSpreads: FragmentResourceTest8Fragment$fragmentType,
+  readonly $data?: FragmentResourceTest8Fragment$data,
+  readonly $fragmentSpreads: FragmentResourceTest8Fragment$fragmentType,
   ...
 }>;
 */
@@ -52,10 +51,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "3659df213e80c235900fa14741c7dc8f";
+  (node/*:: as any*/).hash = "3659df213e80c235900fa14741c7dc8f";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   FragmentResourceTest8Fragment$fragmentType,
   FragmentResourceTest8Fragment$data,
 >*/);

@@ -332,12 +332,24 @@ class LiveResolverCache implements ResolverCache {
       RELAY_RESOLVER_LIVE_STATE_VALUE,
     );
 
-    return new Promise(resolve => {
+    const promise = new Promise<void>(resolve => {
       const unsubscribe: () => void = liveState.subscribe(() => {
         unsubscribe();
         resolve();
       });
     });
+
+    if (liveState.getSuspenseDisplayName != null) {
+      try {
+        // $FlowExpectedError[prop-missing] Expando to annotate Promises.
+        promise.displayName = liveState.getSuspenseDisplayName();
+      } catch {
+        // The name only annotates the promise, so a bug in the producer's
+        // implementation must not fail the read that is suspending.
+      }
+    }
+
+    return promise;
   }
 
   // Register a new Live State object in the store, subscribing to future
@@ -474,31 +486,6 @@ class LiveResolverCache implements ResolverCache {
     }
   }
 
-  // Returns true if source is published
-  batchLiveStateUpdatesWithoutNotify(callback: () => void): boolean {
-    invariant(
-      !this._handlingBatch,
-      'Unexpected nested call to batchLiveStateUpdates.',
-    );
-    this._handlingBatch = true;
-    try {
-      callback();
-    } finally {
-      const shouldPublish = this._liveResolverBatchRecordSource != null;
-      // We lazily create the record source. If one has not been created, there
-      // is nothing to publish.
-      if (shouldPublish) {
-        // $FlowFixMe[incompatible-type]  Null checked
-        this._store.publish(this._liveResolverBatchRecordSource);
-      }
-
-      // Reset batched state.
-      this._liveResolverBatchRecordSource = null;
-      this._handlingBatch = false;
-      return shouldPublish;
-    }
-  }
-
   _setLiveResolverValue(
     resolverRecord: Record,
     liveValue: LiveState<unknown>,
@@ -529,9 +516,37 @@ class LiveResolverCache implements ResolverCache {
   ): DataIDSet | null {
     const normalizationInfo = field.normalizationInfo;
     let updatedDataIDs = null;
+    // An `AbstractInline` (interface/union) shadow return dispatches per concrete
+    // `__typename`: a member listed as `ServerWeak` in `inlineKinds` is read in
+    // place (already normalized once by the transplant — skip re-normalization
+    // here, exactly like the scalar `ServerWeak` arm) while a `WeakModel` member
+    // is normalized into its model instance. An abstract inline return is always
+    // singular (the compiler rejects plural inline returns), so `value` is a
+    // single object at this gate.
+    let effectiveKind = normalizationInfo?.kind;
+    if (
+      normalizationInfo != null &&
+      normalizationInfo.kind === 'AbstractInline' &&
+      value != null &&
+      typeof value === 'object'
+    ) {
+      effectiveKind =
+        normalizationInfo.inlineKinds[
+          getConcreteTypename(normalizationInfo, value)
+        ] === 'ServerWeak'
+          ? 'ServerWeak'
+          : 'WeakModel';
+    }
     if (
       value != null &&
       normalizationInfo != null &&
+      // A `ServerWeak` shadow server-value arm is already normalized
+      // exactly once by the magic-fragment transplant in the main operation. It
+      // must NOT be re-normalized here: doing so would create a SECOND copy under
+      // a resolver-path id (`client:<typename>:<resolverRecordID>`) — the
+      // `@outputType` double-store. The reader sources the storeID from the
+      // resolver-returned `__id` and reads the transplanted record in place.
+      effectiveKind !== 'ServerWeak' &&
       !isSuspenseSentinel(value)
     ) {
       let resolverValue: DataID | Array<DataID>;
@@ -694,9 +709,7 @@ class LiveResolverCache implements ResolverCache {
       const recordID: string = recordsToVisit.pop();
       visited.add(recordID);
 
-      // $FlowFixMe[incompatible-type]
       updatedDataIDs.add(recordID);
-      // $FlowFixMe[incompatible-type]
       const fragmentSet = this._recordIDToResolverIDs.get(recordID);
       if (fragmentSet == null) {
         continue;
@@ -710,11 +723,18 @@ class LiveResolverCache implements ResolverCache {
             continue;
           }
           for (const anotherRecordID of recordSet) {
+            if (recordSource.get(anotherRecordID) == null) {
+              recordSet.delete(anotherRecordID);
+              continue;
+            }
             markInvalidatedResolverRecord(anotherRecordID, recordSource);
             if (!visited.has(anotherRecordID)) {
               visited.add(anotherRecordID);
               recordsToVisit.push(anotherRecordID);
             }
+          }
+          if (recordSet.size === 0) {
+            this._resolverIDToRecordIDs.delete(fragment);
           }
         }
       }
@@ -772,7 +792,7 @@ class LiveResolverCache implements ResolverCache {
   // containing only "weak" records.
   _normalizeOutputTypeValue(
     outputTypeDataID: DataID,
-    value: {+[key: string]: unknown},
+    value: {readonly [key: string]: unknown},
     variables: Variables,
     normalizationInfo: ResolverNormalizationInfo,
     fieldPath: Array<string>,
@@ -805,7 +825,6 @@ class LiveResolverCache implements ResolverCache {
           // normalize does not mutate values, but it's impractical to type this
           // argument as readonly. For now we'll excuse ourselves and pass a
           // read only type
-          // $FlowFixMe[incompatible-variance]
           value,
           normalizationOptions,
           undefined,
@@ -821,6 +840,35 @@ class LiveResolverCache implements ResolverCache {
 
         source.set(outputTypeDataID, record);
         return source;
+      }
+      case 'AbstractInline': {
+        // An abstract (interface/union) inline return reaches here only for its
+        // `WeakModel` members — `ServerWeak` members are read in place and are
+        // short-circuited in `_setResolverValue`. A weak member's resolver return
+        // is a `{__typename, __relay_model_instance}` wrapper (the `__typename`
+        // drove `getConcreteTypename`/`outputTypeDataID` above). Store only the
+        // inner model instance: the model's field resolvers are wired via
+        // `resolverDataInjector(..., '__relay_model_instance', ...)`, which reads
+        // `MODEL_PROPERTY_NAME` and passes it to the resolver as the model — so
+        // storing the wrapper would make every field resolve to `undefined`.
+        const record = RelayModernRecord.create(outputTypeDataID, typename);
+
+        const modelValue =
+          MODEL_PROPERTY_NAME in value ? value[MODEL_PROPERTY_NAME] : value;
+        RelayModernRecord.setValue(record, MODEL_PROPERTY_NAME, modelValue);
+
+        source.set(outputTypeDataID, record);
+        return source;
+      }
+      case 'ServerWeak': {
+        // A read-in-place shadow server-value arm is never normalized:
+        // `_setResolverValue` short-circuits before reaching here, because the
+        // value is already normalized once by the magic-fragment transplant.
+        // Reaching this case would mean that guard was bypassed.
+        throw new Error(
+          'LiveResolverCache: `ServerWeak` normalization info must not be ' +
+            'normalized; it is read in place off the transplanted record.',
+        );
       }
       default:
         normalizationInfo.kind as empty;
@@ -844,6 +892,34 @@ class LiveResolverCache implements ResolverCache {
       recordSource.set(key, newRecord);
     }
     return key;
+  }
+
+  // Internal to Relay: ends, once each, the subscriptions of the Live Resolver
+  // values this cache read; the values stay as they were read (see
+  // `RelayModernStore.__unsubscribeFromLiveResolvers`).
+  endLiveResolverSubscriptions(): void {
+    const source = this._getRecordSource();
+    for (const dataID of source.getRecordIDs()) {
+      const record = source.get(dataID);
+      if (record == null || !isResolverRecord(record)) {
+        continue;
+      }
+      if (
+        RelayModernRecord.getValue(
+          record,
+          RELAY_RESOLVER_LIVE_STATE_SUBSCRIPTION_KEY,
+        ) != null
+      ) {
+        maybeUnsubscribeFromLiveState(record);
+        const ended = RelayModernRecord.clone(record);
+        RelayModernRecord.setValue(
+          ended,
+          RELAY_RESOLVER_LIVE_STATE_SUBSCRIPTION_KEY,
+          null,
+        );
+        source.set(dataID, ended);
+      }
+    }
   }
 
   unsubscribeFromLiveResolverRecords(invalidatedDataIDs: Set<DataID>): void {

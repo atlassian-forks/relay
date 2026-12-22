@@ -6,10 +6,9 @@
  *
  * @oncall relay
  *
- * @generated SignedSource<<dad7aa71a17ca3d24e03bfd2cfcd0c9f>>
+ * @generated SignedSource<<f1ea3fb0e66ac1e15a9ec21802f17219>>
  * @flow
  * @lightSyntaxTransform
- * @nogrep
  */
 
 /* eslint-disable */
@@ -20,17 +19,17 @@
 import type { Fragment, ReaderFragment } from 'relay-runtime';
 import type { FragmentType } from "relay-runtime";
 declare export opaque type ResolverFragmentSpreadsTestUnmaskedFragmentSpread$fragmentType: FragmentType;
-export type ResolverFragmentSpreadsTestUnmaskedFragmentSpread$data = {|
-  +profile_picture: ?{|
-    +height: ?number,
-    +uri: ?string,
-    +width: ?number,
-  |},
-  +$fragmentType: ResolverFragmentSpreadsTestUnmaskedFragmentSpread$fragmentType,
-|};
+export type ResolverFragmentSpreadsTestUnmaskedFragmentSpread$data = {
+  readonly profile_picture: ?{
+    readonly height: ?number,
+    readonly uri: ?string,
+    readonly width: ?number,
+  },
+  readonly $fragmentType: ResolverFragmentSpreadsTestUnmaskedFragmentSpread$fragmentType,
+};
 export type ResolverFragmentSpreadsTestUnmaskedFragmentSpread$key = {
-  +$data?: ResolverFragmentSpreadsTestUnmaskedFragmentSpread$data,
-  +$fragmentSpreads: ResolverFragmentSpreadsTestUnmaskedFragmentSpread$fragmentType,
+  readonly $data?: ResolverFragmentSpreadsTestUnmaskedFragmentSpread$data,
+  readonly $fragmentSpreads: ResolverFragmentSpreadsTestUnmaskedFragmentSpread$fragmentType,
   ...
 };
 */
@@ -79,10 +78,10 @@ var node/*: ReaderFragment*/ = {
 };
 
 if (__DEV__) {
-  (node/*: any*/).hash = "99fc210b82e2855e50b7243a69ed2d7f";
+  (node/*:: as any*/).hash = "99fc210b82e2855e50b7243a69ed2d7f";
 }
 
-module.exports = ((node/*: any*/)/*: Fragment<
+module.exports = ((node/*:: as any*/)/*:: as Fragment<
   ResolverFragmentSpreadsTestUnmaskedFragmentSpread$fragmentType,
   ResolverFragmentSpreadsTestUnmaskedFragmentSpread$data,
 >*/);

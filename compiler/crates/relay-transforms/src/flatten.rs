@@ -12,7 +12,7 @@ use common::DiagnosticsResult;
 use common::NamedItem;
 use common::PointerAddress;
 use common::sync::*;
-use fnv::FnvHashMap;
+use dashmap::DashMap;
 use graphql_ir::Condition;
 use graphql_ir::Directive;
 use graphql_ir::FragmentDefinition;
@@ -25,8 +25,8 @@ use graphql_ir::Selection;
 use graphql_ir::TransformedValue;
 use graphql_ir::node_identifier::LocationAgnosticPartialEq;
 use graphql_ir::node_identifier::NodeIdentifier;
+use intern::string_key::StringKey;
 use parking_lot::Mutex;
-use parking_lot::RwLock;
 use schema::SDLSchema;
 use schema::Schema;
 use schema::Type;
@@ -39,9 +39,8 @@ use crate::handle_fields::KEY_ARG_NAME;
 use crate::util::CustomMetadataDirectives;
 use crate::util::is_relay_custom_inline_fragment_directive;
 
-type SeenLinkedFields = Arc<RwLock<FnvHashMap<PointerAddress, TransformedValue<Arc<LinkedField>>>>>;
-type SeenInlineFragments =
-    Arc<RwLock<FnvHashMap<(PointerAddress, Type), TransformedValue<Arc<InlineFragment>>>>>;
+type SeenLinkedFields = DashMap<PointerAddress, TransformedValue<Arc<LinkedField>>>;
+type SeenInlineFragments = DashMap<(PointerAddress, Type), TransformedValue<Arc<InlineFragment>>>;
 
 /// Transform that flattens inline fragments, fragment spreads, merges linked fields selections.
 ///
@@ -196,11 +195,8 @@ impl FlattenTransform {
     ) -> DiagnosticsResult<TransformedValue<Arc<LinkedField>>> {
         let should_cache = Arc::strong_count(linked_field) > 1;
         let key = PointerAddress::new(Arc::as_ref(linked_field));
-        if should_cache {
-            let seen_linked_fields = self.seen_linked_fields.read();
-            if let Some(prev) = seen_linked_fields.get(&key) {
-                return Ok(prev.clone());
-            }
+        if should_cache && let Some(prev) = self.seen_linked_fields.get(&key) {
+            return Ok(prev.value().clone());
         }
         let type_ = self
             .schema
@@ -219,12 +215,11 @@ impl FlattenTransform {
                 })
             });
         if should_cache {
-            let mut seen_linked_fields = self.seen_linked_fields.write();
             // If another thread computed this in the meantime, use that result
-            if let Some(prev) = seen_linked_fields.get(&key) {
-                return Ok(prev.clone());
+            if let Some(prev) = self.seen_linked_fields.get(&key) {
+                return Ok(prev.value().clone());
             }
-            seen_linked_fields.insert(key, result.clone());
+            self.seen_linked_fields.insert(key, result.clone());
         }
         Ok(result)
     }
@@ -236,11 +231,8 @@ impl FlattenTransform {
     ) -> DiagnosticsResult<TransformedValue<Arc<InlineFragment>>> {
         let should_cache = Arc::strong_count(fragment) > 1;
         let key = (PointerAddress::new(Arc::as_ref(fragment)), parent_type);
-        if should_cache {
-            let seen_inline_fragments = self.seen_inline_fragments.read();
-            if let Some(prev) = seen_inline_fragments.get(&key) {
-                return Ok(prev.clone());
-            }
+        if should_cache && let Some(prev) = self.seen_inline_fragments.get(&key) {
+            return Ok(prev.value().clone());
         }
         let next_parent_type = match fragment.type_condition {
             Some(type_condition) => type_condition,
@@ -257,12 +249,11 @@ impl FlattenTransform {
                 })
             });
         if should_cache {
-            let mut seen_inline_fragments = self.seen_inline_fragments.write();
             // If another thread computed this in the meantime, use that result
-            if let Some(prev) = seen_inline_fragments.get(&key) {
-                return Ok(prev.clone());
+            if let Some(prev) = self.seen_inline_fragments.get(&key) {
+                return Ok(prev.value().clone());
             }
-            seen_inline_fragments.insert(key, result.clone());
+            self.seen_inline_fragments.insert(key, result.clone());
         }
         Ok(result)
     }
@@ -293,6 +284,15 @@ impl FlattenTransform {
         })
     }
 
+    /// Node identity compares `@module` inline fragments by name only, so that
+    /// ones with the same key are merged (and conflicting modules reported).
+    /// Ones with different keys write different `__module_*_<key>` fields, and
+    /// each keeps its own module import.
+    fn is_same_selection(&self, a: &Selection, b: &Selection) -> bool {
+        NodeIdentifier::<RelayLocationAgnosticBehavior>::are_equal(&self.schema, a, b)
+            && module_key(a) == module_key(b)
+    }
+
     fn flatten_selections(
         &self,
         flattened_selections: &mut Vec<Selection>,
@@ -313,14 +313,9 @@ impl FlattenTransform {
                 continue;
             }
 
-            let flattened_selection = flattened_selections.iter_mut().find(|sel| {
-                sel.ptr_eq(selection)
-                    || NodeIdentifier::<RelayLocationAgnosticBehavior>::are_equal(
-                        &self.schema,
-                        sel,
-                        selection,
-                    )
-            });
+            let flattened_selection = flattened_selections
+                .iter_mut()
+                .find(|sel| sel.ptr_eq(selection) || self.is_same_selection(sel, selection));
 
             match flattened_selection {
                 None => {
@@ -463,14 +458,9 @@ impl FlattenTransform {
                 }
             }
 
-            let flattened_selection = flattened_selections.iter_mut().find(|sel| {
-                sel.ptr_eq(selection)
-                    || NodeIdentifier::<RelayLocationAgnosticBehavior>::are_equal(
-                        &self.schema,
-                        sel,
-                        selection,
-                    )
-            });
+            let flattened_selection = flattened_selections
+                .iter_mut()
+                .find(|sel| sel.ptr_eq(selection) || self.is_same_selection(sel, selection));
             match flattened_selection {
                 None => {
                     flattened_selections.push(selection.clone());
@@ -557,6 +547,15 @@ impl FlattenTransform {
         }
 
         Ok(())
+    }
+}
+
+pub(crate) fn module_key(selection: &Selection) -> Option<StringKey> {
+    match selection {
+        Selection::InlineFragment(fragment) => {
+            ModuleMetadata::find(&fragment.directives).map(|metadata| metadata.key)
+        }
+        _ => None,
     }
 }
 

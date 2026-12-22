@@ -10,11 +10,15 @@
  */
 
 'use strict';
-import type {GraphQLResponse} from '../../network/RelayNetworkTypes';
-import type {Snapshot} from '../RelayStoreTypes';
+import type {
+  GraphQLResponse,
+  PayloadExtensions,
+} from 'relay-runtime/network/RelayNetworkTypes';
+import type {Sink} from 'relay-runtime/network/RelayObservable';
 import type {
   HandleFieldPayload,
   RecordSourceProxy,
+  Snapshot,
   TaskPriority,
 } from 'relay-runtime/store/RelayStoreTypes';
 import type {RequestParameters} from 'relay-runtime/util/RelayConcreteNode';
@@ -26,17 +30,19 @@ import type {
 const {
   MultiActorEnvironment,
   getActorIdentifier,
-} = require('../../multi-actor-environment');
-const RelayNetwork = require('../../network/RelayNetwork');
-const RelayObservable = require('../../network/RelayObservable');
-const {graphql} = require('../../query/GraphQLTag');
-const RelayModernEnvironment = require('../RelayModernEnvironment');
+} = require('relay-runtime/multi-actor-environment');
+const RelayNetwork = require('relay-runtime/network/RelayNetwork');
+const RelayObservable = require('relay-runtime/network/RelayObservable');
+const {graphql} = require('relay-runtime/query/GraphQLTag');
+const RelayModernEnvironment = require('relay-runtime/store/RelayModernEnvironment');
 const {
   createOperationDescriptor,
-} = require('../RelayModernOperationDescriptor');
-const {createReaderSelector} = require('../RelayModernSelector');
-const RelayModernStore = require('../RelayModernStore');
-const RelayRecordSource = require('../RelayRecordSource');
+} = require('relay-runtime/store/RelayModernOperationDescriptor');
+const {
+  createReaderSelector,
+} = require('relay-runtime/store/RelayModernSelector');
+const RelayModernStore = require('relay-runtime/store/RelayModernStore');
+const RelayRecordSource = require('relay-runtime/store/RelayRecordSource');
 const {
   disallowWarnings,
   expectToWarn,
@@ -107,11 +113,12 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           _query: RequestParameters,
           _variables: Variables,
           _cacheConfig: CacheConfig,
-        ) => {
-          // $FlowFixMe[missing-local-annot] Error found while enabling LTI on this file
-          return RelayObservable.create(sink => {
-            dataSource = sink;
-          });
+        ): RelayObservable<GraphQLResponse> => {
+          return RelayObservable.create<GraphQLResponse>(
+            (sink: Sink<GraphQLResponse>) => {
+              dataSource = sink;
+            },
+          );
         };
         source = RelayRecordSource.create();
         store = new RelayModernStore(source);
@@ -225,7 +232,10 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         next.mockClear();
         callback.mockClear();
 
-        const extensionsPayload = {data: null, extensions: {foo: 'foo'}};
+        const extensionsPayload: GraphQLResponse = {
+          data: null,
+          extensions: {foo: 'foo'} as PayloadExtensions,
+        };
         dataSource.next(extensionsPayload);
         expect(callback).toBeCalledTimes(0);
         expect(next).toBeCalledTimes(1);
@@ -273,7 +283,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         next.mockClear();
         callback.mockClear();
 
-        const extensionsPayload = {
+        const extensionsPayload: GraphQLResponse = {
           data: {
             '1': {
               __id: '1',
@@ -281,7 +291,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
               extra_data: 'Zuck',
             },
           },
-          extensions: {is_normalized: true},
+          extensions: {is_normalized: true} as PayloadExtensions,
         };
         dataSource.next(extensionsPayload);
         expect(callback).toBeCalledTimes(0);
@@ -313,13 +323,12 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
       });
 
       it('processes deferred payloads with deduplicated fields', () => {
-        // This functionality prevents Relay from throwing an error when missing
-        // fields are received in a deferred response. This is required for the
-        // latest `@defer` spec proposal, which does not send duplicate fields
-        // in deferred responses. While Relay does not yet attempt to support the latest
-        // spec proposal (https://github.com/graphql/defer-stream-wg/discussions/69),
-        // this option allows users to transform responses into a format that Relay
-        // can accept.
+        // This option stops Relay from warning about fields missing from a
+        // deferred response. Relay reads the latest `@defer` spec proposal's
+        // format, which does not send duplicate fields in deferred responses
+        // (https://github.com/graphql/defer-stream-wg/discussions/69), without
+        // it; the option is for networks that transform such responses into
+        // label/path payloads themselves.
         environment = new RelayModernEnvironment({
           network: RelayNetwork.create(fetch),
           store,
@@ -487,7 +496,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           // Finishes the exec time query
           callback.mockClear();
           next.mockClear();
-          const extensionsPayload = {
+          const extensionsPayload: GraphQLResponse = {
             data: {
               '1': {
                 __id: '1',
@@ -500,7 +509,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             extensions: {
               is_normalized: true,
               is_final: true,
-            },
+            } as PayloadExtensions,
           };
           dataSource.next(extensionsPayload);
           expect(callback).toBeCalledTimes(1);
@@ -530,7 +539,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             .execute({operation: resolverOperation})
             .subscribe(callbacks);
 
-          const extensionsPayload = {
+          const extensionsPayload: GraphQLResponse = {
             data: {
               '1': {
                 id: '1',
@@ -544,7 +553,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             extensions: {
               is_normalized: true,
               is_final: true,
-            },
+            } as PayloadExtensions,
           };
 
           dataSource.next(extensionsPayload);
@@ -643,12 +652,12 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           callback.mockClear();
 
           // Empty exec time response but complete the exec time query
-          const extensionsPayload = {
+          const extensionsPayload: GraphQLResponse = {
             data: null,
             extensions: {
               is_normalized: true,
               is_final: true,
-            },
+            } as PayloadExtensions,
           };
 
           dataSource.next(extensionsPayload);
@@ -691,7 +700,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             .execute({operation: resolverOperation})
             .subscribe(callbacks);
 
-          const extensionsPayload = {
+          const extensionsPayload: GraphQLResponse = {
             data: {
               '1': {
                 id: '1',
@@ -706,7 +715,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
               is_normalized: true,
               is_final: true,
               is_client_only: true,
-            },
+            } as PayloadExtensions,
           };
 
           dataSource.next(extensionsPayload);
@@ -729,13 +738,13 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
             .execute({operation: resolverOperation})
             .subscribe(callbacks);
 
-          const extensionsPayload = {
+          const extensionsPayload: GraphQLResponse = {
             data: null,
             extensions: {
               is_normalized: true,
               is_final: true,
               is_client_only: true,
-            },
+            } as PayloadExtensions,
           };
 
           dataSource.next(extensionsPayload);
@@ -1145,7 +1154,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         environment.subscribe(initialSnapshot, callback);
 
         environment.execute({operation}).subscribe(callbacks);
-        const payload = {
+        const payload: GraphQLResponse = {
           data: {
             node: {
               id: '1',
@@ -1155,7 +1164,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           },
           extensions: {
             is_final: true,
-          },
+          } as PayloadExtensions,
         };
         expectToWarn(
           'RelayModernEnvironment: Operation `RelayModernEnvironmentExecuteWithDeferTestUserQuery` contains @defer/@stream ' +
@@ -1220,7 +1229,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
         environment.subscribe(initialSnapshot, callback);
 
         environment.execute({operation}).subscribe(callbacks);
-        const payload = {
+        const payload: GraphQLResponse = {
           data: {
             node: {
               id: '1',
@@ -1231,7 +1240,7 @@ describe.each(['RelayModernEnvironment', 'MultiActorEnvironment'])(
           },
           extensions: {
             is_final: true,
-          },
+          } as PayloadExtensions,
         };
 
         expectToWarnMany(

@@ -7,7 +7,7 @@
  * @format
  */
 
-import React from 'react';
+import * as React from 'react';
 import {useMemo} from 'react';
 
 /**
@@ -391,7 +391,8 @@ function InlineObject({prop, indirections}) {
               <div className="description">{' // ' + property.description}</div>
             )}
             <span>{name}</span>
-            : <T prop={property} indirections={indirections} />
+            {': '}
+            <T prop={property} indirections={indirections} />
             <Default prop={property} />
           </div>
         );

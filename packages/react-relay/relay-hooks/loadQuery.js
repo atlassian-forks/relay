@@ -12,6 +12,10 @@
 'use strict';
 
 import type {
+  CheckOperation,
+  OperationAvailabilityConfig,
+} from '../../relay-runtime/network/RelayNetworkTypes';
+import type {
   EnvironmentProviderOptions,
   LoadQueryOptions,
   PreloadableConcreteRequest,
@@ -19,6 +23,7 @@ import type {
 } from './EntryPointTypes.flow';
 import type {
   ConcreteRequest,
+  FetchPolicy,
   GraphQLResponse,
   GraphQLTaggedNode,
   IEnvironment,
@@ -27,9 +32,10 @@ import type {
   Query,
   RequestIdentifier,
   RequestParameters,
+  Variables,
 } from 'relay-runtime';
-import type {OperationAvailability} from 'relay-runtime/store/RelayStoreTypes';
 
+const {isExecTimeResolversEnabled} = require('./execTimeResolvers');
 const invariant = require('invariant');
 const {
   __internal: {fetchQueryDeduped},
@@ -41,16 +47,39 @@ const {
   getRequestIdentifier,
 } = require('relay-runtime');
 
+const DEFAULT_FETCH_POLICY: FetchPolicy = 'store-or-network';
+const DEFAULT_LIVE_FETCH_POLICY: FetchPolicy = 'store-and-network';
+
+function getDefaultFetchPolicy(request: ConcreteRequest): FetchPolicy {
+  if (
+    request.params.metadata.live !== undefined ||
+    isExecTimeResolversEnabled(request.operation)
+  ) {
+    return DEFAULT_LIVE_FETCH_POLICY;
+  }
+  if (request.params.id == null && request.params.text == null) {
+    // A client-only query using read-time resolvers has no server operation to fetch.
+    return 'store-only';
+  }
+  return DEFAULT_FETCH_POLICY;
+}
+
 let fetchKey = 100001;
 
 export type QueryType<T> =
-  T extends Query<infer V, infer D, infer RR>
+  T extends Query<
+    infer V extends Variables,
+    infer D,
+    infer RR extends ?{...} | void,
+  >
     ? {
         variables: V,
         response: D,
         rawResponse?: NonNullable<RR>,
       }
-    : [+t: T] extends [+t: PreloadableConcreteRequest<infer V>]
+    : [readonly t: T] extends [
+          readonly t: PreloadableConcreteRequest<infer V extends OperationType>,
+        ]
       ? V
       : empty;
 
@@ -66,7 +95,7 @@ declare function loadQuery<
 ): PreloadedQueryInner<QueryType<T>, TEnvironmentProviderOptions>;
 
 function loadQuery<
-  TQuery: OperationType,
+  TQuery extends OperationType,
   TEnvironmentProviderOptions = EnvironmentProviderOptions,
 >(
   environment: IEnvironment,
@@ -86,7 +115,10 @@ function loadQuery<
   // necessary.
   fetchKey++;
 
-  const fetchPolicy = options?.fetchPolicy ?? 'store-or-network';
+  const providedFetchPolicy = options?.fetchPolicy;
+  // Keep the existing default for params-only preloadable requests. Full
+  // ConcreteRequests get an exec-time-aware default below.
+  let fetchPolicy: FetchPolicy = providedFetchPolicy ?? DEFAULT_FETCH_POLICY;
   const networkCacheConfig = {
     ...options?.networkCacheConfig,
     force: true,
@@ -97,6 +129,8 @@ function loadQuery<
   // the network events for the operation.
   let retainReference;
   let didExecuteNetworkSource = false;
+  const checkOperation: CheckOperation = candidateOperation =>
+    environment.check(candidateOperation);
   const executeWithNetworkSource = (
     operation: OperationDescriptor,
     networkObservable: Observable<GraphQLResponse>,
@@ -131,7 +165,7 @@ function loadQuery<
   let didMakeNetworkRequest = false;
   const makeNetworkRequest = (
     params: RequestParameters,
-    checkOperation?: () => OperationAvailability,
+    parentOperation: ?OperationDescriptor,
   ): Observable<GraphQLResponse> => {
     // N.B. this function is called synchronously or not at all
     // didMakeNetworkRequest is safe to rely on in the returned value
@@ -162,6 +196,10 @@ function loadQuery<
       'raw-network-request-' + getRequestIdentifier(params, variables);
     const observable = fetchQueryDeduped(environment, identifier, () => {
       const network = environment.getNetwork();
+      const operationAvailability: OperationAvailabilityConfig = {
+        checkOperation,
+        parentOperation,
+      };
       return network.execute(
         params,
         variables,
@@ -170,7 +208,7 @@ function loadQuery<
         undefined,
         undefined,
         undefined,
-        checkOperation,
+        operationAvailability,
       );
     });
 
@@ -243,6 +281,9 @@ function loadQuery<
   };
 
   const checkAvailabilityAndExecute = (concreteRequest: ConcreteRequest) => {
+    if (providedFetchPolicy == null) {
+      fetchPolicy = getDefaultFetchPolicy(concreteRequest);
+    }
     const operation = createOperationDescriptor(
       concreteRequest,
       variables,
@@ -268,7 +309,7 @@ function loadQuery<
         // we can immediately fetch and execute the operation.
         const networkObservable = makeNetworkRequest(
           concreteRequest.params,
-          () => environment.check(operation),
+          operation,
         );
         const executeObservable = executeWithNetworkSource(
           operation,
@@ -287,10 +328,10 @@ function loadQuery<
       preloadableRequest as $FlowFixMe;
     ({params} = preloadableConcreteRequest);
 
-    ({id: queryId} = params);
+    queryId = params.id ?? params.cacheID;
     invariant(
-      queryId !== null,
-      'Relay: `loadQuery` requires that preloadable query `%s` has a persisted query id',
+      queryId != null,
+      'Relay: `loadQuery` requires that preloadable query `%s` has a persisted query id or cache id',
       params.name,
     );
 
@@ -306,13 +347,27 @@ function loadQuery<
       // ast, and we know that if we don't have the query ast
       // available, then this query could've never been written to the
       // store in the first place, so it couldn't have been cached.
+      const shouldCheckAvailabilityOnLoad =
+        fetchPolicy !== 'store-only' &&
+        params.id == null &&
+        params.text == null;
       const networkObservable =
-        fetchPolicy === 'store-only' ? null : makeNetworkRequest(params);
-      // $FlowFixMe[method-unbinding] added when improving typing for this parameters
+        fetchPolicy === 'store-only' || shouldCheckAvailabilityOnLoad
+          ? null
+          : makeNetworkRequest(params, null);
+      /* $FlowFixMe[incompatible-type] Error exposed after fixing this typing
+       * unsoundness in flow */
       ({dispose: cancelOnLoadCallback} = PreloadableQueryRegistry.onLoad(
         queryId,
         preloadedModule => {
           cancelOnLoadCallback();
+          if (shouldCheckAvailabilityOnLoad) {
+            checkAvailabilityAndExecute(preloadedModule);
+            return;
+          }
+          if (providedFetchPolicy == null) {
+            fetchPolicy = getDefaultFetchPolicy(preloadedModule);
+          }
           const operation = createOperationDescriptor(
             preloadedModule,
             variables,
@@ -320,9 +375,26 @@ function loadQuery<
           );
           retainReference = environment.retain(operation);
           if (networkObservable != null) {
-            executeDeduped(operation, () =>
-              executeWithNetworkSource(operation, networkObservable),
-            );
+            executeDeduped(operation, () => {
+              const network = environment.getNetwork();
+              const executeWithPreloadedSource =
+                network.executeWithPreloadedSource;
+              const source =
+                preloadedModule.params.metadata.operation == null ||
+                executeWithPreloadedSource == null
+                  ? networkObservable
+                  : executeWithPreloadedSource(
+                      preloadedModule.params,
+                      variables,
+                      networkCacheConfig,
+                      networkObservable,
+                      {
+                        checkOperation,
+                        parentOperation: operation,
+                      },
+                    );
+              return executeWithNetworkSource(operation, source);
+            });
           }
         },
       ));
@@ -350,11 +422,10 @@ function loadQuery<
     if (isNetworkRequestCancelled) {
       return;
     }
-    if (didExecuteNetworkSource) {
-      /* $FlowFixMe[constant-condition] Error discovered during Constant
-       * Condition roll out. See https://fburl.com/workplace/1v97vimq. */
-      unsubscribeFromExecution && unsubscribeFromExecution();
-    } else {
+    if (unsubscribeFromExecution != null) {
+      unsubscribeFromExecution();
+    }
+    if (!didExecuteNetworkSource) {
       /* $FlowFixMe[constant-condition] Error discovered during Constant
        * Condition roll out. See https://fburl.com/workplace/1v97vimq. */
       unsubscribeFromNetworkRequest && unsubscribeFromNetworkRequest();
@@ -364,7 +435,7 @@ function loadQuery<
     cancelOnLoadCallback && cancelOnLoadCallback();
     isNetworkRequestCancelled = true;
   };
-  return {
+  const preloadedQuery = {
     cancelNetworkRequest,
     dispose() {
       if (isDisposed) {
@@ -377,13 +448,16 @@ function loadQuery<
     environment,
     environmentProviderOptions,
     fetchKey,
-    fetchPolicy,
+    // $FlowFixMe[unsafe-getters-setters] - this has no side effects
+    get fetchPolicy() {
+      return fetchPolicy;
+    },
     id: queryId,
     // $FlowFixMe[unsafe-getters-setters] - this has no side effects
     get isDisposed() {
       return isDisposed || isReleased;
     },
-    kind: 'PreloadedQuery',
+    kind: 'PreloadedQuery' as const,
     name: params.name,
     networkCacheConfig,
     // $FlowFixMe[unsafe-getters-setters] - this has no side effects
@@ -391,9 +465,13 @@ function loadQuery<
       return networkError;
     },
     releaseQuery,
-    source: didMakeNetworkRequest ? returnedObservable : undefined,
+    // $FlowFixMe[unsafe-getters-setters] - this has no side effects
+    get source() {
+      return didMakeNetworkRequest ? returnedObservable : undefined;
+    },
     variables,
   };
+  return preloadedQuery;
 }
 
 module.exports = {

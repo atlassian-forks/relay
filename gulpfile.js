@@ -13,7 +13,7 @@
 const babelOptions = require('./scripts/getBabelOptions')({
   ast: false,
   plugins: [
-    'babel-plugin-syntax-hermes-parser',
+    'flow-parser/babel-plugin',
     '@babel/plugin-transform-flow-strip-types',
     [
       '@babel/plugin-transform-runtime',
@@ -86,6 +86,8 @@ const builds = [
       hooks: 'hooks.js',
       legacy: 'legacy.js',
       ReactRelayContext: 'ReactRelayContext.js',
+      rsc_EXPERIMENTAL: 'rsc_EXPERIMENTAL.js',
+      'rsc-client_EXPERIMENTAL': 'rsc-client_EXPERIMENTAL.js',
     },
   },
   {
@@ -132,6 +134,22 @@ const flowDefs = gulp.parallel(
             cwd: PACKAGES + '/' + build.package,
           })
           .pipe(rename({extname: '.js.flow'}))
+          .pipe(gulp.dest(path.join(DIST, build.package)));
+      },
+  ),
+);
+
+const typeDefs = gulp.parallel(
+  ...builds.map(
+    build =>
+      function typeDefsTask() {
+        return gulp
+          .src(
+            ['**/*.d.ts', '!**/__tests__/**/*.d.ts', '!**/__mocks__/**/*.d.ts'],
+            {
+              cwd: PACKAGES + '/' + build.package,
+            },
+          )
           .pipe(gulp.dest(path.join(DIST, build.package)));
       },
   ),
@@ -185,7 +203,7 @@ const copyFiles = gulp.parallel(copyFilesTasks);
 
 const exportsFiles = gulp.series(
   copyFiles,
-  flowDefs,
+  gulp.parallel(flowDefs, typeDefs),
   modules,
   gulp.parallel(
     ...builds.map(
@@ -205,7 +223,15 @@ const exportsFiles = gulp.series(
 );
 
 const clean = () => del(DIST);
-const dist = gulp.series(exportsFiles);
+function copyDocs() {
+  return gulp
+    .src(['**/*.mdx', '!FbFakeContent.mdx'], {
+      cwd: 'website/docs',
+    })
+    .pipe(gulp.dest(path.join(DIST, 'relay-runtime', 'llm-docs')));
+}
+
+const dist = gulp.series(exportsFiles, copyDocs);
 const watch = gulp.series(dist, () =>
   gulp.watch(INCLUDE_GLOBS, {cwd: PACKAGES}, dist),
 );

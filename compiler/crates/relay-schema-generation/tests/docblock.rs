@@ -11,6 +11,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use common::Diagnostic;
+use common::FeatureFlag;
 use common::ScalarName;
 use common::SourceLocationKey;
 use common::TextSource;
@@ -42,7 +43,7 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
     let project_fixture = ProjectFixture::deserialize(fixture.content);
 
     let custom_scalar_types = get_custom_scalar_types();
-    let mut extractor = RelayResolverExtractor::new();
+    let mut extractor = RelayResolverExtractor::new(&FeatureFlag::Enabled);
     if let Err(err) = extractor.set_custom_scalar_map(&custom_scalar_types) {
         errors.extend(err);
     }
@@ -58,40 +59,45 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
         }
     });
 
-    let out = match extractor.resolve() {
-        Ok((objects, fields)) => objects
-            .into_iter()
-            .chain(
-                fields.into_iter().map(|field| {
+    let out =
+        match extractor.resolve() {
+            Ok((objects, fields)) => objects
+                .into_iter()
+                .chain(fields.into_iter().map(|field| {
                     DocblockIr::Field(ResolverFieldDocblockIr::TerseRelayResolver(field))
-                }),
-            )
-            .map(|ir| {
-                // Extend schema with the IR and print SDL
-                let schema_document =
-                    ir.clone()
-                        .to_graphql_schema_ast(project_name, &schema, &Default::default())?;
-                for definition in &schema_document.definitions {
-                    extend_schema_with_resolver_type_system_definition(
-                        definition.clone(),
-                        Arc::get_mut(&mut schema)
-                            .expect("Expected to be able to get mutable reference to schema"),
-                        schema_document.location,
+                }))
+                .map(|ir| {
+                    // Extend schema with the IR and print SDL
+                    let schema_document = ir.clone().to_graphql_schema_ast(
+                        project_name,
+                        &schema,
+                        &Default::default(),
+                        &Default::default(),
                     )?;
-                }
+                    for definition in &schema_document.definitions {
+                        extend_schema_with_resolver_type_system_definition(
+                            definition.clone(),
+                            Arc::get_mut(&mut schema)
+                                .expect("Expected to be able to get mutable reference to schema"),
+                            schema_document.location,
+                        )?;
+                    }
 
-                let sdl = ir
-                    .clone()
-                    .to_sdl_string(project_name, &schema, &Default::default())?;
+                    let sdl = ir.clone().to_sdl_string(
+                        project_name,
+                        &schema,
+                        &Default::default(),
+                        &Default::default(),
+                    )?;
 
-                Ok(format!("{:#?}\n{}", &ir, sdl))
-            })
-            .collect::<Vec<Result<_, Vec<Diagnostic>>>>(),
-        Err(err) => {
-            errors.extend(err);
-            Default::default()
-        }
-    };
+                    Ok((sdl.clone(), format!("{:#?}\n{}", ir, sdl)))
+                })
+                .collect::<Vec<Result<_, Vec<Diagnostic>>>>(),
+            Err(err) => {
+                errors.extend(err);
+                Default::default()
+            }
+        };
 
     let mut ok_out = vec![];
 
@@ -100,16 +106,23 @@ pub async fn transform_fixture(fixture: &Fixture<'_>) -> Result<String, String> 
             Err(errs) => {
                 errors.extend(errs);
             }
-            Ok(o) => {
-                ok_out.push(o);
+            Ok((sort_key, o)) => {
+                ok_out.push((sort_key, o));
             }
         }
     }
 
     let err = diagnostics_to_sorted_string(&project_fixture, &errors);
 
-    ok_out.sort();
-    Ok(ok_out.join("\n\n") + "\n\n" + &err)
+    // Sort by SDL output (stable field/type names) rather than by the
+    // debug-printed IR which includes spans that change with offsets.
+    ok_out.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let joined = ok_out
+        .into_iter()
+        .map(|(_, o)| o)
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Ok(joined + "\n\n" + &err)
 }
 
 fn parse_document_definitions(content: &str, path: &Path) -> Vec<ExecutableDefinition> {

@@ -32,7 +32,6 @@ const {
 } = require('../util/handlePotentialSnapshotErrors');
 const isScalarAndEqual = require('../util/isScalarAndEqual');
 const recycleNodesInto = require('../util/recycleNodesInto');
-const RelayFeatureFlags = require('../util/RelayFeatureFlags');
 const {createRequestDescriptor} = require('./RelayModernOperationDescriptor');
 const {
   areEqualSelectors,
@@ -72,7 +71,7 @@ class RelayModernFragmentSpecResolver implements FragmentSpecResolver {
   _callback: ?() => void;
   _context: RelayContext;
   _rootIsQueryRenderer: boolean;
-  _data: Object;
+  _data: any;
   _fragments: FragmentMap;
   _props: Props;
   _resolvers: Resolvers;
@@ -139,9 +138,7 @@ class RelayModernFragmentSpecResolver implements FragmentSpecResolver {
 
   setCallback(props: Props, callback: () => void): void {
     this._callback = callback;
-    if (RelayFeatureFlags.ENABLE_CONTAINERS_SUBSCRIBE_ON_COMMIT === true) {
-      this.setProps(props);
-    }
+    this.setProps(props);
   }
 
   setProps(props: Props): void {
@@ -248,11 +245,7 @@ class SelectorResolver {
     this._environment = environment;
     this._rootIsQueryRenderer = rootIsQueryRenderer;
     this._selector = selector;
-    if (RelayFeatureFlags.ENABLE_CONTAINERS_SUBSCRIBE_ON_COMMIT === true) {
-      if (subscribeOnConstruction) {
-        this._subscription = environment.subscribe(snapshot, this._onChange);
-      }
-    } else {
+    if (subscribeOnConstruction) {
       this._subscription = environment.subscribe(snapshot, this._onChange);
     }
   }
@@ -264,7 +257,7 @@ class SelectorResolver {
     }
   }
 
-  resolve(): ?Object {
+  resolve(): ?any {
     if (this._isMissingData === true) {
       // NOTE: This branch exists to handle the case in which:
       // - A RelayModern container is rendered as a descendant of a Relay Hook
@@ -415,7 +408,7 @@ class SelectorListResolver {
     this._resolvers.forEach(disposeCallback);
   }
 
-  resolve(): Array<?Object> {
+  resolve(): Array<?any> {
     if (this._stale) {
       // Avoid mapping the array multiple times, which could occur if data for
       // multiple indices changes in the same event loop.
@@ -468,7 +461,7 @@ class SelectorListResolver {
     this._stale = true;
   }
 
-  _onChange = (data: ?Object): void => {
+  _onChange = (data: ?any): void => {
     this._stale = true;
     this._callback();
   };

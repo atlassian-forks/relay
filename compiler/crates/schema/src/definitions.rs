@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
 use std::slice::Iter;
+use std::sync::LazyLock;
 
 use ::intern::string_key::Intern;
 use ::intern::string_key::StringKey;
@@ -30,23 +31,31 @@ use graphql_syntax::ConstantValue;
 use graphql_syntax::DirectiveLocation;
 pub use interface::*;
 use intern::intern;
-use lazy_static::lazy_static;
 
 use crate::Schema;
 
-lazy_static! {
-    static ref DIRECTIVE_DEPRECATED: DirectiveName = DirectiveName("deprecated".intern());
-    static ref ARGUMENT_REASON: ArgumentName = ArgumentName("reason".intern());
-    static ref SEMANTIC_NON_NULL_DIRECTIVE: DirectiveName =
-        DirectiveName("semanticNonNull".intern());
-    static ref LEVELS_ARGUMENT: ArgumentName = ArgumentName("levels".intern());
-}
+static DIRECTIVE_DEPRECATED: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("deprecated".intern()));
+static ARGUMENT_REASON: LazyLock<ArgumentName> = LazyLock::new(|| ArgumentName("reason".intern()));
+static SEMANTIC_NON_NULL_DIRECTIVE: LazyLock<DirectiveName> =
+    LazyLock::new(|| DirectiveName("semanticNonNull".intern()));
+static LEVELS_ARGUMENT: LazyLock<ArgumentName> = LazyLock::new(|| ArgumentName("levels".intern()));
 
 pub(crate) type TypeMap = HashMap<StringKey, Type>;
 
 macro_rules! type_id {
     ($name:ident, $type:ident) => {
-        #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, serde::Serialize)]
+        #[derive(
+            Copy,
+            Clone,
+            Eq,
+            PartialEq,
+            Ord,
+            PartialOrd,
+            Hash,
+            serde::Serialize,
+            serde::Deserialize
+        )]
         pub struct $name(pub $type);
         impl $name {
             pub(crate) fn as_usize(&self) -> usize {
@@ -76,7 +85,17 @@ type_id!(ScalarID, u32);
 type_id!(UnionID, u32);
 type_id!(FieldID, u32);
 
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, serde::Serialize)]
+#[derive(
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub enum Type {
     Enum(EnumID),
     InputObject(InputObjectID),
@@ -202,7 +221,17 @@ impl Type {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, serde::Serialize)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub enum TypeReference<T> {
     Named(T),
     NonNull(Box<TypeReference<T>>),
@@ -364,13 +393,14 @@ impl<T> TypeReference<T> {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Directive {
     pub name: WithLocation<DirectiveName>,
     pub arguments: ArgumentDefinitions,
     pub locations: Vec<DirectiveLocation>,
     pub repeatable: bool,
     pub is_extension: bool,
+    pub directives: Vec<DirectiveValue>,
     pub description: Option<StringKey>,
     pub hack_source: Option<StringKey>,
 }
@@ -382,7 +412,7 @@ impl Named for Directive {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Scalar {
     pub name: WithLocation<ScalarName>,
     pub is_extension: bool,
@@ -391,7 +421,15 @@ pub struct Scalar {
     pub hack_source: Option<StringKey>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct Object {
     pub name: WithLocation<ObjectName>,
     pub is_extension: bool,
@@ -411,7 +449,15 @@ impl Object {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct InputObject {
     pub name: WithLocation<InputObjectName>,
     pub fields: ArgumentDefinitions,
@@ -420,7 +466,15 @@ pub struct InputObject {
     pub hack_source: Option<StringKey>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct Enum {
     pub name: WithLocation<EnumName>,
     pub is_extension: bool,
@@ -430,7 +484,15 @@ pub struct Enum {
     pub hack_source: Option<StringKey>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct Union {
     pub name: WithLocation<UnionName>,
     pub is_extension: bool,
@@ -440,7 +502,15 @@ pub struct Union {
     pub hack_source: Option<StringKey>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct Field {
     pub name: WithLocation<StringKey>,
     pub is_extension: bool,
@@ -503,7 +573,17 @@ impl Field {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct Argument {
     pub name: WithLocation<ArgumentName>,
     pub type_: TypeReference<Type>,
@@ -532,7 +612,17 @@ impl Named for Argument {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    Ord,
+    PartialOrd,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct ArgumentValue {
     pub name: ArgumentName,
     pub value: ConstantValue,
@@ -574,20 +664,60 @@ impl ArgumentValue {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    Ord,
+    PartialOrd,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct DirectiveValue {
     pub name: DirectiveName,
     pub arguments: Vec<ArgumentValue>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct EnumValue {
     pub value: StringKey,
     pub directives: Vec<DirectiveValue>,
     pub description: Option<StringKey>,
 }
 
-#[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+impl EnumValue {
+    pub fn deprecated(&self) -> Option<Deprecation> {
+        self.directives
+            .named(*DIRECTIVE_DEPRECATED)
+            .map(|directive| Deprecation {
+                reason: directive
+                    .arguments
+                    .named(*ARGUMENT_REASON)
+                    .and_then(|reason| reason.value.get_string_literal()),
+            })
+    }
+}
+
+#[derive(
+    Clone,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize
+)]
 pub struct ArgumentDefinitions(pub(crate) Vec<Argument>);
 
 impl ArgumentDefinitions {
@@ -609,6 +739,10 @@ impl ArgumentDefinitions {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
     }
 }
 

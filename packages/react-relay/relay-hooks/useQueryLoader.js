@@ -30,14 +30,14 @@ const useRelayEnvironment = require('./useRelayEnvironment');
 const {useCallback, useEffect, useRef, useState} = require('react');
 const {RelayFeatureFlags, getRequest} = require('relay-runtime');
 
-export type LoaderFn<TQuery: OperationType> = (
+export type LoaderFn<TQuery extends OperationType> = (
   variables: TQuery['variables'],
   options?: UseQueryLoaderLoadQueryOptions,
 ) => void;
 
 export type UseQueryLoaderLoadQueryOptions = Readonly<{
   ...LoadQueryOptions,
-  +__environment?: ?IEnvironment,
+  readonly __environment?: ?IEnvironment,
 }>;
 
 // NullQueryReference needs to implement referential equality,
@@ -51,18 +51,17 @@ const initialNullQueryReferenceState: NullQueryReference = {
 };
 
 function requestIsLiveQuery<
-  TVariables: Variables,
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
-  TQuery: OperationType = {
+  TRawResponse extends ?{...} | void = undefined,
+  TQuery extends OperationType = {
     response: TData,
     variables: TVariables,
     rawResponse?: NonNullable<TRawResponse>,
   },
 >(
   preloadableRequest:
-    | Query<TVariables, TData, TRawResponse>
-    | PreloadableConcreteRequest<TQuery>,
+    Query<TVariables, TData, TRawResponse> | PreloadableConcreteRequest<TQuery>,
 ): boolean {
   if (preloadableRequest.kind === 'PreloadableConcreteRequest') {
     return preloadableRequest.params.metadata.live !== undefined;
@@ -72,9 +71,9 @@ function requestIsLiveQuery<
 }
 
 export type UseQueryLoaderHookReturnType<
-  TVariables: Variables,
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
+  TRawResponse extends ?{...} | void = undefined,
 > = [
   ?PreloadedQuery<{
     response: TData,
@@ -85,18 +84,18 @@ export type UseQueryLoaderHookReturnType<
   () => void,
 ];
 
-declare function useQueryLoader<
-  TVariables: Variables,
+declare hook useQueryLoader<
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
+  TRawResponse extends ?{...} | void = undefined,
 >(
   preloadableRequest: Query<TVariables, TData, TRawResponse>,
 ): UseQueryLoaderHookReturnType<TVariables, TData>;
 
-declare function useQueryLoader<
-  TVariables: Variables,
+declare hook useQueryLoader<
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
+  TRawResponse extends ?{...} | void = undefined,
 >(
   preloadableRequest: Query<TVariables, TData, TRawResponse>,
   initialQueryReference: ?PreloadedQuery<{
@@ -106,12 +105,16 @@ declare function useQueryLoader<
   }>,
 ): UseQueryLoaderHookReturnType<TVariables, TData>;
 
-declare function useQueryLoader<TQuery: OperationType>(
+declare hook useQueryLoader<TQuery extends OperationType>(
   preloadableRequest: PreloadableConcreteRequest<TQuery>,
   initialQueryReference?: ?PreloadedQuery<TQuery>,
 ): UseQueryLoaderHookReturnType<TQuery['variables'], TQuery['response']>;
 
-hook useQueryLoader<TVariables: Variables, TData, TRawResponse: ?{...} = void>(
+hook useQueryLoader<
+  TVariables extends Variables,
+  TData,
+  TRawResponse extends ?{...} | void = undefined,
+>(
   preloadableRequest: Query<TVariables, TData, TRawResponse>,
   initialQueryReference?: ?PreloadedQuery<{
     response: TData,
@@ -120,22 +123,20 @@ hook useQueryLoader<TVariables: Variables, TData, TRawResponse: ?{...} = void>(
   }>,
 ): UseQueryLoaderHookReturnType<TVariables, TData> {
   if (RelayFeatureFlags.ENABLE_ACTIVITY_COMPATIBILITY) {
-    // $FlowFixMe[react-rule-hook] - the condition is static
-    // $FlowFixMe[react-rule-hook-conditional]
+    // $FlowFixMe[react-rule-hook-conditional] - the condition is static
     return useQueryLoader_EXPERIMENTAL(
       preloadableRequest,
       initialQueryReference,
     );
   }
-  // $FlowFixMe[react-rule-hook] - the condition is static
-  // $FlowFixMe[react-rule-hook-conditional]
+  // $FlowFixMe[react-rule-hook-conditional] - the condition is static
   return useQueryLoader_CURRENT(preloadableRequest, initialQueryReference);
 }
 
 hook useQueryLoader_CURRENT<
-  TVariables: Variables,
+  TVariables extends Variables,
   TData,
-  TRawResponse: ?{...} = void,
+  TRawResponse extends ?{...} | void = undefined,
 >(
   preloadableRequest: Query<TVariables, TData, TRawResponse>,
   initialQueryReference?: ?PreloadedQuery<{

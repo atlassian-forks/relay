@@ -26,13 +26,14 @@ const React = require('react');
 const {useContext, useEffect, useMemo} = require('react');
 const {stableCopy} = require('relay-runtime');
 
-type PreloadedEntryPoint<TEntryPointComponent> = Readonly<{
-  entryPoints: React.ElementConfig<TEntryPointComponent>['entryPoints'],
-  extraProps: React.ElementConfig<TEntryPointComponent>['extraProps'],
-  getComponent: () => TEntryPointComponent,
-  queries: React.ElementConfig<TEntryPointComponent>['queries'],
-  rootModuleID: string,
-}>;
+type PreloadedEntryPoint<TEntryPointComponent extends component(...empty)> =
+  Readonly<{
+    entryPoints: React.ComponentProps<TEntryPointComponent>['entryPoints'],
+    extraProps: React.ComponentProps<TEntryPointComponent>['extraProps'],
+    getComponent: () => TEntryPointComponent,
+    queries: React.ComponentProps<TEntryPointComponent>['queries'],
+    rootModuleID: string,
+  }>;
 
 type EntryPointContainerProps<
   TEntryPointParams,
@@ -62,19 +63,19 @@ function stableStringify(value: unknown): string {
 }
 
 function prepareEntryPoint<
-  TEntryPointParams: {...},
+  TEntryPointParams extends {...},
   // $FlowExpectedError[unclear-type] Need any to make it supertype of all PreloadedQuery
-  TPreloadedQueries: {+[string]: PreloadedQuery<any>},
-  TPreloadedEntryPoints: {...},
-  TRuntimeProps: {...},
+  TPreloadedQueries extends {readonly [key: string]: PreloadedQuery<any>},
+  TPreloadedEntryPoints extends {...},
+  TRuntimeProps extends {...},
   TExtraProps,
-  TEntryPointComponent: EntryPointComponent<
+  TEntryPointComponent extends EntryPointComponent<
     TPreloadedQueries,
     TPreloadedEntryPoints,
     TRuntimeProps,
     TExtraProps,
   >,
-  TEntryPoint: EntryPoint<TEntryPointParams, TEntryPointComponent>,
+  TEntryPoint extends EntryPoint<TEntryPointParams, TEntryPointComponent>,
 >(
   environmentProvider: IEnvironmentProvider<EnvironmentProviderOptions>,
   entryPoint: TEntryPoint,
@@ -101,7 +102,7 @@ function prepareEntryPoint<
         environmentProviderOptions,
       );
 
-      // $FlowFixMe[incompatible-type]
+      // $FlowFixMe[cannot-write]
       preloadedQueries[queryPropName] = preloadQuery_DEPRECATED<
         OperationType,
         unknown,
@@ -145,7 +146,6 @@ function prepareEntryPoint<
         loadingPromise = loadingPromise ?? entryPoint.root.load();
         throw loadingPromise;
       }
-      // $FlowFixMe[incompatible-type] - trust me Flow, its entryPoint component
       return component as TEntryPointComponent;
     },
     // $FlowFixMe[incompatible-type]
@@ -154,25 +154,27 @@ function prepareEntryPoint<
   };
 }
 
-function LazyLoadEntryPointContainer_DEPRECATED<
-  TEntryPointParams: {...},
+component LazyLoadEntryPointContainer_DEPRECATED<
+  TEntryPointParams extends {...},
   // $FlowExpectedError[unclear-type] Need any to make it supertype of all PreloadedQuery
-  TPreloadedQueries: {+[string]: PreloadedQuery<any>},
-  TPreloadedEntryPoints: {...},
-  TRuntimeProps: {...},
+  TPreloadedQueries extends {readonly [key: string]: PreloadedQuery<any>},
+  TPreloadedEntryPoints extends {...},
+  TRuntimeProps extends {...},
   TExtraProps,
->({
-  entryPoint,
-  entryPointParams,
-  props,
-  environmentProvider,
-}: EntryPointContainerProps<
-  TEntryPointParams,
-  TPreloadedQueries,
-  TPreloadedEntryPoints,
-  TRuntimeProps,
-  TExtraProps,
->): React.MixedElement {
+>(
+  ...{
+    entryPoint,
+    entryPointParams,
+    props,
+    environmentProvider,
+  }: EntryPointContainerProps<
+    TEntryPointParams,
+    TPreloadedQueries,
+    TPreloadedEntryPoints,
+    TRuntimeProps,
+    TExtraProps,
+  >
+) {
   const environment = useRelayEnvironment();
   const {getPreloadProps} = entryPoint;
   // IMPORTANT: Loading the component may suspend (throw), so the props

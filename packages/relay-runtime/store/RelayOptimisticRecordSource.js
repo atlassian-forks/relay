@@ -104,14 +104,14 @@ class RelayOptimisticRecordSource implements MutableRecordSource {
     return Object.keys(this.toJSON()).length;
   }
 
-  toJSON(): {[DataID]: ?RecordJSON} {
+  toJSON(): {[key: DataID]: ?RecordJSON} {
     const merged = {...this._base.toJSON()};
     this._sink.getRecordIDs().forEach(dataID => {
       const record = this.get(dataID);
       if (record === undefined) {
         delete merged[dataID];
       } else {
-        merged[dataID] = RelayModernRecord.toJSON<null | void>(record);
+        merged[dataID] = RelayModernRecord.toJSON<null | undefined>(record);
       }
     });
     return merged;
