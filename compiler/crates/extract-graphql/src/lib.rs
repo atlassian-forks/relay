@@ -98,22 +98,12 @@ impl Iterator for CharReader<'_> {
 
 /// Check if a string contains any resolver docblock tag (`@RelayResolver`, `@relayType`, or `@relayField`).
 fn contains_resolver_tag(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let len = bytes.len();
-    let mut i = 0;
-    while i < len {
-        if bytes[i] == b'@' {
-            let remaining = &text[i + 1..];
-            if remaining.starts_with("RelayResolver")
-                || remaining.starts_with("relayType")
-                || remaining.starts_with("relayField")
-            {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
+    text.match_indices('@').any(|(index, _)| {
+        let remaining = &text[index + 1..];
+        remaining.starts_with("RelayResolver")
+            || remaining.starts_with("relayType")
+            || remaining.starts_with("relayField")
+    })
 }
 
 /// Extract graphql`text` literals and Relay Resolver docblock comments from JS-like code.
@@ -290,6 +280,37 @@ pub fn consume_string(it: &mut CharReader<'_>, quote: char) {
                 return;
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contains_resolver_tag;
+
+    #[test]
+    fn resolver_tag_prefilter_preserves_exact_case_sensitive_prefixes() {
+        for prefix in ["", "plain source", "é😀", "@unrelated @", "\r\n"] {
+            for tag in ["RelayResolver", "relayType", "relayField"] {
+                for suffix in ["", " User", "Extra", "😀"] {
+                    assert!(contains_resolver_tag(&format!("{prefix}@{tag}{suffix}")));
+                }
+            }
+        }
+        for input in [
+            "",
+            "@",
+            "é😀@",
+            "RelayResolver",
+            "@relayResolver",
+            "@RelayType",
+            "@RelayField",
+            "@relayTyp",
+            "@relayFiel",
+            "@RelayResolve",
+            "@other @else",
+        ] {
+            assert!(!contains_resolver_tag(input), "{input:?}");
         }
     }
 }
