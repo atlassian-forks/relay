@@ -120,7 +120,7 @@ fn contains_resolver_tag(text: &str) -> bool {
 // This should work for Flow or TypeScript alike.
 pub fn extract(input: &str) -> Vec<JavaScriptSourceFeature> {
     let mut res = Vec::new();
-    if !input.contains("graphql") && !contains_resolver_tag(input) {
+    if (!input.contains("graphql") || !input.contains('`')) && !contains_resolver_tag(input) {
         return res;
     }
     let mut it = CharReader::new(input);
@@ -290,6 +290,37 @@ pub fn consume_string(it: &mut CharReader<'_>, quote: char) {
                 return;
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod template_prefilter_tests {
+    use super::*;
+
+    #[test]
+    fn imports_without_templates_have_no_graphql_sources() {
+        for input in [
+            "import { graphql } from 'react-relay';",
+            "const graphqlName = 'é😀'; // graphql import only",
+            "/* graphql` is inside this comment */",
+        ] {
+            assert!(extract(input).is_empty());
+        }
+    }
+
+    #[test]
+    fn resolver_docblocks_without_templates_are_preserved() {
+        for tag in ["RelayResolver", "relayType", "relayField"] {
+            let input =
+                format!("import {{ graphql }} from 'react-relay';\n/** @{tag} User.field */");
+            let features = extract(&input);
+            assert_eq!(features.len(), 1);
+            assert!(matches!(features[0], JavaScriptSourceFeature::Docblock(_)));
+            assert_eq!(
+                features[0].text_source().text,
+                format!("* @{tag} User.field ")
+            );
         }
     }
 }
