@@ -50,6 +50,37 @@ jobs:
       - name: Run tests
         run: yarn run jest
 
+  runtime-packages:
+    name: Runtime release packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: yarn
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --ignore-scripts
+      - name: Build runtime release
+        run: yarn gulp runtimerelease
+        env:
+          RELEASE_COMMIT_SHA: ${{ github.sha }}
+      - name: Check packaged runtime integration
+        run: NODE_PATH="$PWD/dist" node scripts/testRuntimeRelease.js
+        env:
+          RELEASE_COMMIT_SHA: ${{ github.sha }}
+      - name: Pack runtime release
+        run: |
+          mkdir runtime-packages
+          for pkg in relay-runtime react-relay relay-test-utils babel-plugin-relay; do
+            npm pack "./dist/$pkg" --pack-destination runtime-packages
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay-runtime-packages
+          path: runtime-packages/*.tgz
+          if-no-files-found: error
+
   js-lint:
     name: JS Lint
     runs-on: ubuntu-latest
@@ -188,7 +219,7 @@ jobs:
     name: Create release publishing PR
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main-atl' && github.event_name == 'push' && github.repository == 'atlassian-forks/relay'
-    needs: [js-tests, js-lint, typecheck, build-tests, build-compiler]
+    needs: [js-tests, js-lint, typecheck, build-tests, build-compiler, runtime-packages]
     permissions:
       contents: read
       pull-requests: write
@@ -212,7 +243,7 @@ jobs:
     name: Publish release branch to Artifactory
     runs-on: ubuntu-latest
     if:  github.ref == 'refs/heads/release' && github.event_name == 'push' && github.repository == 'atlassian-forks/relay'
-    needs: [js-tests, js-lint, typecheck, build-tests, build-compiler]
+    needs: [js-tests, js-lint, typecheck, build-tests, build-compiler, runtime-packages]
     steps:
       - uses: actions/checkout@v6
       - name: Setup publishing environment
@@ -231,6 +262,11 @@ jobs:
           done
           npm pack ./dist/relay-compiler --dry-run --json > /dev/null
 
+      - name: Check packaged runtime integration
+        run: NODE_PATH="$PWD/dist" node scripts/testRuntimeRelease.js
+        env:
+          RELEASE_COMMIT_SHA: ${{ github.sha }}
+
       - name: Get Artifact publish token
         id: publish-token
         uses: atlassian-labs/artifact-publish-token@v1.0.1
@@ -239,13 +275,15 @@ jobs:
 
       - name: Publish to Artifactory
         run: |
-          npm publish ./dist/relay-compiler --tag=main-atl --userconfig=./.npmrc-public --@atlassian:registry="https://packages.atlassian.com/api/npm/npm-public/"
+          for pkg in relay-runtime react-relay relay-test-utils babel-plugin-relay relay-compiler; do
+            npm publish "./dist/$pkg" --tag=main-atl --userconfig=./.npmrc-public --@atlassian:registry="https://packages.atlassian.com/api/npm/npm-public/"
+          done
 
   version-release:
     name: Publish version release to NPM
     runs-on: ubuntu-latest
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && github.event_name == 'push' && github.repository == 'atlassian-forks/relay'
-    needs: [js-tests, js-lint, typecheck, build-tests, build-compiler]
+    needs: [js-tests, js-lint, typecheck, build-tests, build-compiler, runtime-packages]
     steps:
       - uses: actions/checkout@v6
       - name: Setup publishing environment

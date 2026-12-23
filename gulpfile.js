@@ -296,12 +296,10 @@ const relayCompiler = gulp.parallel(
  * Updates the package.json files `/dist/` with a version to release to npm under
  * the main tag.
  */
-const setMainVersion = async () => {
+async function setPackageMainVersions(packages) {
   if (!RELEASE_COMMIT_SHA) {
     throw new Error('Expected the RELEASE_COMMIT_SHA env variable to be set.');
   }
-  const packages = builds.map(build => build.package);
-  packages.push('relay-compiler');
   packages.forEach(pkg => {
     const pkgJsonPath = path.join('.', 'dist', pkg, 'package.json');
     const packageJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
@@ -314,7 +312,7 @@ const setMainVersion = async () => {
       const deps = packageJson[depKind];
       for (const dep in deps) {
         if (packages.includes(dep)) {
-          deps[dep] = VERSION;
+          deps[dep] = `npm:@atlassian/${dep}@${VERSION}`;
         }
       }
     }
@@ -324,7 +322,18 @@ const setMainVersion = async () => {
       'utf8',
     );
   });
-};
+}
+
+async function setMainVersion() {
+  return setPackageMainVersions([
+    ...builds.map(build => build.package),
+    'relay-compiler',
+  ]);
+}
+
+async function setRuntimeMainVersion() {
+  return setPackageMainVersions(builds.map(build => build.package));
+}
 
 async function setCompilerMainVersion() {
   if (!RELEASE_COMMIT_SHA) {
@@ -351,6 +360,7 @@ const cleanbuild = gulp.series(clean, dist);
 exports.clean = clean;
 exports.dist = dist;
 exports.watch = watch;
+exports.runtimerelease = gulp.series(cleanbuild, setRuntimeMainVersion);
 exports.mainrelease = gulp.series(cleanbuild, relayCompiler, setMainVersion);
 exports.release = gulp.series(cleanbuild, relayCompiler);
 exports.cleanbuild = cleanbuild;
