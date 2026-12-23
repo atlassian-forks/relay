@@ -25,9 +25,20 @@ export type MockResolverContext = Readonly<{
   args: Readonly<Record<string, unknown>> | null | undefined;
 }>;
 
-export type MockResolver = (context: MockResolverContext, generateId: () => number) => unknown;
+type DeepPartial<T> = T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
 
-export type MockResolvers = Readonly<Record<string, MockResolver>>;
+export type DefaultMockResolvers = Partial<Record<string, unknown> & {
+  ID: string;
+  Boolean: boolean;
+  Int: number;
+  Float: number;
+}>;
+
+export type MockResolver<T = unknown> =
+  (context: MockResolverContext, generateId: () => number) => DeepPartial<T> | undefined;
+
+export type MockResolvers<T = DefaultMockResolvers> =
+  { [K in keyof T]?: MockResolver<T[K]> };
 
 export type MockPayloadGeneratorOptions = Readonly<{
   mockClientData?: boolean | undefined;
@@ -41,28 +52,28 @@ export type MockPayloadGeneratorDeferOptions = MockPayloadGeneratorOptions &
 export interface RelayMockPayloadGenerator {
   generate(
     operation: OperationDescriptor,
-    mockResolvers?: MockResolvers | null | undefined,
+    mockResolvers?: Readonly<MockResolvers> | null | undefined,
     options?: MockPayloadGeneratorOptions | null | undefined,
   ): GraphQLSingularResponse;
   generateWithDefer(
     operation: OperationDescriptor,
-    mockResolvers: MockResolvers | null | undefined,
+    mockResolvers: Readonly<MockResolvers> | null | undefined,
     options: MockPayloadGeneratorOptions & Readonly<{ generateDeferredPayload: true }>,
   ): readonly GraphQLSingularResponse[];
   generateWithDefer(
     operation: OperationDescriptor,
-    mockResolvers?: MockResolvers | null | undefined,
+    mockResolvers?: Readonly<MockResolvers> | null | undefined,
     options?: MockPayloadGeneratorDeferOptions | null | undefined,
   ): GraphQLResponse;
 }
 
-export const MockPayloadGenerator: RelayMockPayloadGenerator;
+export * as MockPayloadGenerator from './lib/RelayMockPayloadGenerator';
 
 type ConcreteRequestOrOperation = ConcreteRequest | OperationDescriptor;
 
 export type OperationMockResolver = (
   operation: OperationDescriptor,
-) => GraphQLSingularResponse | Error | null | undefined;
+) => GraphQLResponse | Error | null | undefined;
 
 export interface MockFunctions {
   clearCache(): void;
@@ -105,6 +116,7 @@ export interface RelayModernMockEnvironment {
   createMockEnvironment(config?: Partial<EnvironmentConfig>): RelayMockEnvironment;
 }
 
+export type MockEnvironment = RelayMockEnvironment;
 export const MockEnvironment: RelayModernMockEnvironment;
 
 export function createMockEnvironment(config?: Partial<EnvironmentConfig>): RelayMockEnvironment;

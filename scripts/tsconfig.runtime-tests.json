@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": false,
+    "noEmit": true,
+    "target": "es2020",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "types": [],
+    "baseUrl": "..",
+    "paths": {
+      "relay-runtime": [
+        "packages/relay-runtime"
+      ],
+      "relay-runtime/*": [
+        "packages/relay-runtime/*"
+      ],
+      "react-relay": [
+        "packages/react-relay"
+      ],
+      "react-relay/*": [
+        "packages/react-relay/*"
+      ],
+      "relay-test-utils": [
+        "packages/relay-test-utils"
+      ],
+      "relay-test-utils/*": [
+        "packages/relay-test-utils/*"
+      ]
+    }
+  },
+  "files": [
+    "__tests__/runtimeTypes.ts"
+  ]
+}

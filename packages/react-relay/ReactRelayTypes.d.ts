@@ -136,7 +136,7 @@ export type PreloadedQuery<
     TQuery extends OperationType,
     TEnvironmentProviderOptions = EnvironmentProviderOptions,
 > = Readonly<{
-    ' $queryShape': TQuery;
+    ' $queryShape'?: TQuery;
     kind: 'PreloadedQuery';
     environment: IEnvironment;
     environmentProviderOptions?: TEnvironmentProviderOptions | null | undefined;
@@ -180,11 +180,11 @@ export type PreloadQueryStatus = Readonly<{
  * and they will be passed to the EntryPointComponent as `extraProps`
  */
 interface InternalEntryPointRepresentation<
-    TEntryPointParams extends Record<string, unknown>,
+    TEntryPointParams extends object,
     TPreloadedQueries extends Record<string, OperationType>,
     TNestedEntryPoints extends Record<string, any>,
-    TRuntimeProps extends Record<string, unknown>,
-    TExtraProps extends Record<string, unknown> | null,
+    TRuntimeProps extends object,
+    TExtraProps extends object | null,
 > {
     readonly root: JSResourceReference<
         EntryPointComponent<TPreloadedQueries, TNestedEntryPoints, TRuntimeProps, TExtraProps>
@@ -220,10 +220,10 @@ type PreloadedEntryPoints<TEntryPoints> = TEntryPoints extends Record<
     : never;
 
 export type PreloadProps<
-    _TPreloadParams extends Record<string, unknown>,
+    _TPreloadParams extends object,
     TPreloadedQueries extends Record<string, OperationType>,
     TNestedEntryPoints extends Record<string, EntryPoint<any, any> | undefined>,
-    TExtraProps extends Record<string, unknown> | null,
+    TExtraProps extends object | null,
 > = Readonly<{
     entryPoints?: ThinNestedEntryPointParamsObject<TNestedEntryPoints> | undefined;
     extraProps?: TExtraProps | undefined;
@@ -240,8 +240,8 @@ export interface EntryPointProps<TPreloadedQueries, TNestedEntryPoints, TRuntime
 export type EntryPointComponent<
     TPreloadedQueries extends Record<string, OperationType>,
     TNestedEntryPoints extends Record<string, EntryPoint<any, any> | undefined>,
-    TRuntimeProps extends Record<string, unknown> = Record<string, unknown>,
-    TExtraProps extends Record<string, unknown> | null = Record<string, unknown>,
+    TRuntimeProps extends object = Record<string, unknown>,
+    TExtraProps extends object | null = Record<string, unknown>,
 > = React.ComponentType<EntryPointProps<TPreloadedQueries, TNestedEntryPoints, TRuntimeProps, TExtraProps>>;
 
 export type PreloadedEntryPoint<TEntryPointComponent> = TEntryPointComponent extends EntryPointComponent<
@@ -275,7 +275,7 @@ export type ThinNestedEntryPointParams<TEntryPoint> = Readonly<{
     entryPointParams: GetEntryPointParamsFromEntryPoint<TEntryPoint>;
 }>;
 
-export type EntryPoint<TEntryPointComponent, TEntryPointParams extends Record<string, unknown> = Record<string, unknown>> = InternalEntryPointRepresentation<
+export type EntryPoint<TEntryPointComponent, TEntryPointParams extends object = Record<string, unknown>> = InternalEntryPointRepresentation<
     TEntryPointParams,
     TEntryPointComponent extends EntryPointComponent<infer TPreloadedQueries, any, any, any> ? TPreloadedQueries
         : never,

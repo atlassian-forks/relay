@@ -45,7 +45,7 @@ export type OperationTracker = RelayOperationTracker;
 /*
  * An individual cached graph object.
  */
-export interface Record<T extends object = {[key: string]: unknown}> {
+export interface Record<T = unknown> {
     [key: string]: T;
 }
 
@@ -195,7 +195,7 @@ export interface FragmentSpecResolver {
  * A read-only interface for accessing cached graph data.
  */
 export interface RecordSource {
-    get<T extends object = {[key: string]: unknown}>(dataID: DataID): Record<T> | null | undefined;
+    get<T = unknown>(dataID: DataID): Record<T> | null | undefined;
     getRecordIDs(): DataID[];
     getStatus(dataID: DataID): RecordState;
     has(dataID: DataID): boolean;
@@ -348,7 +348,7 @@ export type Scheduler = (callback: () => void) => void;
 export type Unarray<T> = T extends Array<infer U> | ReadonlyArray<infer U> ? U : T;
 export type Primitive = string | number | boolean | null | undefined;
 
-export interface RecordProxy<T = {[key: string]: unknown}> {
+export interface RecordProxy<T = object> {
     copyFieldsFrom(source: RecordProxy): void;
     getDataID(): DataID;
     // If a parent type is provided, provide the child type
@@ -416,7 +416,7 @@ export interface ReadOnlyRecordProxy {
 export interface RecordSourceProxy {
     create(dataID: DataID, typeName: string): RecordProxy;
     delete(dataID: DataID): void;
-    get<T = {[key: string]: unknown}>(dataID: DataID): RecordProxy<T> | null | undefined;
+    get<T = object>(dataID: DataID): RecordProxy<T> | null | undefined;
     getRoot(): RecordProxy;
 }
 
@@ -430,7 +430,7 @@ export interface ReadOnlyRecordSourceProxy {
  * fields of a Selector.
  */
 
-export interface RecordSourceSelectorProxy<T = {[key: string]: unknown}> extends RecordSourceProxy {
+export interface RecordSourceSelectorProxy<T = object> extends RecordSourceProxy {
     getRootField<K extends keyof T>(fieldName: K): RecordProxy<NonNullable<T[K]>>;
     getRootField(fieldName: string): RecordProxy | null;
     getPluralRootField(fieldName: string): Array<RecordProxy<T> | null> | null;

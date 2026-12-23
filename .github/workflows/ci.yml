@@ -81,6 +81,8 @@ jobs:
         run: yarn install --frozen-lockfile --ignore-scripts
       - name: Flow
         run: yarn run typecheck
+      - name: TypeScript declarations
+        run: yarn run typecheck:ts
 
   build-tests:
     name: Rust Tests (${{ matrix.target.os }})

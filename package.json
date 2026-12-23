@@ -21,7 +21,7 @@
     "test:e2e:install": "cd packages/relay-e2e-test && yarn install",
     "test-dependencies": "node ./scripts/testDependencies.js",
     "typecheck": "flow check",
-    "typecheck:ts": "tsc -p packages/relay-runtime/tsconfig.json"
+    "typecheck:ts": "tsc -p packages/relay-runtime/tsconfig.json && tsc -p scripts/tsconfig.runtime-tests.json"
   },
   "dependencies": {
     "@babel/core": "^7.25.2",
@@ -42,6 +42,7 @@
     "@jest/create-cache-key-function": "^29.7.0",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/react": "^16.0.1",
+    "@types/react": "18.3.27",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "babel-eslint": "^10.1.0",
