@@ -155,11 +155,10 @@ fn ensure_file_directory_exists(file_path: &Path) -> io::Result<()> {
 }
 
 pub fn content_is_different(path: &Path, content: &[u8]) -> io::Result<bool> {
-    if path.exists() {
-        let existing_content = std::fs::read(path)?;
-        Ok(existing_content != content)
-    } else {
-        Ok(true)
+    match std::fs::read(path) {
+        Ok(existing_content) => Ok(existing_content != content),
+        Err(error) if error.kind() == io::ErrorKind::NotFound || !path.exists() => Ok(true),
+        Err(error) => Err(error),
     }
 }
 
@@ -456,5 +455,57 @@ impl ArtifactWriter for DeferredArtifactWriter {
 
     fn content_matches_last_write(&self, path: &Path) -> bool {
         self.cache.content_matches_last_write(path)
+    }
+}
+
+#[cfg(test)]
+mod content_comparison_tests {
+    use graphql_test_helpers::TestDir;
+
+    use super::*;
+
+    #[test]
+    fn compares_existing_artifacts_and_preserves_missing_paths() {
+        let directory = TestDir::new();
+        let path = directory.path().join("artifáct.ts");
+        assert!(content_is_different(&path, b"new").unwrap());
+        assert!(content_is_different(&path.join("missing-parent/file"), b"").unwrap());
+        std::fs::write(&path, b"\0\xffcontent").unwrap();
+        assert!(!content_is_different(&path, b"\0\xffcontent").unwrap());
+        assert!(
+            !content_is_different(&directory.path().join("./artifáct.ts"), b"\0\xffcontent")
+                .unwrap()
+        );
+        assert!(content_is_different(&path, b"different").unwrap());
+        std::fs::write(&path, b"").unwrap();
+        assert!(!content_is_different(&path, b"").unwrap());
+        assert!(content_is_different(&path, b"new").unwrap());
+        // A path beneath a regular file is absent, just as with Path::exists.
+        assert!(content_is_different(&path.join("child"), b"").unwrap());
+    }
+
+    #[test]
+    fn preserves_read_errors_for_existing_paths() {
+        let directory = TestDir::new();
+        let expected = std::fs::read(directory.path()).unwrap_err().kind();
+        assert_eq!(
+            content_is_different(directory.path(), b"")
+                .unwrap_err()
+                .kind(),
+            expected
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_existing_links_and_treats_dangling_links_as_missing() {
+        let directory = TestDir::new();
+        let target = directory.path().join("target");
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(content_is_different(&link, b"content").unwrap());
+        std::fs::write(&target, b"content").unwrap();
+        assert!(!content_is_different(&link, b"content").unwrap());
+        assert!(content_is_different(&link, b"changed").unwrap());
     }
 }
