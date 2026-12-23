@@ -395,10 +395,16 @@ impl CliConfig {
     }
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let opt = Opt::parse();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("Failed building the Runtime")
+        .block_on(run(opt));
+}
 
+async fn run(opt: Opt) {
     let command = opt.command.unwrap_or(Commands::Compiler(opt.compile));
 
     let result = match command {
