@@ -1,0 +1,207 @@
+{
+  "binary": "same executable: direct crate invocation vs parent launching one child",
+  "config": "full monorepo validation",
+  "summary": {
+    "direct": {
+      "n": 6,
+      "median_wall_ms": 22899.883292,
+      "median_cpu_ms": 65990.84850000002,
+      "median_compile_ms": 22544.5
+    },
+    "subprocess": {
+      "n": 6,
+      "median_wall_ms": 23839.329875,
+      "median_cpu_ms": 70495.157,
+      "median_compile_ms": 23688.0
+    },
+    "paired_subprocess_minus_direct": {
+      "wall_ms": {
+        "median": 524.4090419999993,
+        "bootstrap_95_percent_interval": [
+          -2571.6861665000015,
+          3414.6781035000004
+        ]
+      },
+      "cpu_ms": {
+        "median": 4504.308499999977,
+        "bootstrap_95_percent_interval": [
+          797.191499999939,
+          30162.488500000007
+        ]
+      },
+      "compile_ms": {
+        "median": 602.0,
+        "bootstrap_95_percent_interval": [
+          -2643.5,
+          3535.0
+        ]
+      },
+      "work_ms": {
+        "median": 513.7957294999997,
+        "bootstrap_95_percent_interval": [
+          -2576.824812499999,
+          3410.8482085000014
+        ]
+      },
+      "outside_work_ms": {
+        "median": 10.295227999999042,
+        "bootstrap_95_percent_interval": [
+          -4.134146000000328,
+          13.4207714999975
+        ]
+      }
+    }
+  },
+  "samples": {
+    "direct": [
+      {
+        "wall_ms": 23312.275542,
+        "cpu_ms": 97459.98100000003,
+        "compile_ms": 23112,
+        "exit": 0,
+        "work_ms": 23290.454083,
+        "outside_work_ms": 21.821458999998868
+      },
+      {
+        "wall_ms": 27698.883875,
+        "cpu_ms": 70645.28399999994,
+        "compile_ms": 27636,
+        "exit": 0,
+        "work_ms": 27666.24675,
+        "outside_work_ms": 32.637125000001106
+      },
+      {
+        "wall_ms": 26175.785625,
+        "cpu_ms": 67175.36400000006,
+        "compile_ms": 25990,
+        "exit": 0,
+        "work_ms": 26138.798291,
+        "outside_work_ms": 36.98733400000128
+      },
+      {
+        "wall_ms": 21248.767041,
+        "cpu_ms": 64482.83600000002,
+        "compile_ms": 21021,
+        "exit": 0,
+        "work_ms": 21211.132083,
+        "outside_work_ms": 37.63495799999873
+      },
+      {
+        "wall_ms": 22487.491042,
+        "cpu_ms": 64806.333,
+        "compile_ms": 21977,
+        "exit": 0,
+        "work_ms": 22447.213583,
+        "outside_work_ms": 40.27745900000082
+      },
+      {
+        "wall_ms": 20558.240334,
+        "cpu_ms": 64320.328000000016,
+        "compile_ms": 20326,
+        "exit": 0,
+        "work_ms": 20518.670292,
+        "outside_work_ms": 39.570041999999376
+      }
+    ],
+    "subprocess": [
+      {
+        "wall_ms": 23787.4135,
+        "cpu_ms": 149716.16099999996,
+        "compile_ms": 23724,
+        "exit": 0,
+        "work_ms": 23755.3995,
+        "outside_work_ms": 32.013999999999214
+      },
+      {
+        "wall_ms": 22121.415208,
+        "cpu_ms": 78714.08100000002,
+        "compile_ms": 21928,
+        "exit": 0,
+        "work_ms": 22094.30825,
+        "outside_work_ms": 27.106958000000304
+      },
+      {
+        "wall_ms": 26609.881959,
+        "cpu_ms": 72924.351,
+        "compile_ms": 26411,
+        "exit": 0,
+        "work_ms": 26557.087166,
+        "outside_work_ms": 52.7947929999973
+      },
+      {
+        "wall_ms": 21822.447167,
+        "cpu_ms": 63566.18299999991,
+        "compile_ms": 21613,
+        "exit": 0,
+        "work_ms": 21773.778125,
+        "outside_work_ms": 48.66904199999772
+      },
+      {
+        "wall_ms": 25983.841333,
+        "cpu_ms": 68065.96300000002,
+        "compile_ms": 25721,
+        "exit": 0,
+        "work_ms": 25933.165959,
+        "outside_work_ms": 50.675373999998556
+      },
+      {
+        "wall_ms": 23891.24625,
+        "cpu_ms": 66831.364,
+        "compile_ms": 23652,
+        "exit": 0,
+        "work_ms": 23854.414333,
+        "outside_work_ms": 36.83191699999952
+      }
+    ]
+  },
+  "paired_deltas": [
+    {
+      "wall_ms": 475.13795799999934,
+      "cpu_ms": 52256.179999999935,
+      "compile_ms": 612,
+      "work_ms": 464.945416999999,
+      "outside_work_ms": 10.192541000000347
+    },
+    {
+      "wall_ms": -5577.468667000001,
+      "cpu_ms": 8068.797000000079,
+      "compile_ms": -5708,
+      "work_ms": -5571.9385,
+      "outside_work_ms": -5.530167000000802
+    },
+    {
+      "wall_ms": 434.096333999998,
+      "cpu_ms": 5748.9869999999355,
+      "compile_ms": 421,
+      "work_ms": 418.288875000002,
+      "outside_work_ms": 15.807458999996015
+    },
+    {
+      "wall_ms": 573.6801259999993,
+      "cpu_ms": -916.6530000001076,
+      "compile_ms": 592,
+      "work_ms": 562.6460420000003,
+      "outside_work_ms": 11.034083999998984
+    },
+    {
+      "wall_ms": 3496.350290999999,
+      "cpu_ms": 3259.630000000019,
+      "compile_ms": 3744,
+      "work_ms": 3485.952376000001,
+      "outside_work_ms": 10.397914999997738
+    },
+    {
+      "wall_ms": 3333.005916000002,
+      "cpu_ms": 2511.0359999999855,
+      "compile_ms": 3326,
+      "work_ms": 3335.7440410000017,
+      "outside_work_ms": -2.7381249999998545
+    }
+  ],
+  "provenance": {
+    "source_revision": "08dd0767dd0c098fb81a830443d030bc002ef899",
+    "date": "2026-12-23",
+    "kind": "prior controlled experiment; not a benchmark of this PR",
+    "warmup_pairs": 1
+  }
+}
