@@ -47,6 +47,19 @@ impl FileFilter {
         }
     }
 
+    /// Roots that can contain a relevant file, including enabled projects' bases.
+    /// A schema file is a root itself; its unrelated siblings need not be walked.
+    pub(super) fn query_roots(&self) -> Vec<PathBuf> {
+        let roots: Vec<_> = self.sources_roots.iter().chain(&self.extra_roots).collect();
+        if roots
+            .iter()
+            .any(|root| root.as_os_str().is_empty() || root.as_path() == Path::new("."))
+        {
+            return vec![PathBuf::new()];
+        }
+        unify_roots(roots)
+    }
+
     pub fn is_file_relevant(&self, path: &Path) -> bool {
         self.extra_roots.iter().any(|root| path.starts_with(root))
             || (self.sources_roots.iter().any(|root| path.starts_with(root))

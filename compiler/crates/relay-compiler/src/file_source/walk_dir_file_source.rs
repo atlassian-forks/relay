@@ -17,6 +17,7 @@ use relay_typegen::TypegenLanguage;
 use walkdir::WalkDir;
 
 use super::File;
+use super::file_filter::FileFilter;
 use crate::FileSourceResult;
 use crate::compiler_state::CompilerState;
 use crate::config::Config;
@@ -32,6 +33,7 @@ pub struct WalkDirFileSource {
     pub config: Arc<Config>,
     expected_file_extensions: HashSet<&'static str>,
     output_dirs: Vec<PathBuf>,
+    query_roots: Vec<PathBuf>,
 }
 
 fn get_expected_file_extensions(config: &Config) -> HashSet<&'static str> {
@@ -63,10 +65,12 @@ impl WalkDirFileSource {
         );
         let expected_file_extensions = get_expected_file_extensions(&config);
         let output_dirs = config.get_output_dir_paths();
+        let query_roots = FileFilter::from_config(&config).query_roots();
         Self {
             config,
             expected_file_extensions,
             output_dirs,
+            query_roots,
         }
     }
 
@@ -87,8 +91,7 @@ impl WalkDirFileSource {
     }
 
     fn find_files(&self) -> Vec<File> {
-        self.config
-            .get_all_roots()
+        self.query_roots
             .iter()
             .map(|source| self.config.root_dir.join(source))
             .flat_map(WalkDir::new)
@@ -148,6 +151,58 @@ mod tests {
     use graphql_test_helpers::TestDir;
 
     use super::*;
+
+    #[test]
+    fn only_walks_roots_relevant_to_enabled_projects() {
+        let test_dir = TestDir::new();
+        let mut config = Config::from_string_for_test(
+            r#"{
+                "sources": {"selected": "selected", "base": "base", "disabled": "disabled"},
+                "projects": {
+                    "selected": {"schema": "schemas/selected.graphql", "base": "base", "language": "typescript", "output": "artifacts"},
+                    "base": {"schema": "schemas/base.graphql", "language": "typescript"},
+                    "disabled": {"schema": "schemas/disabled.graphql", "language": "typescript", "output": "disabled-artifacts"}
+                }
+            }"#,
+        ).unwrap();
+        config.root_dir = test_dir.path().to_path_buf();
+        for project in config.projects.values_mut() {
+            project.enabled = project.name.to_string() == "selected";
+        }
+        for file in [
+            "selected/Query.ts",
+            "base/Fragment.ts",
+            "disabled/Unused.ts",
+            "schemas/selected.graphql",
+            "schemas/base.graphql",
+            "schemas/disabled.graphql",
+            "schemas/unrelated/large.graphql",
+            "artifacts/metadata.json",
+            "disabled-artifacts/Unused.ts",
+        ] {
+            let path = test_dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        let source = WalkDirFileSource::new(Arc::new(config));
+        let mut files: Vec<_> = source
+            .find_files()
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                "artifacts/metadata.json",
+                "base/Fragment.ts",
+                "schemas/base.graphql",
+                "schemas/selected.graphql",
+                "selected/Query.ts",
+            ]
+            .map(PathBuf::from)
+        );
+    }
 
     #[test]
     fn discovers_output_files_regardless_of_extension() {
